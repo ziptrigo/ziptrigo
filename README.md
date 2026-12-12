@@ -69,11 +69,10 @@ against it. Hashed assets under `/_nuxt/` are served with a one-year immutable c
 
 ## Background animation (Aurora)
 
-This landing page includes a subtle animated aurora background.
+This landing page has an animated aurora background, always on (it stops only under
+`prefers-reduced-motion: reduce`).
 
 - Wrapper component: `components/ui/AuroraBackground.vue`
-- Toggle button: in the footer (left of the copyright)
-- Persistence: stored in `localStorage` under `ziptrigo:aurora-enabled` (`'1'` enabled, `'0'` disabled)
 
 ### Tuning the effect
 
@@ -83,7 +82,7 @@ repainting every frame; keep it that way (no `filter`, `mix-blend-mode`, `mask-i
 `background-*` on the layer).
 
 1. Animation speed
-- `--aurora-duration` on `.aurora` (default `40s`; each blob runs at a multiple of it)
+- `--aurora-duration` on `.aurora` (default `20s`; each blob runs at a multiple of it)
 
 2. Intensity
 - `--aurora-intensity` on `.aurora` (opacity multiplier, default `1`)

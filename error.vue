@@ -1,5 +1,5 @@
 <template>
-  <AuroraBackground :enabled="auroraEnabled">
+  <AuroraBackground>
     <NavBar />
     <NotFound :status-code="error?.statusCode ?? 500" />
     <FooterSection />
@@ -11,6 +11,4 @@ import type { NuxtError } from '#app'
 import AuroraBackground from '~/components/ui/AuroraBackground.vue'
 
 defineProps<{ error: NuxtError }>()
-
-const { auroraEnabled } = useAuroraPreference()
 </script>

@@ -40,34 +40,21 @@
     </div>
 
     <div class="border-t border-ziptrigo-ink/10">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-5 text-xs">
+      <div class="mx-auto max-w-6xl px-6 py-5 text-xs">
         <div class="opacity-90">
           ©
           <!-- The page is prerendered: the build's year until the browser shows the current one. -->
           <ClientOnly><span>{{ new Date().getFullYear() }}</span><template #fallback><span>{{ buildYear }}</span></template></ClientOnly>
           ZipTrigo
         </div>
-
-        <button
-          type="button"
-          class="inline-flex shrink-0 items-center gap-2 rounded-md border border-ziptrigo-ink/15 bg-ziptrigo-mist/40 px-2 py-1 leading-none text-ziptrigo-ink/80 shadow-sm transition hover:bg-ziptrigo-mist/60 hover:text-ziptrigo-ink focus-ring"
-          :aria-pressed="auroraEnabled"
-          @click="toggleAurora"
-        >
-          <Sun v-if="auroraEnabled" class="h-4 w-4" aria-hidden="true" />
-          <SunDim v-else class="h-4 w-4" aria-hidden="true" />
-          Background animation
-        </button>
       </div>
     </div>
   </footer>
 </template>
 
 <script setup lang="ts">
-import { Sun, SunDim } from '@lucide/vue'
 import { apps } from '~/data/apps'
 
-const { auroraEnabled, toggleAurora } = useAuroraPreference()
 const { loginUrl, registerUrl, privacyUrl, termsUrl } = useSite()
 
 const buildYear = new Date().getFullYear()

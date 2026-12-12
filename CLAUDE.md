@@ -10,7 +10,6 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   home page's links). Unknown paths: `pages/[...missing].vue`, prerendered at `/not-found` without
   scripts (`routeRules`), which nginx serves with a 404 status; `error.vue` covers other errors.
   Both use `components/NotFound.vue`.
-- The background-animation choice is restored and saved once, by `plugins/aurora.client.ts`.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
   fsevents no); npm skips any other.
 - `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
@@ -34,28 +33,22 @@ whole declaration falls back to its initial value — for `background-image` tha
 the effect disappears with no console error.
 
 ## Background animation (Aurora)
-A subtle animated aurora background implemented as a wrapper component:
-- `components/ui/AuroraBackground.vue`
-
-Enabled by default, toggled via the footer button, persisted in `localStorage`.
-
-### Toggle + persistence
-- UI: footer toggle in `components/FooterSection.vue`
-- State: `composables/useAuroraPreference.ts`; persistence: `plugins/aurora.client.ts`
-- Storage key: `ziptrigo:aurora-enabled` (`'1'` enabled, `'0'` disabled)
+An animated aurora background implemented as a wrapper component,
+`components/ui/AuroraBackground.vue`, used by `app.vue` and `error.vue`. It is always on: there is
+no toggle, since it runs on the compositor and costs little (issue #23). Only
+`prefers-reduced-motion: reduce` stops it.
 
 ### Performance notes
 The blobs are radial gradients painted once, and the keyframes change only `transform`, so the
 browser runs the animation on the compositor: no repaint, no main-thread work per frame. The layer
 is `position: fixed`, so its size doesn't grow with the page. Do not add `filter`,
 `mix-blend-mode`, `mask-image` or an animated `background-*` to it: each makes every frame repaint
-(the old design did all of these and kept the GPU busy; see issue #23). When disabled, the layer is
-not rendered (`v-if`) and three static blurred blobs are shown instead.
+(the old design did all of these and kept the GPU busy; see issue #23).
 
 ### Settings you can tweak
 All in the aurora block of `assets/css/tailwind.css`:
 1. Animation speed — `--aurora-duration` on `.aurora` (base drift time; each blob runs at a
-   multiple of it, e.g. `40s` → `60s` slower).
+   multiple of it, e.g. `20s` → `30s` slower).
 2. Intensity — `--aurora-intensity` on `.aurora` (opacity multiplier), or the per-blob
    `color-mix(...)` percentages.
 3. Palette — the `--color-ziptrigo-*` variables; each blob uses one or two of them.
