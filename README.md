@@ -4,7 +4,7 @@ Single-page marketing landing page for ZipTrigo (QR codes, short links, and emai
 
 ## Requirements
 
-- Node.js 22+ (Nuxt 4/Vite build uses `crypto.hash`, which is not available in Node 21)
+- Node.js 24+ (26, the current LTS, is what `.node-version` and the Dockerfile use)
 
 ## Local development
 

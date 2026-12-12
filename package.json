@@ -3,7 +3,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "build": "nuxt build",
@@ -13,10 +13,17 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
-    "nuxt": "^4.2.2"
+    "@lucide/vue": "^1.90.0",
+    "nuxt": "^4.7.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4",
-    "tailwindcss": "^4"
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  },
+  "overrides": {
+    "tar": "^8.1.7",
+    "readdir-glob": {
+      "minimatch": "^11.0.12"
+    }
   }
 }
