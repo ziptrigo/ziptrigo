@@ -1,94 +1,74 @@
 <template>
-  <footer class="border-t border-ziptrigo-ink/10">
-    <div
-      class="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="flex items-center gap-3">
-        <img
-          src="/ziptrigo_logo.webp"
-          alt="ZipTrigo"
-          width="36"
-          height="36"
-          class="h-9 w-auto rounded-md bg-ziptrigo-mist/60 p-1"
-        />
-        <div>
+  <footer class="mt-16 border-t border-ziptrigo-ink/10">
+    <div class="mx-auto grid max-w-6xl gap-10 px-6 py-12 sm:grid-cols-2 lg:grid-cols-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <img
+            src="/ziptrigo_logo.webp"
+            alt=""
+            width="36"
+            height="36"
+            class="h-9 w-auto rounded-md bg-ziptrigo-mist/60 p-1"
+          />
           <div class="text-sm font-semibold">ZipTrigo</div>
-          <div class="text-xs opacity-90">QR Codes · Shortly · Mailio</div>
         </div>
+        <p class="mt-3 max-w-xs text-sm opacity-85">
+          Everyday online tools in one account, with one credit balance and no subscriptions.
+        </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm opacity-80">
-        <a class="hover:opacity-100" href="#tools">Tools</a>
-        <a class="hover:opacity-100" href="#credits">Credits</a>
-        <a class="hover:opacity-100" href="#who">Who it’s for</a>
-        <a class="hover:opacity-100" href="#pricing">Pricing</a>
-        <a class="hover:opacity-100" href="#cta">Start</a>
-      </div>
+      <nav aria-labelledby="footer-apps" class="lg:col-span-2">
+        <h2 id="footer-apps" class="text-xs font-semibold uppercase tracking-wide opacity-75">Apps</h2>
+        <ul class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+          <li v-for="app in apps" :key="app.slug">
+            <NuxtLink :to="`/apps/${app.slug}`" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">
+              {{ app.name }}
+            </NuxtLink>
+          </li>
+        </ul>
+      </nav>
 
-      <div class="flex flex-nowrap items-center justify-end gap-3 whitespace-nowrap text-xs">
+      <nav aria-labelledby="footer-account">
+        <h2 id="footer-account" class="text-xs font-semibold uppercase tracking-wide opacity-75">Account</h2>
+        <ul class="mt-3 space-y-2 text-sm">
+          <li><a :href="registerUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Create an account</a></li>
+          <li><a :href="loginUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Sign in</a></li>
+          <li><a :href="privacyUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Privacy Policy</a></li>
+          <li><a :href="termsUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Terms of Use</a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <div class="border-t border-ziptrigo-ink/10">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-5 text-xs">
+        <div class="opacity-90">
+          ©
+          <!-- The page is prerendered: the build's year until the browser shows the current one. -->
+          <ClientOnly><span>{{ new Date().getFullYear() }}</span><template #fallback><span>{{ buildYear }}</span></template></ClientOnly>
+          ZipTrigo
+        </div>
+
         <button
           type="button"
-          class="inline-flex shrink-0 items-center rounded-md border border-ziptrigo-ink/15 bg-ziptrigo-mist/40 px-2 py-1 leading-none text-ziptrigo-ink/80 shadow-sm transition hover:bg-ziptrigo-mist/60 hover:text-ziptrigo-ink focus:outline-none focus:ring-2 focus:ring-ziptrigo-forest/30"
+          class="inline-flex shrink-0 items-center gap-2 rounded-md border border-ziptrigo-ink/15 bg-ziptrigo-mist/40 px-2 py-1 leading-none text-ziptrigo-ink/80 shadow-sm transition hover:bg-ziptrigo-mist/60 hover:text-ziptrigo-ink focus-ring"
           :aria-pressed="auroraEnabled"
-          :title="auroraEnabled ? 'Disable background animation' : 'Enable background animation'"
           @click="toggleAurora"
         >
-          <span class="sr-only">Toggle background animation</span>
-          <span aria-hidden="true" class="inline-flex items-center">
-            <svg
-              v-if="auroraEnabled"
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="h-4 w-4"
-            >
-              <path d="M12 2v2" />
-              <path d="M12 20v2" />
-              <path d="M4.93 4.93l1.41 1.41" />
-              <path d="M17.66 17.66l1.41 1.41" />
-              <path d="M2 12h2" />
-              <path d="M20 12h2" />
-              <path d="M6.34 17.66l-1.41 1.41" />
-              <path d="M19.07 4.93l-1.41 1.41" />
-              <circle cx="12" cy="12" r="4" />
-            </svg>
-            <svg
-              v-else
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="h-4 w-4"
-            >
-              <path d="M12 2v2" />
-              <path d="M12 20v2" />
-              <path d="M4.93 4.93l1.41 1.41" />
-              <path d="M17.66 17.66l1.41 1.41" />
-              <path d="M2 12h2" />
-              <path d="M20 12h2" />
-              <path d="M6.34 17.66l-1.41 1.41" />
-              <path d="M19.07 4.93l-1.41 1.41" />
-              <circle cx="12" cy="12" r="4" />
-              <path d="M4 20L20 4" />
-            </svg>
-          </span>
+          <Sun v-if="auroraEnabled" class="h-4 w-4" aria-hidden="true" />
+          <SunDim v-else class="h-4 w-4" aria-hidden="true" />
+          Background animation
         </button>
-
-        <div class="shrink-0 leading-none opacity-90">
-          © {{ new Date().getFullYear() }} ZipTrigo
-        </div>
       </div>
     </div>
   </footer>
 </template>
 
 <script setup lang="ts">
+import { Sun, SunDim } from '@lucide/vue'
+import { apps } from '~/data/apps'
+
 const { auroraEnabled, toggleAurora } = useAuroraPreference()
+const { loginUrl, registerUrl, privacyUrl, termsUrl } = useSite()
+
+const buildYear = new Date().getFullYear()
 </script>

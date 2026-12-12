@@ -49,3 +49,19 @@
     to { opacity: 1; transform: none; }
   }
 }
+
+/* Keyboard focus ring for links and buttons: visible on focus-visible only. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-ziptrigo-forest);
+    outline-offset: 2px;
+  }
+}
+
+/* The shared card look: translucent mist panel with a soft shadow. */
+@utility card {
+  border-radius: var(--radius-3xl);
+  border: 1px solid color-mix(in oklab, var(--color-ziptrigo-ink) 10%, transparent);
+  background-color: color-mix(in oklab, var(--color-ziptrigo-mist) 40%, transparent);
+  box-shadow: var(--shadow-soft);
+}

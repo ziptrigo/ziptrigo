@@ -1,5 +1,24 @@
 # ZipTrigo landing
-This repo is a Nuxt 4 + Tailwind CSS v4 landing page. Static output (SSG), served by Nginx in Docker.
+This repo is the ZipTrigo marketing site: Nuxt 4 + Tailwind CSS v4, static output (SSG), served by
+Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
+
+## Structure
+- `data/apps.ts`: the one source for every app's text, icon (`@lucide/vue`) and path in the app.
+  The apps live in the `ziptrigo-apps` repo; when an app is added there, or changes what it does or
+  costs, update this file. Describe prices in words, never credit amounts (they are settings).
+- `pages/index.vue` (home), `pages/apps/[slug].vue` (one page per app, prerendered by crawling the
+  home page's links). Unknown paths: `pages/[...missing].vue`, prerendered at `/not-found` without
+  scripts (`routeRules`), which nginx serves with a 404 status; `error.vue` covers other errors.
+  Both use `components/NotFound.vue`.
+- The background-animation choice is restored and saved once, by `plugins/aurora.client.ts`.
+- `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
+  fsevents no); npm skips any other.
+- `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
+  `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
+- `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files.
+- The `card` and `focus-ring` utilities are in `assets/css/tailwind.css`.
+- `npm run typecheck` must pass; `npm audit` must be clean (build-time vulnerabilities are pinned
+  with `overrides` in `package.json`).
 
 ## Tailwind v4 notes
 There is **no `tailwind.config.js`**. All theme tokens are declared in the `@theme` block of
@@ -22,7 +41,7 @@ Enabled by default, toggled via the footer button, persisted in `localStorage`.
 
 ### Toggle + persistence
 - UI: footer toggle in `components/FooterSection.vue`
-- State + persistence: `composables/useAuroraPreference.ts`
+- State: `composables/useAuroraPreference.ts`; persistence: `plugins/aurora.client.ts`
 - Storage key: `ziptrigo:aurora-enabled` (`'1'` enabled, `'0'` disabled)
 
 ### Performance notes

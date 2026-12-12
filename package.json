@@ -3,20 +3,35 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "nuxt": "^4.2.2"
+    "@lucide/vue": "^1.90.0",
+    "nuxt": "^4.7.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4",
-    "tailwindcss": "^4"
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.4.1"
+  },
+  "overrides": {
+    "tar": "^8.1.7",
+    "readdir-glob": {
+      "minimatch": "^11.0.12"
+    }
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": false
   }
 }
