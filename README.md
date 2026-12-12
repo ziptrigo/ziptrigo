@@ -77,24 +77,23 @@ This landing page includes a subtle animated aurora background.
 
 ### Tuning the effect
 
-All theme tokens live in the `@theme` block of `assets/css/tailwind.css`. Tailwind v4
-exports them as CSS variables, colors under the `--color-*` namespace.
+The blobs and their keyframes are in the aurora block of `assets/css/tailwind.css`. They animate
+only `transform`, so the browser moves already-painted layers on the compositor instead of
+repainting every frame; keep it that way (no `filter`, `mix-blend-mode`, `mask-image` or animated
+`background-*` on the layer).
 
 1. Animation speed
-- `assets/css/tailwind.css`: `--animate-aurora` (default: `aurora 60s linear infinite`)
+- `--aurora-duration` on `.aurora` (default `40s`; each blob runs at a multiple of it)
 
 2. Intensity
-- `components/ui/AuroraBackground.vue`:
-  - `opacity-30` (lower = more subtle)
-  - `blur-[14px]` (higher = softer)
-  - `saturate-125` (lower = less vivid)
-  - `after:mix-blend-multiply` (blend mode affects contrast)
+- `--aurora-intensity` on `.aurora` (opacity multiplier, default `1`)
+- the `color-mix(...)` percentages in each `.aurora-blob-*` gradient
 
 3. Palette
 - `assets/css/tailwind.css`: the `--color-ziptrigo-*` variables.
-- The aurora gradients reference these by their full name, e.g. `var(--color-ziptrigo-sage)`.
+- The blob gradients reference these by their full name, e.g. `var(--color-ziptrigo-moss)`.
   The `--color-` prefix is required — dropping it silently breaks the gradient, since an
-  unresolvable `var()` makes `background-image` compute to `none`.
+  unresolvable `var()` makes `background` compute to its initial value.
 
 ## Notes
 

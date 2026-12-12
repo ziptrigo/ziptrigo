@@ -8,12 +8,6 @@
   --color-ziptrigo-moss: #6F826F;
   --color-ziptrigo-forest: #4E6152;
   --shadow-soft: 0 10px 30px rgba(31,35,40,0.15);
-  --animate-aurora: aurora 60s linear infinite;
-
-  @keyframes aurora {
-    from { background-position: 50% 50%, 50% 50%; }
-    to { background-position: 350% 50%, 350% 50%; }
-  }
 }
 
 @layer base {
@@ -47,6 +41,135 @@
   @keyframes rise-in {
     from { opacity: 0; transform: translateY(16px); }
     to { opacity: 1; transform: none; }
+  }
+}
+
+/*
+ * Background animation (components/ui/AuroraBackground.vue).
+ *
+ * Each blob is painted once: a radial gradient that fades to transparent, which looks blurred
+ * without a `filter`. The keyframes change only `transform`, which the browser animates on the
+ * compositor by moving the already-painted layer, so a frame costs no style, paint or main-thread
+ * work. Keep it that way: no `filter`, `mix-blend-mode`, `mask-image` or animated `background-*`
+ * here, as each of those makes every frame repaint the layer.
+ */
+@layer components {
+  .aurora {
+    /* Base duration of one drift; each blob runs at its own multiple so the motion never lines up. */
+    --aurora-duration: 40s;
+    /* How strong the colours are: multiplies every blob's opacity. */
+    --aurora-intensity: 1;
+
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: var(--aurora-intensity);
+  }
+
+  .aurora-blob {
+    position: absolute;
+    border-radius: 9999px;
+    will-change: transform;
+  }
+
+  .aurora-blob-forest {
+    top: -35vmax;
+    right: -30vmax;
+    width: 85vmax;
+    height: 85vmax;
+    background: radial-gradient(closest-side,
+      color-mix(in oklab, var(--color-ziptrigo-forest) 45%, transparent),
+      color-mix(in oklab, var(--color-ziptrigo-forest) 18%, transparent) 55%,
+      transparent);
+  }
+
+  /* A wide, tilted ellipse: the "aurora" streak across the top. */
+  .aurora-blob-band {
+    top: -10vmax;
+    left: 10vw;
+    width: 110vmax;
+    height: 32vmax;
+    transform: rotate(-18deg);
+    background: radial-gradient(closest-side,
+      color-mix(in oklab, var(--color-ziptrigo-moss) 40%, transparent),
+      color-mix(in oklab, var(--color-ziptrigo-stone) 15%, transparent) 60%,
+      transparent);
+  }
+
+  .aurora-blob-moss {
+    top: 30vh;
+    right: -15vmax;
+    width: 60vmax;
+    height: 60vmax;
+    background: radial-gradient(closest-side,
+      color-mix(in oklab, var(--color-ziptrigo-moss) 40%, transparent),
+      color-mix(in oklab, var(--color-ziptrigo-moss) 14%, transparent) 55%,
+      transparent);
+  }
+
+  /* A lighter highlight, so the background brightens as well as darkens. */
+  .aurora-blob-mist {
+    top: -20vmax;
+    left: -20vmax;
+    width: 70vmax;
+    height: 70vmax;
+    background: radial-gradient(closest-side,
+      color-mix(in oklab, var(--color-ziptrigo-mist) 75%, transparent),
+      color-mix(in oklab, var(--color-ziptrigo-mist) 30%, transparent) 55%,
+      transparent);
+  }
+
+  /* Declared only under `no-preference`: with reduced motion the blobs stay still. */
+  @media (prefers-reduced-motion: no-preference) {
+    .aurora-blob {
+      animation-timing-function: ease-in-out;
+      animation-iteration-count: infinite;
+      animation-direction: alternate;
+    }
+
+    .aurora-blob-forest {
+      animation-name: aurora-drift-forest;
+      animation-duration: calc(var(--aurora-duration) * 1.5);
+    }
+
+    .aurora-blob-band {
+      animation-name: aurora-drift-band;
+      animation-duration: var(--aurora-duration);
+      animation-delay: calc(var(--aurora-duration) * -0.4);
+    }
+
+    .aurora-blob-moss {
+      animation-name: aurora-drift-moss;
+      animation-duration: calc(var(--aurora-duration) * 1.2);
+      animation-delay: calc(var(--aurora-duration) * -0.7);
+    }
+
+    .aurora-blob-mist {
+      animation-name: aurora-drift-mist;
+      animation-duration: calc(var(--aurora-duration) * 1.75);
+      animation-delay: calc(var(--aurora-duration) * -0.3);
+    }
+  }
+
+  @keyframes aurora-drift-forest {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(-18vmax, 12vmax) scale(1.2); }
+  }
+
+  @keyframes aurora-drift-band {
+    from { transform: translate(-12vmax, 0) rotate(-22deg) scale(1); }
+    to { transform: translate(14vmax, 8vmax) rotate(-10deg) scale(1.15); }
+  }
+
+  @keyframes aurora-drift-moss {
+    from { transform: translate(0, 0) scale(1.1); }
+    to { transform: translate(-22vmax, -14vmax) scale(0.9); }
+  }
+
+  @keyframes aurora-drift-mist {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(20vmax, 10vmax) scale(1.25); }
   }
 }
 
