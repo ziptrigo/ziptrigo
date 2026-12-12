@@ -1,6 +1,8 @@
 # ZipTrigo Landing (Nuxt 4 + Tailwind v4)
 
-Single-page marketing landing page for ZipTrigo (QR codes, short links, and email forwarding).
+Marketing site for ZipTrigo: a home page and a page per app (File Transfer, Notes, To-do, Receipts,
+Short URLs, QR Codes, World Time, W-9 Tracker). The apps themselves live in the `ziptrigo-apps`
+repository and run at `app.ziptrigo.com`.
 
 ## Requirements
 
@@ -25,12 +27,28 @@ npm run generate
 
 Static files will be generated under `.output/public`.
 
-Absolute URLs in the canonical and Open Graph tags default to `https://ziptrigo.com`.
-Override for other environments:
+Absolute URLs in the canonical and Open Graph tags, the sitemap and robots.txt default to
+`https://ziptrigo.com`; links to sign up, sign in and open an app default to
+`https://app.ziptrigo.com`. Override both for other environments:
 
 ```bash
-NUXT_PUBLIC_SITE_URL=https://staging.example.com npm run generate
+NUXT_PUBLIC_SITE_URL=https://staging.example.com \
+NUXT_PUBLIC_APP_URL=https://app-staging.ziptrigo.com npm run generate
 ```
+
+## Checks
+
+```bash
+npm run typecheck
+npm audit
+```
+
+## Content
+
+Every app's text (tagline, intro, features, what is free and what uses credits) is in
+`data/apps.ts`, which drives the home page cards, the `/apps/<slug>` pages, the footer and the
+sitemap. Prices are described in words on purpose: they are settings in the apps, and the
+signed-in Costs page there shows the current ones.
 
 ## Docker (static via Nginx)
 

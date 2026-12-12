@@ -1,5 +1,19 @@
 # ZipTrigo landing
-This repo is a Nuxt 4 + Tailwind CSS v4 landing page. Static output (SSG), served by Nginx in Docker.
+This repo is the ZipTrigo marketing site: Nuxt 4 + Tailwind CSS v4, static output (SSG), served by
+Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
+
+## Structure
+- `data/apps.ts`: the one source for every app's text, icon (`@lucide/vue`) and path in the app.
+  The apps live in the `ziptrigo-apps` repo; when an app is added there, or changes what it does or
+  costs, update this file. Describe prices in words, never credit amounts (they are settings).
+- `pages/index.vue` (home), `pages/apps/[slug].vue` (one page per app, prerendered by crawling the
+  home page's links), `error.vue` (404).
+- `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
+  `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
+- `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files.
+- The `card` and `focus-ring` utilities are in `assets/css/tailwind.css`.
+- `npm run typecheck` must pass; `npm audit` must be clean (build-time vulnerabilities are pinned
+  with `overrides` in `package.json`).
 
 ## Tailwind v4 notes
 There is **no `tailwind.config.js`**. All theme tokens are declared in the `@theme` block of

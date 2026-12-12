@@ -1,15 +1,15 @@
 import tailwindcss from '@tailwindcss/vite'
 
-// Canonical origin for absolute URLs in social/canonical tags.
+// Canonical origin for absolute URLs in social/canonical tags and the sitemap.
 // Override at build time with NUXT_PUBLIC_SITE_URL.
 const siteUrl = process.env.NUXT_PUBLIC_SITE_URL ?? 'https://ziptrigo.com'
 
-const title = 'ZipTrigo — Simple tools. Fair pricing. No subscriptions.'
-const description =
-  'QR codes, short links, and email-to-files—built for individuals and small businesses who want utility without recurring costs.'
+// Where the apps live: sign-up, sign-in and every "Open" button.
+// Override at build time with NUXT_PUBLIC_APP_URL (staging: https://app-staging.ziptrigo.com).
+const appUrl = process.env.NUXT_PUBLIC_APP_URL ?? 'https://app.ziptrigo.com'
 
 export default defineNuxtConfig({
-  compatibilityDate: '2026-08-20',
+  compatibilityDate: '2026-12-11',
   devtools: { enabled: false },
 
   css: ['~/assets/css/tailwind.css'],
@@ -18,42 +18,37 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
   },
 
-  // Static Site Generation (SSG)
+  // Static Site Generation (SSG). Every page is reached by a link from the home page, which the
+  // crawler follows; the two text files are server routes rendered once.
   nitro: {
     preset: 'static',
+    prerender: {
+      crawlLinks: true,
+      failOnError: true,
+      routes: ['/', '/sitemap.xml', '/robots.txt'],
+    },
   },
 
   runtimeConfig: {
     public: {
       siteUrl,
+      appUrl,
     },
   },
 
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
-      title,
       meta: [
-        { name: 'description', content: description },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'theme-color', content: '#A9B3A4' },
-
         { property: 'og:type', content: 'website' },
         { property: 'og:site_name', content: 'ZipTrigo' },
-        { property: 'og:title', content: title },
-        { property: 'og:description', content: description },
-        { property: 'og:url', content: siteUrl },
-        { property: 'og:image', content: `${siteUrl}/ziptrigo_logo.png` },
-
         { name: 'twitter:card', content: 'summary' },
-        { name: 'twitter:title', content: title },
-        { name: 'twitter:description', content: description },
-        { name: 'twitter:image', content: `${siteUrl}/ziptrigo_logo.png` },
       ],
       link: [
         { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
         { rel: 'apple-touch-icon', href: '/ziptrigo_logo.png' },
-        { rel: 'canonical', href: siteUrl },
       ],
     },
   },
