@@ -29,5 +29,9 @@
     "readdir-glob": {
       "minimatch": "^11.0.12"
     }
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": false
   }
 }

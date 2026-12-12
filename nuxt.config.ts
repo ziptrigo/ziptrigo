@@ -19,14 +19,21 @@ export default defineNuxtConfig({
   },
 
   // Static Site Generation (SSG). Every page is reached by a link from the home page, which the
-  // crawler follows; the two text files are server routes rendered once.
+  // crawler follows; the two text files are server routes rendered once, and /not-found is the
+  // page nginx serves for unknown paths.
   nitro: {
     preset: 'static',
     prerender: {
       crawlLinks: true,
       failOnError: true,
-      routes: ['/', '/sitemap.xml', '/robots.txt'],
+      routes: ['/', '/sitemap.xml', '/robots.txt', '/not-found'],
     },
+  },
+
+  // The not-found page is served by nginx for any unknown path. Shipped without scripts: hydrating
+  // it would make Nuxt replace the visitor's URL with /not-found (the path it was rendered at).
+  routeRules: {
+    '/not-found': { noScripts: true },
   },
 
   runtimeConfig: {

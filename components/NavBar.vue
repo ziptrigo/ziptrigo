@@ -60,7 +60,6 @@
           :key="item.to"
           class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring"
           :to="item.to"
-          @click="open = false"
         >
           {{ item.label }}
         </NuxtLink>
@@ -84,7 +83,7 @@ const links = [
 
 const open = ref(false)
 
-// Close the mobile menu when a link changes page.
+// Close the mobile menu after a link is followed (also covers the back button).
 const route = useRoute()
 watch(() => route.fullPath, () => {
   open.value = false

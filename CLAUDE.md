@@ -7,7 +7,12 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   The apps live in the `ziptrigo-apps` repo; when an app is added there, or changes what it does or
   costs, update this file. Describe prices in words, never credit amounts (they are settings).
 - `pages/index.vue` (home), `pages/apps/[slug].vue` (one page per app, prerendered by crawling the
-  home page's links), `error.vue` (404).
+  home page's links). Unknown paths: `pages/[...missing].vue`, prerendered at `/not-found` without
+  scripts (`routeRules`), which nginx serves with a 404 status; `error.vue` covers other errors.
+  Both use `components/NotFound.vue`.
+- The background-animation choice is restored and saved once, by `plugins/aurora.client.ts`.
+- `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
+  fsevents no); npm skips any other.
 - `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
   `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
 - `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files.
@@ -36,7 +41,7 @@ Enabled by default, toggled via the footer button, persisted in `localStorage`.
 
 ### Toggle + persistence
 - UI: footer toggle in `components/FooterSection.vue`
-- State + persistence: `composables/useAuroraPreference.ts`
+- State: `composables/useAuroraPreference.ts`; persistence: `plugins/aurora.client.ts`
 - Storage key: `ziptrigo:aurora-enabled` (`'1'` enabled, `'0'` disabled)
 
 ### Performance notes

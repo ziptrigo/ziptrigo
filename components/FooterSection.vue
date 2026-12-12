@@ -41,7 +41,12 @@
 
     <div class="border-t border-ziptrigo-ink/10">
       <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-5 text-xs">
-        <div class="opacity-90">© {{ new Date().getFullYear() }} ZipTrigo</div>
+        <div class="opacity-90">
+          ©
+          <!-- The page is prerendered: the build's year until the browser shows the current one. -->
+          <ClientOnly><span>{{ new Date().getFullYear() }}</span><template #fallback><span>{{ buildYear }}</span></template></ClientOnly>
+          ZipTrigo
+        </div>
 
         <button
           type="button"
@@ -64,4 +69,6 @@ import { apps } from '~/data/apps'
 
 const { auroraEnabled, toggleAurora } = useAuroraPreference()
 const { loginUrl, registerUrl, privacyUrl, termsUrl } = useSite()
+
+const buildYear = new Date().getFullYear()
 </script>
