@@ -124,7 +124,7 @@ const paidItems = [
 const reasons = [
   {
     icon: Wallet,
-    title: 'Pay for use, not for months',
+    title: 'Credits, not subscriptions',
     text: 'No subscriptions, plans or tiers. When credits run out, the things that use them pause and you are told. The free parts keep working.',
   },
   {
