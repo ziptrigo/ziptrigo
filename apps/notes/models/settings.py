@@ -151,6 +151,18 @@ class NotesSettings(models.Model):
             'image/webp, image/gif, image/heic.',
         ),
     )
+    export_price_per_file = cast(
+        int,
+        models.PositiveIntegerField(
+            default=3,
+            db_default=3,
+            verbose_name='Export per file',
+            help_text='Credits charged per file (an image of a note, a kept original of one) when '
+            'a user downloads their data with the files (Account > Your data > Also download '
+            'files), charged when they confirm. 0 makes it free. The notes themselves, as '
+            'JSON, a spreadsheet and Markdown, are always free.',
+        ),
+    )
 
     class Meta:
         verbose_name = 'Notes settings'
