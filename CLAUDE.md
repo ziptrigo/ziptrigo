@@ -10,6 +10,16 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   home page's links). Unknown paths: `pages/[...missing].vue`, prerendered at `/not-found` without
   scripts (`routeRules`), which nginx serves with a 404 status; `error.vue` covers other errors.
   Both use `components/NotFound.vue`.
+- Screenshots: `public/screenshots/<slug>/*.webp`, listed in each app's optional `screenshots` array
+  in `data/apps.ts` (`src`, `alt`, `width` and `height` of the file, `caption`) and shown by
+  `pages/apps/[slug].vue` under "See it in action" (lazy, in a `card`; an app without any simply
+  has no section). They are real captures of the apps in the light theme with made-up sample data
+  (no personal details), about 1280 px wide, kept under about 100 KB. For an animation, `src` is
+  an animated WebP and `stillSrc` its still, which `prefers-reduced-motion: reduce` gets instead
+  (World Time); the "full-size" link opens `src` either way, as that is an explicit click.
+  Retake them when an app's look changes, and give a retaken file a new name (a `-2` suffix or the
+  date) and update its `src` (and `stillSrc`) in `data/apps.ts`: nginx caches `/screenshots/` for
+  a week, so a file with the same name would keep serving the old picture.
 - `data/faq.ts`: the home page's FAQ, the one source for both `components/FaqSection.vue` (native
   `<details>`, works without scripts) and the `FAQPage` JSON-LD that `pages/index.vue` adds with
   `composables/useJsonLd.ts`. Answers are plain text, and the data ones follow the Privacy Policy
