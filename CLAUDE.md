@@ -334,8 +334,7 @@ Each app may import only from layers below it. Enforced by the import-linter con
   app. `apps.core.account_export` is a registry like `products`, `app_actions` and `document_targets`: **every app that
   has data of the user's (products and non-products alike) registers one frozen `AccountExporter(label, name,
   record_types, extra_files, plan_files, storage, charge, refund, warning, held_back)` from its `AppConfig.ready()`**; a
-  test fails for a product that registers none, apart from the `PENDING_PRODUCTS` of
-  `apps/core/tests/account_export/test_registry.py`, which each later pull request shrinks. `core` also needs two things
+  test fails for a product that registers none (`apps/core/tests/account_export/test_registry.py`, no allow-list). `core` also needs two things
   from above it, given the same way: billing calls `register_credits(Credits(balance, insufficient))` (the balance and the
   "not enough credits" exception) and accounts calls `set_email_confirmer(fn)` (confirming an address, which a correct
   emailed code does); file transfer calls `services.account_export.storage.set_storage(factory, prefix=...)` (where the
@@ -1709,9 +1708,11 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
 ### Download your data
 
 Issue #416, **PR 1 of 3** (core, the registry and the exporters of account, billing, notifications and feedback), **PR 2 of 3**
-(the exporters of Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices: "The exporters of PR 2" below);
-PR 3 adds QR codes, file transfer, short URLs and World Time and turns the "every product registers an exporter" test fully on
-(`PENDING_PRODUCTS` is `{qr_code, file_transfer, short_url, world_time}` until then). A signed-in user downloads **everything the site holds about
+(the exporters of Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices: "The exporters of PR 2" below) and
+**PR 3 of 3** (the exporters of QR codes, File transfer, Short URLs and World Time, which have data but no stored files to offer:
+"The exporters of PR 3" below). **Every product now registers an exporter** and the test that asks for it
+(`apps/core/tests/account_export/test_registry.py`) has no allow-list any more: a new product writes its exporter in the same
+pull request. A signed-in user downloads **everything the site holds about
 them** in one zip from the account page's **Your data** section (`/account/#your-data`, below Change Password and where
 #417's "Delete account" goes next). Web only: no JWT API, no CLI, no OpenAPI change. The existing per-app exports (Receipts',
 To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and stay.
@@ -1735,7 +1736,7 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   `<label>/<name>.json`, an array, or the object itself with `single=True`; `<label>/schemas/<name>.schema.json` wraps it; the
   XLSX sheet's columns are its `properties`); `ExportContext(user, export_id, as_of, paths)` where `paths` maps a
   `FileEntry.ref` to its final path **inside the app's folder** for every file that was written (absent: not ticked, skipped, gone).
-  `extra_files(ctx) -> Iterable[ExtraFile(path, chunks)]` generated files for the app's folder (Notes' `.md`; always written,
+  `extra_files(ctx) -> Iterable[ExtraFile(path, chunks)]` generated files for the app's folder (Notes' `.md`, QR Codes' PNG pictures; always written,
   whatever the formats; a name already taken in the zip, ignoring case, is numbered `name (1).md`: `content.py` runs each
   through `unique_path` against every stored and generated file, so no two entries of one name can exist). `plan_files(user, choices: FileChoices(current, originals)) -> FilesPlan(entries, price_per_file)`
   with `FileEntry(ref, key, path, size_bytes, kind='current'|'original')` (only the wanted kinds; **every entry costs
@@ -1830,7 +1831,9 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
 - **Tests:** `apps/core/tests/account_export/` (`test_build.py`, `test_planning.py`, `test_limits.py` (the rolling quota), `test_views.py`, `test_code.py`,
   `test_code_invalidation.py`, `test_exporters.py`, `test_registry.py`, `test_admin_and_jobs.py`; `support.py` has an in-memory bucket, a
   fake app with files and prices, readers of a built zip; `schema_check.py` a small JSON Schema checker for the subset the builders
-  make, so no new dependency), the Playwright `tests_e2e/test_account_export.py` (a second test ticks the files of Receipts), AI cases ACC-56 to ACC-60, MAIL-38, MAIL-39,
+  make, so no new dependency), the Playwright `tests_e2e/test_account_export.py` (a second test ticks the files of Receipts; the first one seeds a
+  QR code, a transfer, a short link and a World Time tab and checks that **every registered app has its folder** in the zip, with a valid PNG
+  for the QR code), AI cases ACC-56 to ACC-60, ACC-62 (the whole zip, every app's folder), MAIL-38, MAIL-39,
   NOTIF-43, ADM-82, CORE-27.
 - **The exporters of PR 2** (each is a package `apps/<app>/account_export/` with `__init__.py` (the docstring is the long
   version, and `register()`), `records.py` and, for an app with files, `files.py`; Vendors is the single module
@@ -1893,6 +1896,54 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     README "storage isn't set up"), and each file costs the app's price whether it is a current file or a kept original.
     The ledger lines are `Data export: N <App name> file(s)` (core words them; `source=<label>`) and, for a file that was gone when
     it was zipped, the refund `... file(s) no longer there`.
+- **The exporters of PR 3** (the same package layout, `apps/<app>/account_export/` with `__init__.py` and `records.py`; **none has files to
+  plan, none has a price, none ever creates the app's account**: a user who never used the app gets `[]`). The rule is the same: what the user
+  can see in the app, no secrets, no other people's IP addresses, no staff notes or abuse reports, share codes and addresses in full. Every
+  stream reads with `.iterator(chunk_size=...)` and the related rows prefetched per chunk (or plain tuples from `.values_list`), so the queries
+  do not depend on the number of rows (each app's test pins it).
+  - **QR codes** (`qr_code`): records `qr_codes` (`/api/qr/`'s fields: name, content, type, `redirect_url` of a tracked code (`/go/<short_code>`),
+    every image setting, `scan_count`, `has_active_link`, `taken_down` and the reason the owner sees; **a soft-deleted code is included with its
+    `deleted_at`** even though the dashboard hides it, since the site still holds it and the export is the user's data; never `image_file`, a
+    path on the container's own disk) and `share_links` (code and `<site>/q/<code>` **in full**, label, expiry, `state`, the people it was emailed
+    to with `last_sent_at`; the message is not stored). **The pictures are generated files** (`extra_files`, `images.py`): a PNG of every code
+    drawn from the row by `QRCodeGenerator.render_png` (what the dashboard and the shared page show: always PNG, the code's colours, size and
+    border, even for a code created as SVG or PDF), made one at a time when part 1 is built, at `images/<name> - <first 8 of the id>.png`
+    (`_Trash/` for a deleted code; the name cut to 60 characters before the id so the id survives, and the record's `image` is the very same
+    path through `images.image_path`, so the JSON says where each picture is). They come **whatever the formats and whatever "Also download
+    files" says** (cheap, not stored, not priced, which the exporter's description says); a code that can't be drawn, or a picture over 10 MB (the
+    real ones are a few KB: the content, scale and border are bounded), is logged and left out, never the export. Held back: reports and their
+    reporters, staff notes. Tests: `apps/qr_code/tests/test_account_export.py`, AI case QR-44.
+  - **File transfer** (`file_transfer`; **metadata only**, decided on the issue): records `transfers` (what was sent: the API's fields, the
+    Markdown message as typed, status, expiry, download limit, `has_password` (never the password or a hash), files as `{id, name, size,
+    uploaded_at}` (never a key, a checksum or an upload id, and not one still in flight), recipients, the address `/t/<slug>/` and `slug` in
+    full, `held_for_review`, `taken_down` with the owner-visible reason, `ended_at`, `deleted_at`; a draft or an unconfirmed transfer is never
+    listed, as on the dashboard), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
+    invitees, and the uploaded files with `uploader_name` and `uploader_email` as the dashboard row shows them, **never `uploader_ip` or the
+    browser token**) and `downloads` (the download log of every transfer and request, **all of it**, not the 20 the row shows: `transfer_id`,
+    `file_id`, `file_name`, `is_zip`, `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
+    the dialog never lists this app under "Also download files", and the README's held-back list says the files are deleted when a transfer ends
+    and to use the dashboard while it is available. Held back: abuse reports and reporters, the sender block list (staff only), IPs, password
+    hashes, storage keys and checksums, the anonymous-sending bookkeeping (draft token, sender IP, cookie id, manage token). **The account
+    export's own zips, though they live in this app's bucket, are not data to export and are not in the export.** Tests:
+    `apps/file_transfer/tests/test_account_export.py`, AI case FT-74.
+  - **Short URLs** (`short_url`): records `links` (`/api/s/`'s fields; **deleted links included** (`status`, `deleted_at`), `password_protected`
+    (never the hash), the click counters, which extras were paid and when, `held_for_review`, the takedown reason; `state` is `display_state`
+    without the block-list lookup) and the click statistics **of the links whose detailed analytics are open** (paid for, or free: the
+    price is 0), because that is what the site shows (the statistics page has the totals for every link and the chart and top lists only
+    behind the one-off paid extra), so the export does not hand over for nothing what the owner would pay 1 credit to see; the links record
+    says `analytics_enabled`, and the README says to open them and export again (they cover every click since the first): `daily_stats` (the
+    rollups, kept forever), `daily_breakdown` (per day by referrer, country, device and browser) and `clicks` (the raw events still held,
+    `click_event_retention_days`, 90 by default: time, referrer host, country, device, browser, OS, bot flag; **never the daily visitor hash
+    `ip_hash`**). The three statistics streams read `.values_list(...).iterator(chunk_size=records.CHUNK)` (a link can have millions of
+    events): one query each whatever the number of rows, pinned past a chunk in the test. Held back: reports against the links and who made them,
+    staff notes, the safety-check internals (`reputation_*`), `RetiredCode`, passwords, visitor hashes. Tests:
+    `apps/short_url/tests/test_account_export.py`, AI case SU-35.
+  - **World Time** (`world_time`): records `tabs` (name, position, `location_count`), `locations` (every row of every tab: the `/api/time/`
+    fields plus `tab_id` and `tab`, the place as it was when added, the label, `home`) and `events` (title, instants, `url` and `code` in full,
+    `ended`, and the snapshot of places **under the names the user gave them**, read as the public page reads it (a damaged row is tolerated)).
+    World Time keeps nothing else per account and **the site makes a user's first tab on a first visit, which an export never does** (tabs are
+    read straight from the table, never through `tabs.list_tabs`). Held back: the shared city list. Tests:
+    `apps/world_time/tests/test_account_export.py`, AI case WT-15.
 - **Revealing "Also download files"** (a fix that came with PR 2, when the first apps with files registered): the "Which files"
   part of the dialog is only rendered while the box is ticked, so a form that ticks it for the first time posts none of its
   boxes. `options.FILES_POSTED_FIELD` (`files_posted`, a hidden input in that part, carried by the code step) says the part was on
@@ -3123,6 +3174,10 @@ email: `services/share_emails.py`, templates `qr_code/emails/share.{txt,html}`, 
     `--expires` and `--message` without `--to` are refused before any request) and `unshare <env> <qr-id> <link-id> [--yes]` (asks first). User text is printed
     escaped. Tests: `apps/qr_code/tests/test_api_share.py` (every endpoint and status, other users' 404s, refusals that spend no
     budget, the 409s, revoke never limited, the new fields, query counts) and `admin/tests/test_qrcode.py`.
+- **Download your data** (issue #416, PR 3; `account_export/`): QR Codes' exporter holds the codes (the deleted ones flagged by `deleted_at`;
+  the owner-visible takedown reason, never the internal note), their share links with code and address in full and the people emailed, and
+  generates a PNG of every code at `qr_code/images/` (`extra_files`: always, no price, from `QRCodeGenerator.render_png`). Reports and who
+  made them are never exported. See "Download your data" > "The exporters of PR 3". Tests: `tests/test_account_export.py`, AI case QR-44.
 - **Not done**: a "save a copy" for a signed-in visitor.
 - **Tests**: `apps/qr_code/tests/test_share_links.py` (rules, expiry in the owner's zone, the cap, availability, query counts),
   `test_share_panel.py` (the dashboard item and icon, the dialog, create/edit/revoke, refusals, 404s, rate limits),
@@ -3837,6 +3892,10 @@ from the dashboard at any time. Only signed-in users create requests.
   `--force`, flattens names). OpenAPI 2.8.0.
 - **nginx** counts `/t/<slug>/upload/...` in its main per-IP zone like the other `/t/` shapes (nothing changed in the
   `infra` repo); the app's own `FT_REQUEST_UPLOAD_*` rules are the real limits.
+- **Download your data** (issue #416, PR 3; `account_export/`): File transfer's exporter is **metadata only** (no files): the transfers, the
+  requests with their invitees and the uploaders' names and emails, and the whole download log, with the links in full and **never an IP,
+  a password hash, a storage key or a checksum**; abuse reports and the block list are held back. See "Download your data" > "The exporters of
+  PR 3". Tests: `apps/file_transfer/tests/test_account_export.py`, AI case FT-74.
 - **Not done / accepted.** A "download all" zip being built while a file changes can be stale (the build uses its own
   snapshot; `invalidate_zip` leaves a `BUILDING` zip alone). A request cannot be marked done by an uploader while
   it is disabled or suspended (the link is unavailable). `TERMS_VERSION` was **not** bumped for the Privacy Policy lines
@@ -6389,6 +6448,10 @@ Layout like `receipts`: `models/`, `services/`, `views/`, `forms/`, `api/`, `sch
   browser couldn't load, and headless Chromium would count as a bot) and the AI plan
   `tests_e2e/ai/short_url.md`. A change to its API regenerates `docs/openapi.yml` (see "OpenAPI
   document" under "API").
+- **Download your data** (issue #416, PR 3; `account_export/`): Short URLs' exporter holds the links (the deleted ones flagged, never the
+  password hash), and, for the links whose detailed analytics are open, the daily rollups, the daily breakdown and the raw click events still
+  held **without the visitor hash**. Reports, staff notes, safety-check internals and retired codes stay out. See "Download your data" >
+  "The exporters of PR 3". Tests: `apps/short_url/tests/test_account_export.py`, AI case SU-35.
 - **Not done / follow-ups.** Safe Browsing (#163) is built (see its bullet above; it needs
   `SAFE_BROWSING_API_KEY` in the env files, a manual step). One infra follow-up: the GeoLite2 database and
   `GEOIP_PATH` have to reach the containers (#171). A dedicated short domain, anonymous shortening,
@@ -10140,6 +10203,9 @@ mounted at the site root; the JWT API is `api/` + `schemas/`, mounted at `/api/t
     `--city` / `--zone` name one exactly); `tab-delete` and `remove` ask first (`--yes` skips). Names are
     printed escaped or as `Text` (Rich markup in a tab's name shows as typed, table titles included). **Events are in the API but not in the
     CLI** (the owner's choice). Tests: `admin/tests/test_worldtime.py` (HTTP mocked, no Django).
+- **Download your data** (issue #416, PR 3; `account_export/`): World Time's exporter holds the tabs, the locations and the shared events
+  (address and code in full, the places under the user's own names); it makes no tab or account for a user who never used it. See "Download
+  your data" > "The exporters of PR 3". Tests: `apps/world_time/tests/test_account_export.py`, AI case WT-15.
 - **Not done**: reordering tabs, an add-to-calendar export, events in the CLI, a staff delete for events.
 - **Tests**: `apps/world_time/tests/` (`test_cities.py`: the file, seeding, search; `test_zones.py`;
   `test_tabs_locations.py` (with a lock spy); `test_grid.py`: zones, clock changes inside a tile and at
@@ -11591,10 +11657,9 @@ admin-redirect-vs-403 expectation, an unconfirmed-email test fixture) got to gre
   uploads are off and the pages say so. Reading needs `OPENAI_API_KEY` and a model (`OPENAI_W9_MODEL` or `OPENAI_RECEIPTS_MODEL`) in each environment's env file, and the
   `receipts` worker; without them W-9s are typed in. W-9s can be received by email (5a) once the infra side lands (the SES rule
   for `w9+*@`, the IAM scope for `w9/inbound/*` and `w9/failed/*`, a lifecycle expiry on `w9/inbound/`).
-- "Download your data" (#416) is built in three pull requests: the first (core, the registry and the exporters of account, billing,
-  notifications and feedback) and the second (Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices) exist;
-  QR codes, file transfer, short URLs and World Time follow (see "Download your data" and `PENDING_PRODUCTS`). Until its app
-  registers one, an app's data is not in the export. Its zips live in file transfer's bucket
+- "Download your data" (#416) is built (three pull requests: core, the registry and the exporters of account, billing,
+  notifications and feedback; Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices; QR codes, file transfer,
+  short URLs and World Time, without files: see "Download your data"). Every product registers an exporter, and a new one must. Its zips live in file transfer's bucket
   under `transfers/account-exports/`, so file transfer's IAM scope already covers them; **#417 (account deletion) must delete that
   prefix**.
 - Welcome credits (#160) are built and **on by default** (1,000 credits; set `BillingSettings.

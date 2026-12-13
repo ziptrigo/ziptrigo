@@ -21,6 +21,7 @@ The Short URLs product's web UI (`apps/short_url`):
   deactivated;
 - the admin side of abuse handling: blocked domains, reports and the auto-hold threshold (a link
   "Under review"), a taken-down link and the takedown email to its owner, the settings singleton;
+- the links and their click statistics in "Download your data" (SU-35);
 - dark mode, phone width and keyboard use of the pages.
 
 Not covered here: the JWT API (`/api/s/`) and the CLI (`inv shorturl`), which are covered by unit
@@ -635,6 +636,23 @@ browser's time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
 | 6 | Clear both boxes, save. | The link no longer expires ("Expires" absent). A bad date (`32/13/2030`) shows "Enter a date as dd/mm/yyyy, for example ..." under the date box and keeps the saved value (pressing Save while it stands sends nothing and focuses the box); a bad time `99` shows "Enter a time like 21:00.". |
 | 7 | In a private window open `/s/<code>+` (the preview): "Created ...". | The wording is public (`Created <how long ago>`); there is no date in another format. |
 | 8 | Restore `mm/dd/yyyy` + `12-hour`. | - |
+
+### SU-35 Download your data: links, their statistics and what stays out
+
+**Purpose:** the export holds every link and, for the links whose detailed analytics are open, the daily totals, the breakdown by referrer, country, device and browser, and the raw click events still held; never a password, a hash, a visitor hash or an abuse report (issue #416, PR 3).
+**Preconditions:** SU-04 to SU-12 done as `qa.user@example.com` (links with an alias, tags, a password, a click limit, one deleted; clicks recorded by following `/s/<code>` from a private window with a browser's user agent and a `Referer`; the detailed analytics opened for **one** link (SU-14) and not for another); at least one daily rollup run (`python tests_e2e/ai/manage.py shell -c "from apps.short_url.services import rollup; print(rollup.rollup_clicks())"`); a report made on a link (SU-13). Start an export with JSON and XLSX (ACC-57); read entries with the shell step of ACC-61.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `short_url/links.json`. | One object per link of `qa.user`, **the deleted one included** (`status: deleted`, `deleted_at` set) and a taken-down one (`takedown_reason` as the owner sees it): `id`, `code`, `short_url` (`<site>/s/<code>`), `is_alias`, `destination`, `title`, `tags`, `status`, `state` (as the dashboard badge), `expires_at`, `max_clicks`, `password_protected` (`true`/`false`, **never the password or its hash**), `filter_bots`, `click_count`, `bot_click_count`, `last_clicked_at`, `analytics_enabled`, `alias_paid_at`, `password_paid_at`, `analytics_paid_at`, `extra_link_paid_at` (when each extra was paid for, or `null`), `held_for_review`, `created_at`, `updated_at`, `deleted_at`. |
+| 2 | Read `short_url/daily_stats.json`. | Rows (`link_id`, `code`, `date`, `clicks`, `uniques`, `bot_clicks`, `uniques_with_bots`) **only for the link whose detailed analytics are open** (`analytics_enabled: true`); the days and numbers equal the link's statistics page table. None for the link whose analytics are closed. |
+| 3 | Read `short_url/daily_breakdown.json`. | Rows (`link_id`, `code`, `date`, `kind` = `referrer`, `country`, `device` or `browser`, `value`, `count`, `bot_count`) for that same link: the referrer you used appears under `referrer`. An empty `value` is "unknown" (a direct visit). |
+| 4 | Read `short_url/clicks.json`. | One row per click event the site still holds for that link (events older than the retention are gone): `link_id`, `code`, `at`, `referrer_host` (the host only), `country`, `device`, `browser`, `os`, `is_bot`. **No `ip_hash` or other visitor identity**; bot clicks are flagged `is_bot: true` with `device: bot`. |
+| 5 | Open the statistics of the second link (analytics closed) and compare. | The site shows only its totals ("Open detailed analytics" to see more) and so does the export: its `links.json` row has the counters and `analytics_enabled: false`, and none of the three statistics files mention it. After opening its analytics (SU-14) and exporting again its rows are there, covering every click since the first. |
+| 6 | Search the files for the password you set, for `HASH`/`ip_hash`, for the reporter's email and text of SU-13's report, for the internal note of a takedown and for a code the site retired (a deleted user's). | Nowhere. |
+| 7 | Read `README.txt` and the zip's entries. | `short_url/` has the four `.json` files, `schemas/` and `short_url.xlsx` (four sheets); no `files/` folder. "HELD BUT NOT EXPORTED" has `- Short URLs: reports other people made about a link ...`, `- Short URLs: link passwords ..., the daily visitor hash ...` and `- Short URLs: the click statistics of a link whose detailed analytics you have not opened ...`. |
+| 8 | In the admin, set **Detailed analytics price** to 0 and export again. | Every link now has `analytics_enabled: true` and its statistics in the three files (a free price opens them all). Put the price back. |
+| 9 | As a user with no links, export and read `short_url/links.json`. | `[]` (the other files too). |
 
 ## Out of scope
 

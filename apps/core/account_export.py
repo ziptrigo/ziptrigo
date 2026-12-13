@@ -7,7 +7,7 @@ register themselves (`apps.core.products`), their cost sections (`costs`) and th
 take (`document_targets`): an app registers one frozen `AccountExporter` from its `AppConfig.ready()`,
 keyed by its label. **Products and non-products alike register** (account, billing, notifications
 and feedback are not products), and **every product must** (a test fails for one that doesn't: see
-`apps/core/tests/test_account_export_registry.py`, `PENDING_PRODUCTS`).
+`apps/core/tests/account_export/test_registry.py`).
 
 **The rule an exporter follows: the export holds what the user can already see in the app, and
 nothing more.** No secrets (password hashes, tokens, push endpoints, link password hashes), no
@@ -31,8 +31,8 @@ each one):
   (a nested value is flattened into text). Trashed things are included and carry their
   `deleted_at`. A hook that raises is logged and reported "not available" in `manifest.json`; the
   other apps still export.
-- `extra_files` -- other files for the app's folder that are generated, not stored (Notes' `.md`).
-  Called when part 1 is built; `ExtraFile(path, chunks)`, `path` relative to the app's folder
+- `extra_files` -- other files for the app's folder that are generated, not stored (Notes' `.md`,
+  QR Codes' PNGs). Called when part 1 is built; `ExtraFile(path, chunks)`, `path` relative to the app's folder
   (not under `files/`, which is for stored files; a name already taken in the zip is
   de-duplicated).
 - `plan_files` + `storage` -- the stored files (receipts, attachments, images ...). `plan_files(user,

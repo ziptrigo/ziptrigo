@@ -22,6 +22,7 @@ The QR code product's web UI (`apps/qr_code`):
   and the visitor see it, including that a tracked code's `/go/` short link keeps working (QR-41 and QR-42; the admin side is ADM-69
   in `admin.md`);
 - the share links in the JWT API (`/api/qr/{id}/links`) and the `inv qrcode links|share|unshare` commands (QR-43);
+- the QR codes, their pictures and share links in "Download your data" (QR-44; the dialog itself is ACC-56 to ACC-62);
 - the "too long for a QR code" refusal, including the advice to turn on tracking for a long URL;
 - access control: logged-out visitors, another user's QR code ids;
 - that creating and sharing QR codes costs no credits;
@@ -693,6 +694,26 @@ visitor's system setting.
 | 5 | `inv qrcode unshare local <QA_ID> <link id>` (answer `n`, then `y`), then `links` again, then `unshare ... --yes` on the same link. | `n` exits 1 `Cancelled; nothing was changed.` and keeps the link; `y` says `Revoked the link.` and the link is `revoked` in the table, and its url is the neutral page (QR-35) for the visitor; revoking again works (idempotent). |
 | 6 | With the access token of `qa.user`, `curl -H "Authorization: Bearer <token>" $API_BASE_URL/api/qr/<QA_ID>` (get the token from `~/.qrcode_token.local`). | The QR code JSON now has `has_active_link` (true while a link works), `taken_down` false and `takedown_reason` null. After ADM-69's takedown of a code, its JSON has `taken_down` true and the reason, never the internal note; `share` on it exits 1 with `409: This QR code was taken down and cannot be shared.`, while `links` and `unshare` still work. |
 | 7 | Run `inv qrcode links local <id of a code of qa.broke>` and `inv qrcode unshare local <QA_ID> <a link id of another code> --yes`. | Both exit 1 with `404:` (another user's code, or a link that isn't that code's): nothing is changed. |
+
+### QR-44 Download your data: the QR codes, their pictures and share links
+
+**Purpose:** the export holds every QR code with its settings, a PNG of each, and the share links with their addresses in full, and nothing about reports (issue #416, PR 3).
+**Preconditions:** QR-06 to QR-08, QR-21 and QR-32 / QR-38 / QR-41 done as `qa.user@example.com` (at least a tracked URL code, a plain text code, a deleted code, a share link with a person emailed, a revoked link and one report made on the public page); ACC-56 and ACC-57 for how to start an export. Start an export with **JSON and XLSX** ticked, **no files** ticked, and read entries out of the zip with this shell step (replace `<ENTRY>`):
+
+```
+python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.models import AccountExport; from apps.core.services.account_export import storage; e = AccountExport.objects.latest('created_at'); zs = [zipfile.ZipFile(io.BytesIO(storage.get_storage().get_object_bytes(p.key))) for p in e.parts.order_by('number')]; print(next(z.read('<ENTRY>').decode() for z in zs if '<ENTRY>' in z.namelist()))"
+```
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `qr_code/qr_codes.json`. | One object per QR code of `qa.user`, **the deleted one included** (its `deleted_at` is set; the dashboard no longer shows it) and never another user's. Each has `id`, `name`, `qr_type`, `content`, `original_url`, `use_url_shortening`, `short_code`, `redirect_url` (`<site>/go/<short_code>` for a tracked code, `null` otherwise), `qr_format`, `size`, `error_correction`, `border`, `background_color`, `foreground_color`, `image`, `scan_count`, `last_scanned_at`, `has_active_link`, `taken_down`, `takedown_reason`, `created_at`, `updated_at`, `deleted_at`. The scan count equals the dashboard's. |
+| 2 | Read `qr_code/share_links.json`. | One object per share link of those codes, revoked ones too: `url` is `<site>/q/<code>` and `code` the whole code (22 characters, nothing cut), `qr_id` the code it shows, `label`, `expires_at`, `revoked_at`, `active`, `state` (`active`, `expired` or `revoked`), `recipients` (`id`, `email`, `last_sent_at` of each person emailed; no message) and `created_at`. Opening a `url` from a private window shows the public page, so the file is as secret as a link. |
+| 3 | List the zip's entries (ACC-58 step 3's shell step). | Under `qr_code/images/` one `<name> - <first 8 characters of the id>.png` per code, the deleted code's under `qr_code/images/_Trash/`; each `image` in `qr_codes.json` is exactly that entry's path (relative to `qr_code/`). `qr_code/qr_codes.json`, `share_links.json`, `qr_code.xlsx` (sheets `qr_codes` and `share_links`) and `qr_code/schemas/` are there. |
+| 4 | Extract two of the PNGs and open them. | Valid pictures that scan to the code's content (or to its `/go/` address for a tracked one), in the code's colours, size and border. They are always PNG, even for a code created as SVG or PDF. |
+| 5 | Read the whole of `qr_code/*.json`. | No `image_file`, internal staff note, report, reporter email or IP address, and no `taken_down_by`. The taken-down code of QR-42 (if made) has `taken_down: true` and the reason the owner sees. |
+| 6 | Repeat the export with **JSON** unticked and only **XLSX** ticked. | No `qr_code/*.json`, but the `images/` folder is still there (pictures come whatever the formats; a QR code has no files of its own, so there is no price and the dialog's "Also download files" does not list QR Codes). |
+| 7 | Read `README.txt`. | "HELD BUT NOT EXPORTED" has a `- QR Codes: reports other people made about a QR code you shared, ...` line. |
+| 8 | As `qa.other@example.com` (or a user with no codes) start an export and read `qr_code/qr_codes.json`. | `[]`; none of `qa.user`'s data. |
 
 ## Out of scope
 

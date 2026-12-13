@@ -120,22 +120,15 @@ class TestRegistering:
         assert registry.insufficient_credits_error() is InsufficientCreditsError
 
 
-# Every product that registers an exporter is no longer listed here. PR 3 of issue #416 (QR codes,
-# file transfer, short URLs, World Time) writes the last ones and empties this list.
-PENDING_PRODUCTS = frozenset({'qr_code', 'file_transfer', 'short_url', 'world_time'})
-
-
-def test_every_product_registers_an_account_exporter_or_is_listed_as_pending():
+def test_every_product_registers_an_account_exporter():
+    """A product that holds user data registers an exporter (`apps.core.account_export`), the way
+    `test_every_product_has_a_cost_section` asks for a costs provider. There is no allow-list: a
+    new product writes its exporter in the same pull request."""
     registered = {exporter.label for exporter in registry.get_exporters()}
     missing = {product.label for product in get_products()} - registered
-    assert missing <= PENDING_PRODUCTS, (
-        f'{sorted(missing - PENDING_PRODUCTS)} registered no account exporter: write one '
-        '(apps.core.account_export) or, until its pull request lands, list it in PENDING_PRODUCTS'
-    )
-    # A product that has an exporter must come off the list, so the list only ever shrinks.
-    assert not (PENDING_PRODUCTS & registered), (
-        f'{sorted(PENDING_PRODUCTS & registered)} have an exporter now: remove them from '
-        'PENDING_PRODUCTS'
+    assert not missing, (
+        f'{sorted(missing)} registered no account exporter: write one (apps.core.account_export) '
+        'and register it from its AppConfig.ready()'
     )
 
 

@@ -85,6 +85,26 @@ def test_download_your_data(page: Page, receipts_server: ReceiptsServer, tmp_pat
     page.click('#feedback-form button[type=submit]')
     page.wait_for_url(re.compile(r'/feedback/thanks/'))
 
+    # One thing of each of the apps of PR 3, so every app's folder has something in it.
+    receipts_server.shell(
+        'from datetime import timedelta\n'
+        'from django.utils import timezone\n'
+        'from apps.accounts.models import User\n'
+        'from apps.file_transfer.models import Transfer\n'
+        'from apps.qr_code.models import QRCode\n'
+        'from apps.short_url.models import ShortLink\n'
+        'from apps.world_time.models import Location, Tab\n'
+        f'user = User.objects.get(email={receipts_server.email!r})\n'
+        'QRCode.objects.create(created_by=user, name="E2E door", content="https://example.com/qr",'
+        ' qr_type="url", image_file="x.png")\n'
+        'Transfer.objects.create(owner=user, status="active", completed_at=timezone.now(),'
+        ' title="E2E transfer")\n'
+        'ShortLink.objects.create(owner=user, code="e2e-link", code_key="e2e-link",'
+        ' destination="https://example.com/long")\n'
+        'tab = Tab.objects.create(user=user, name="E2E tab")\n'
+        'Location.objects.create(tab=tab, name="Lisbon", timezone="Europe/Lisbon", is_home=True)\n'
+    )
+
     # The section and the dialog, with nothing ticked refused.
     _open_dialog(page, receipts_server)
     dialog = page.locator('#account-export-modal [role=dialog]')
@@ -118,6 +138,34 @@ def test_download_your_data(page: Page, receipts_server: ReceiptsServer, tmp_pat
     feedback = json.loads(archive.read('feedback/feedback.json'))
     assert [item['description'] for item in feedback] == ['Please add an export']
     assert 'HELD BUT NOT EXPORTED' in archive.read('README.txt').decode()
+    # Every app has its folder in the zip, and the apps of PR 3 hold what was just made.
+    for label in manifest['apps']:
+        assert any(name.startswith(f'{label}/') for name in names), label
+    assert {
+        'account',
+        'billing',
+        'feedback',
+        'vendors',
+        'receipts',
+        'w9',
+        'todo',
+        'notes',
+        'qr_code',
+        'file_transfer',
+        'short_url',
+        'world_time',
+    } <= set(manifest['apps'])
+    qr_codes = json.loads(archive.read('qr_code/qr_codes.json'))
+    assert [row['name'] for row in qr_codes] == ['E2E door']
+    assert archive.read(f'qr_code/{qr_codes[0]["image"]}')[:8] == b'\x89PNG\r\n\x1a\n'
+    assert [t['title'] for t in json.loads(archive.read('file_transfer/transfers.json'))] == [
+        'E2E transfer'
+    ]
+    assert [link['code'] for link in json.loads(archive.read('short_url/links.json'))] == [
+        'e2e-link'
+    ]
+    assert [row['name'] for row in json.loads(archive.read('world_time/tabs.json'))] == ['E2E tab']
+    assert json.loads(archive.read('world_time/locations.json'))[0]['timezone'] == 'Europe/Lisbon'
     ledger = json.loads(archive.read('billing/transactions.json'))
     assert ledger and ledger[0]['amount'] == 50
 

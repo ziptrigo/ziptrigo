@@ -20,7 +20,8 @@ Free: nothing here costs credits.
   countdown, each location, the neutral page of a dead link);
 - access control: logged-out visitors and another user's tabs.
 
-- the JWT API `/api/time/` and the `inv worldtime` CLI (WT-12 to WT-14).
+- the JWT API `/api/time/` and the `inv worldtime` CLI (WT-12 to WT-14);
+- the tabs, locations and events in "Download your data" (WT-15).
 
 The admin side is in `admin.md` (ADM-62, ADM-63).
 
@@ -279,6 +280,20 @@ time zone saved yet (dismiss nothing: check `/account/` says "Not set (UTC)", or
 | 7 | `inv worldtime remove local HQ --tab "CLI tab"`, answer `n`; again with `--yes`. | "Cancelled; nothing was changed." (exit 1); "Removed HQ from the tab CLI tab." |
 | 8 | `inv worldtime remove local Nowhere --tab "CLI tab" --yes`; `inv worldtime now local --tab Nope`. | "No location called "Nowhere" in the tab CLI tab. It has: ..." (exit 1); "No tab called "Nope". Your tabs: ..." (exit 1). |
 | 9 | `inv worldtime tab-delete local "CLI tab"`, answer `y`. | "Deleted the tab CLI tab." |
+
+### WT-15 Download your data: tabs, locations and events
+
+**Purpose:** the export holds the tabs, the locations and the shared events (with their addresses in full), and makes nothing for someone who never opened World Time (issue #416, PR 3).
+**Preconditions:** WT-01 to WT-05 and WT-08 done as `qa.user@example.com` (two tabs, a city with a label and a bare time zone, one home row per tab; an event shared, and one that has ended); ACC-57 for how to start an export; read entries with the shell step of ACC-61.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `world_time/tabs.json`. | One object per tab in your order: `id`, `name`, `position`, `location_count`, `created_at`. |
+| 2 | Read `world_time/locations.json`. | One object per location of every tab: `id`, `tab_id`, `tab` (its name), `title` (your label, else the name), `name`, `label`, `region`, `country`, `country_code`, `timezone` (an IANA name), `geoname_id` (`null` for a bare time zone), `home` (true for exactly one per tab), `position`, `created_at`. A location keeps the place as it was when you added it. |
+| 3 | Read `world_time/events.json`. | One object per event, **an ended one too** (`ended: true`): `id`, `title`, `starts_at`, `ends_at` (UTC), `url` (`<site>/w/<code>`) and `code` **in full**, `ended`, `locations` (`name` as you labelled it, `detail`, `timezone`, `home`: what the public page shows), `created_at`, `updated_at`. Open the `url` in a private window: it shows the same title, time and places. |
+| 4 | Rename a location and delete its tab after sharing an event, then export again. | The event still has the places as they were shared; the deleted tab and its locations are gone from `tabs.json` and `locations.json`. |
+| 5 | Look at the zip. | `world_time/` has the three `.json` files, `schemas/` and `world_time.xlsx` (three sheets); no `files/`; no price on the dialog (it is free). `README.txt` has `- World Time: the list of cities the location search offers ...` under "HELD BUT NOT EXPORTED". |
+| 6 | As a user who never opened World Time, export and read the three files; then open `/admin/world_time/tab/` and `/admin/world_time/worldtimeaccount/`. | `[]` each. No tab and no account was made for that user by the export (World Time makes its first tab only on a first visit). |
 
 ## Out of scope
 
