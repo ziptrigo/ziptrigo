@@ -136,17 +136,23 @@ class TestTheDialog:
         assert '<strong class="font-semibold">2 files</strong>' in html
 
     def test_ticking_files_for_the_first_time_shows_the_usual_choices_ticked(
-        self, signed_in, with_shop
+        self, signed_in, with_shop, bucket, only_core_exporters
     ):
-        # The form that ticks "Also download files" does not have the choices yet.
-        html = signed_in.get(
-            reverse(NEW), {'options_posted': '1', 'json': '1', 'files': '1'}, **HTMX
-        ).content.decode()
+        # The form that ticks "Also download files" does not have the choices yet. An app with a
+        # warning (the shop's files "hold full taxpayer IDs") is not ticked for the user: they
+        # tick it, and then see the warning.
+        plain = make_files_exporter('plain', bucket, [FakeFile('p', 'p.txt', b'z')], name='Plain')
+        with registry.registered(*only_core_exporters, with_shop, plain):
+            html = signed_in.get(
+                reverse(NEW), {'options_posted': '1', 'json': '1', 'files': '1'}, **HTMX
+            ).content.decode()
         assert 'data-export-files' in html and 'name="files_posted"' in html
         current = html.split('id="account-export-current"')[1].split('>')[0]
         shop_box = html.split('id="account-export-app-shop"')[1].split('>')[0]
-        assert 'checked' in current and 'checked' in shop_box
+        plain_box = html.split('id="account-export-app-plain"')[1].split('>')[0]
+        assert 'checked' in current and 'checked' in plain_box and 'checked' not in shop_box
         assert 'checked' not in html.split('id="account-export-originals"')[1].split('>')[0]
+        assert 'data-export-warning' not in html
 
     def test_a_change_of_options_answers_the_form_alone(self, signed_in, with_shop):
         whole = signed_in.get(reverse(NEW), **HTMX).content.decode()
@@ -627,6 +633,28 @@ class TestStarting:
         assert "You don't have enough credits" in text(response)
         assert self.start_request(signed_in, code=code, **{**data}).status_code == 422
         assert not AccountExport.objects.exists()
+
+    def test_files_ticked_for_the_first_time_never_select_an_app_with_a_warning(
+        self, signed_in, funded, sent, only_core_exporters, bucket
+    ):
+        # Free, so only the warning stands between a fast click and the files (price 0).
+        free = make_files_exporter(
+            'free', bucket, [FakeFile('f', 'f.txt', b'x')], price=0, warning='Taxpayer IDs.'
+        )
+        with registry.registered(*only_core_exporters, free):
+            # Both steps parse the same way: the box was ticked but its choices never shown.
+            data = {'files': '1', 'file_current': '1', 'file_app': 'free'}
+            response = post(signed_in, CODE, options(**data))
+            assert response.status_code == 422 and not sent.codes()
+            assert 'Choose at least one app' in text(response)
+            response = post(signed_in, NEW, options(code='123456', **data))
+            assert response.status_code == 422
+            assert not AccountExport.objects.exists()
+            # Shown and ticked on purpose (`files_posted`), it is accepted.
+            ticked = {**data, 'files_posted': '1'}
+            code = self.get_code(signed_in, sent, **ticked)
+            assert self.start_request(signed_in, code=code, **ticked).status_code == 200
+        assert AccountExport.objects.get(user=funded).options['apps'] == ['free']
 
     def test_the_files_are_charged_to_their_apps_when_it_starts(
         self, signed_in, funded, sent, with_shop

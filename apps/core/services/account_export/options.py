@@ -19,7 +19,7 @@ POSTED_FIELD = 'options_posted'
 #: Sent by the "Which files" part of the dialog, which is only rendered while "Also download
 #: files" is ticked. A form that ticks it for the first time does not have it yet: the choices
 #: under it were not on the page, so an unticked box there means "not seen", not "off", and the
-#: defaults apply (current files, every app).
+#: defaults apply (current files, the apps in `default_apps`).
 FILES_POSTED_FIELD = 'files_posted'
 
 FORMATS_ERROR = 'Choose at least one format: JSON, XLSX or both.'
@@ -136,7 +136,9 @@ def parse_options(
         else tuple(default_apps)
     )
     if posted and files_on and FILES_POSTED_FIELD not in data:
-        # Just ticked: the choices below were not on the page. Offer the usual ones.
+        # Just ticked: the choices below were not on the page. Offer the usual ones (the caller
+        # leaves out of `default_apps` an app that must be ticked on purpose, like W-9 Tracker's
+        # files, which hold taxpayer IDs: so no request that never showed its warning selects it).
         current_on, originals_on, apps = True, False, tuple(default_apps)
 
     errors: dict[str, list[str]] = {}

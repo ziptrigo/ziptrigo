@@ -183,9 +183,12 @@ def test_download_your_data_with_files(page: Page, receipts_server: ReceiptsServ
     receipts_line = dialog.locator('#account-export-app-receipts').locator('xpath=ancestor::label')
     expect(receipts_line).to_contain_text('1 file')
     expect(receipts_line).to_contain_text('3 credits (3 each)')
-    # Every app with files is ticked to begin with: W-9 Tracker's files hold full taxpayer IDs, so
-    # its warning shows; unticking it takes the warning away.
-    expect(dialog.locator('#account-export-app-w9')).to_be_checked()
+    # Every app with files is ticked to begin with, except W-9 Tracker: its files hold full
+    # taxpayer IDs, so the user ticks it on purpose and then sees the warning; unticking it takes
+    # the warning away.
+    expect(dialog.locator('#account-export-app-w9')).not_to_be_checked()
+    expect(dialog.locator('[data-export-warning]')).to_have_count(0)
+    dialog.locator('#account-export-app-w9').check()
     expect(dialog.locator('[data-export-warning=w9]')).to_contain_text('not encrypted')
     dialog.locator('#account-export-app-w9').uncheck()
     expect(dialog.locator('[data-export-warning]')).to_have_count(0)
