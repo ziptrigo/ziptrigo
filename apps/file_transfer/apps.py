@@ -11,6 +11,7 @@ class FileTransferConfig(AppConfig):
     def ready(self):
         from apps.core.products import ProductApp, register
 
+        from . import account_export
         from .services.costs import cost_section
 
         register(
@@ -27,6 +28,8 @@ class FileTransferConfig(AppConfig):
         self._register_jobs()
         self._connect_signals()
         self._register_account_export_storage()
+        # "Download your data" (issue #416): metadata only, no files.
+        account_export.register()
 
     def _register_account_export_storage(self):
         """The zips of "Download your data" (issue #416) live in this app's bucket, under
