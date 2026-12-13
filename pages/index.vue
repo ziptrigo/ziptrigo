@@ -125,7 +125,7 @@ const reasons = [
   {
     icon: Wallet,
     title: 'Pay for use, not for months',
-    text: 'No subscriptions, plans or tiers. When credits run low, things pause and you are told, so you can top up.',
+    text: 'No subscriptions, plans or tiers. When credits run out, the things that use them pause and you are told. The free parts keep working.',
   },
   {
     icon: Layers,
