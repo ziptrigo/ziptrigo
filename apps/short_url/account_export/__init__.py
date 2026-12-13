@@ -8,18 +8,17 @@
 link, the deleted ones included (`status`, `deleted_at`): its code and address in full, the
 destination, title, tags, state, expiry, click cap, whether it has a password (never the password
 or its hash), the click counters, which one-off extras were paid and when, the reason staff gave
-when one was taken down, and whether it is on hold) and, **for the links whose detailed analytics
-are open** (paid for, or free: what the statistics page shows), the click statistics:
+when one was taken down, and whether it is on hold) and **for every link, whether or not its
+paid "detailed analytics" were opened**, the click statistics:
 `daily_stats` (clicks and unique visitors per link per UTC day, kept forever), `daily_breakdown`
 (per day: referrers, countries, devices, browsers) and `clicks` (the raw events the site still
 holds, 90 days by default: when, referrer host, country, device, browser, system, bot flag; **never
-the daily visitor hash**).
+the daily visitor hash**). `analytics_enabled` on a link is information only.
 
 No files, no price.
 
 *Held back* (README): reports about your links and who made them, what staff wrote, the
-reputation checks, the retired codes, the password hashes, the visitor hashes of the events, and
-the statistics of links whose detailed analytics you have not opened.
+reputation checks, the retired codes, the password hashes and the visitor hashes of the events.
 """
 
 from apps.core import account_export as registry
@@ -41,10 +40,6 @@ def register() -> None:
                 'visitor hash of each click (the site keeps no address, only a hash that changes '
                 'every day) and the codes the site keeps so that a deleted code is never issued '
                 'again.',
-                'the click statistics of a link whose detailed analytics you have not opened '
-                '(the paid extra): the site does not show them either. Open them on the '
-                "link's statistics page and export again; they cover every click since the "
-                'first.',
             ),
         )
     )

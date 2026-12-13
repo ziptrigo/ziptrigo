@@ -1928,10 +1928,9 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     `apps/file_transfer/tests/test_account_export.py`, AI case FT-74.
   - **Short URLs** (`short_url`): records `links` (`/api/s/`'s fields; **deleted links included** (`status`, `deleted_at`), `password_protected`
     (never the hash), the click counters, which extras were paid and when, `held_for_review`, the takedown reason; `state` is `display_state`
-    without the block-list lookup) and the click statistics **of the links whose detailed analytics are open** (paid for, or free: the
-    price is 0), because that is what the site shows (the statistics page has the totals for every link and the chart and top lists only
-    behind the one-off paid extra), so the export does not hand over for nothing what the owner would pay 1 credit to see; the links record
-    says `analytics_enabled`, and the README says to open them and export again (they cover every click since the first): `daily_stats` (the
+    without the block-list lookup) and the click statistics **of every link**, whether or not the one-off paid "detailed analytics" extra was
+    opened (the site's statistics page shows the chart and top lists only behind it, but the export is the user's own data; the links record
+    keeps `analytics_enabled` as information only): `daily_stats` (the
     rollups, kept forever), `daily_breakdown` (per day by referrer, country, device and browser) and `clicks` (the raw events still held,
     `click_event_retention_days`, 90 by default: time, referrer host, country, device, browser, OS, bot flag; **never the daily visitor hash
     `ip_hash`**). The three statistics streams read `.values_list(...).iterator(chunk_size=records.CHUNK)` (a link can have millions of
@@ -6449,8 +6448,8 @@ Layout like `receipts`: `models/`, `services/`, `views/`, `forms/`, `api/`, `sch
   `tests_e2e/ai/short_url.md`. A change to its API regenerates `docs/openapi.yml` (see "OpenAPI
   document" under "API").
 - **Download your data** (issue #416, PR 3; `account_export/`): Short URLs' exporter holds the links (the deleted ones flagged, never the
-  password hash), and, for the links whose detailed analytics are open, the daily rollups, the daily breakdown and the raw click events still
-  held **without the visitor hash**. Reports, staff notes, safety-check internals and retired codes stay out. See "Download your data" >
+  password hash), and, **for every link whether or not its paid detailed analytics were opened** (owner's decision on the review: they are the
+  user's own data), the daily rollups, the daily breakdown and the raw click events still held **without the visitor hash**. Reports, staff notes, safety-check internals and retired codes stay out. See "Download your data" >
   "The exporters of PR 3". Tests: `apps/short_url/tests/test_account_export.py`, AI case SU-35.
 - **Not done / follow-ups.** Safe Browsing (#163) is built (see its bullet above; it needs
   `SAFE_BROWSING_API_KEY` in the env files, a manual step). One infra follow-up: the GeoLite2 database and

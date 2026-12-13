@@ -7,7 +7,7 @@ per row and the number of queries is one per stream whatever the number of rows.
 
 from collections.abc import Iterator
 
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from apps.core import account_export as registry
 from apps.core import account_export_schema as s
@@ -39,13 +39,11 @@ def _analytics_free() -> bool:
     return billing.price(billing.Extra.ANALYTICS) == 0
 
 
-def _with_open_analytics(queryset: QuerySet, user) -> QuerySet:
-    """`queryset` of a statistics model (it has a `link`), narrowed to the user's links whose
-    detailed statistics the site shows: the one-off extra was paid for, or it is free."""
-    query = Q(link__owner=user)
-    if not _analytics_free():
-        query &= Q(link__analytics_paid_at__isnull=False)
-    return queryset.filter(query)
+def _of_user(queryset: QuerySet, user) -> QuerySet:
+    """`queryset` of a statistics model (it has a `link`), narrowed to the user's links. **Every**
+    link: the statistics are the user's own data whether or not the paid "detailed analytics"
+    extra was opened (owner's decision on issue #416)."""
+    return queryset.filter(link__owner=user)
 
 
 def _links(context: registry.ExportContext) -> Iterator[registry.Record]:
@@ -81,7 +79,7 @@ def _links(context: registry.ExportContext) -> Iterator[registry.Record]:
             'analytics_paid_at': iso(link.analytics_paid_at),
             'extra_link_paid_at': iso(link.extra_link_paid_at),
             'held_for_review': link.held_for_review_at is not None,
-            'takedown_reason': link.takedown_reason if taken_down else '',
+            'takedown_reason': (link.takedown_reason or None) if taken_down else None,
             'created_at': iso(link.created_at),
             'updated_at': iso(link.updated_at),
             'deleted_at': iso(link.deleted_at),
@@ -90,7 +88,7 @@ def _links(context: registry.ExportContext) -> Iterator[registry.Record]:
 
 def _daily_stats(context: registry.ExportContext) -> Iterator[registry.Record]:
     rows = (
-        _with_open_analytics(DailyLinkStat.objects.all(), context.user)
+        _of_user(DailyLinkStat.objects.all(), context.user)
         .order_by('link_id', 'date')
         .values_list(
             'link_id',
@@ -118,8 +116,9 @@ def _daily_stats(context: registry.ExportContext) -> Iterator[registry.Record]:
 
 def _daily_breakdown(context: registry.ExportContext) -> Iterator[registry.Record]:
     rows = (
-        _with_open_analytics(DailyLinkDimension.objects.all(), context.user)
-        .order_by('link_id', 'date', 'kind', 'value')
+        _of_user(DailyLinkDimension.objects.all(), context.user)
+        # Follows the index (link, kind, date).
+        .order_by('link_id', 'kind', 'date', 'value')
         .values_list('link_id', 'link__code', 'date', 'kind', 'value', 'count', 'bot_count')
     )
     for link_id, code, day, kind, value, count, bot_count in rows.iterator(chunk_size=CHUNK):
@@ -137,7 +136,7 @@ def _daily_breakdown(context: registry.ExportContext) -> Iterator[registry.Recor
 def _clicks(context: registry.ExportContext) -> Iterator[registry.Record]:
     # Never `ip_hash`: the daily visitor hash is not read.
     rows = (
-        _with_open_analytics(ClickEvent.objects.all(), context.user)
+        _of_user(ClickEvent.objects.all(), context.user)
         .order_by('link_id', 'at', 'pk')
         .values_list(
             'link_id',
@@ -192,15 +191,19 @@ LINK_SCHEMA = s.obj(
         'bot_click_count': s.integer(),
         'last_clicked_at': s.datetime(nullable=True),
         'analytics_enabled': s.boolean(
-            description='The detailed statistics are open (paid for, or free): only then are '
-            'daily_stats, daily_breakdown and clicks exported for this link.'
+            description='Whether the detailed statistics page is open for this link (paid for, '
+            'or free). Information only: daily_stats, daily_breakdown and clicks are exported '
+            'for every link either way.'
         ),
         'alias_paid_at': s.datetime(nullable=True),
         'password_paid_at': s.datetime(nullable=True),
         'analytics_paid_at': s.datetime(nullable=True),
         'extra_link_paid_at': s.datetime(nullable=True),
         'held_for_review': s.boolean(description='On hold pending review: it does not work.'),
-        'takedown_reason': s.string(description='Why staff took it down, as shown to you.'),
+        'takedown_reason': s.string(
+            nullable=True,
+            description='Why staff took it down, as shown to you; null when it was not taken down.',
+        ),
         'created_at': s.datetime(),
         'updated_at': s.datetime(),
         'deleted_at': s.datetime(
@@ -258,21 +261,22 @@ RECORD_TYPES = (
         name='daily_stats',
         schema=DAILY_STAT_SCHEMA,
         records=_daily_stats,
-        description='Clicks per link per UTC day, kept forever. Links with their detailed '
-        'analytics open.',
+        description='Clicks per link per UTC day, kept forever. Every link, whether or not its '
+        'detailed analytics are open.',
     ),
     registry.RecordType(
         name='daily_breakdown',
         schema=DAILY_BREAKDOWN_SCHEMA,
         records=_daily_breakdown,
-        description='Clicks per link per day by referrer, country, device and browser. Links '
-        'with their detailed analytics open.',
+        description='Clicks per link per day by referrer, country, device and browser. Every '
+        'link, whether or not its detailed analytics are open.',
     ),
     registry.RecordType(
         name='clicks',
         schema=CLICK_SCHEMA,
         records=_clicks,
         description='The click events the site still holds (90 days by default), one per '
-        'counted click, without any visitor hash. Links with their detailed analytics open.',
+        'counted click, without any visitor hash. Every link, whether or not its detailed '
+        'analytics are open.',
     ),
 )

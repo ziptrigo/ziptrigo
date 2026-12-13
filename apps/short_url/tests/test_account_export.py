@@ -1,6 +1,6 @@
-"""Short URLs' part of "Download your data" (issue #416): the links and, for the links whose
-detailed analytics are open, the click statistics, built through the real engine against the fake
-bucket. Nothing here may carry a password, a hash, a visitor hash or what staff wrote."""
+"""Short URLs' part of "Download your data" (issue #416): the links and the click statistics of
+**every** link (whether or not the paid detailed analytics were opened), built through the real
+engine against the fake bucket. Nothing here may carry a password, a hash, a visitor hash or what staff wrote."""
 
 from datetime import timedelta
 
@@ -38,7 +38,7 @@ pytestmark = [pytest.mark.django_db]
 
 @pytest.fixture
 def stocked(user, prices):
-    """An open-analytics link with clicks (two days rolled up, one raw), a link without them, a
+    """A link with open analytics and clicks (two days rolled up, one raw), a link without them, a
     deleted one and a taken-down one, with the staff-side rows that must stay out."""
     paid = timezone.now()
     main = create_link(
@@ -116,7 +116,7 @@ class TestLinks:
         assert row['analytics_enabled'] is True
         for paid in ('alias', 'password', 'analytics', 'extra_link'):
             assert row[f'{paid}_paid_at']
-        assert row['held_for_review'] is False and row['takedown_reason'] == ''
+        assert row['held_for_review'] is False and row['takedown_reason'] is None
         assert row['deleted_at'] is None
         assert rows['quiet']['password_protected'] is False
         assert rows['quiet']['analytics_enabled'] is False
@@ -182,12 +182,11 @@ class TestLinks:
 
 
 class TestStatistics:
-    def test_the_daily_totals_are_exported_for_the_link_with_analytics_open(
-        self, user, bucket, stocked
-    ):
+    def test_the_daily_totals_are_exported(self, user, bucket, stocked):
         rows = rows_of(built(user, bucket, 'short_url'), 'daily_stats')
-        assert {r['code'] for r in rows} == {'sale'}
-        by_day = {r['date']: r for r in rows}
+        # Every link, `quiet` (analytics not open) included.
+        assert {r['code'] for r in rows} == {'sale', 'quiet'}
+        by_day = {r['date']: r for r in rows if r['code'] == 'sale'}
         day = by_day[days_ago(3).isoformat()]
         assert day['link_id'] == str(stocked['main'].pk)
         stat = DailyLinkStat.objects.get(link=stocked['main'], date=days_ago(3))
@@ -198,19 +197,25 @@ class TestStatistics:
             stat.uniques_with_bots,
         )
         assert day['clicks'] == 1 and day['bot_clicks'] == 1
-        assert len(rows) == 2
+        assert len(by_day) == 2 and len(rows) == 3
 
     def test_the_daily_breakdown_is_exported(self, user, bucket, stocked):
         rows = rows_of(built(user, bucket, 'short_url'), 'daily_breakdown')
-        assert {r['code'] for r in rows} == {'sale'}
+        assert {r['code'] for r in rows} == {'sale', 'quiet'}
         referrers = {(r['date'], r['value']): r for r in rows if r['kind'] == 'referrer'}
         row = referrers[(days_ago(3).isoformat(), 'news.example')]
         assert (row['count'], row['bot_count']) == (1, 0)
-        assert DailyLinkDimension.objects.filter(link=stocked['closed']).exists()  # held back
+        assert DailyLinkDimension.objects.filter(link=stocked['closed']).exists()
+        assert any(r['link_id'] == str(stocked['closed'].pk) for r in rows)
+
+    def test_the_breakdown_follows_the_index_order(self, user, bucket, stocked):
+        rows = rows_of(built(user, bucket, 'short_url'), 'daily_breakdown')
+        keys = [(r['link_id'], r['kind'], r['date'], r['value']) for r in rows]
+        assert keys == sorted(keys)
 
     def test_raw_clicks_have_no_visitor_hash(self, user, bucket, stocked):
         rows = rows_of(built(user, bucket, 'short_url'), 'clicks')
-        assert {r['code'] for r in rows} == {'sale'} and len(rows) == 5
+        assert {r['code'] for r in rows} == {'sale', 'quiet'} and len(rows) == 6
         for row in rows:
             assert set(row) == {
                 'link_id',
@@ -227,18 +232,22 @@ class TestStatistics:
         assert (today['os'], today['country'], today['referrer_host']) == ('iOS', 'US', '')
         assert today['device'] == 'desktop' and today['is_bot'] is False
         assert sum(r['is_bot'] for r in rows) == 2
-        assert ClickEvent.objects.filter(link=stocked['closed']).exists()  # held back
+        assert ClickEvent.objects.filter(link=stocked['closed']).exists()
 
-    def test_a_link_whose_analytics_are_closed_has_no_statistics(self, user, bucket, stocked):
+    def test_a_link_whose_analytics_are_not_open_still_exports_its_statistics(
+        self, user, bucket, stocked
+    ):
         zipped = built(user, bucket, 'short_url')
         quiet = str(stocked['closed'].pk)
+        assert stocked['closed'].analytics_paid_at is None
         for name in ('daily_stats', 'daily_breakdown', 'clicks'):
-            assert all(r['link_id'] != quiet for r in rows_of(zipped, name))
-        assert 'the click statistics of a link whose detailed analytics you have not opened' in (
-            zipped.text('README.txt')
-        )
+            assert any(r['link_id'] == quiet for r in rows_of(zipped, name)), name
+        links = {r['code']: r for r in rows_of(zipped, 'links')}
+        assert links['quiet']['analytics_enabled'] is False  # information only
+        readme = zipped.text('README.txt')
+        assert 'have not opened' not in readme and 'export again' not in readme
 
-    def test_a_free_price_opens_every_links_statistics(self, user, bucket, stocked, prices):
+    def test_a_free_price_only_changes_analytics_enabled(self, user, bucket, stocked, prices):
         prices.analytics_price = 0
         prices.save()
         zipped = built(user, bucket, 'short_url')
