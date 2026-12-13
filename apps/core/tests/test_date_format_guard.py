@@ -128,6 +128,9 @@ PYTHON_ALLOW_LIST: dict[tuple[str, str], str] = {
     ('apps/short_url/models/click.py', '%Y-%m-%d %H:%M'): '`__str__` of a model (admin/debug)',
     ('apps/short_url/views/form.py', '%Y-%m-%dT%H:%MZ'): 'ISO UTC value for the date/time pair',
     ('apps/billing/admin.py', '%Y-%m-%d %H:%M UTC'): 'admin ledger line, always ISO UTC',
+    ('apps/core/services/account_export/content.py', '%Y-%m-%d %H:%M UTC'): (
+        "the data export's README: a file meant to be kept and read anywhere, always ISO UTC"
+    ),
 }
 
 
