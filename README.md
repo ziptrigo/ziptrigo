@@ -50,6 +50,9 @@ Every app's text (tagline, intro, features, what is free and what uses credits) 
 sitemap. Prices are described in words on purpose: they are settings in the apps, and the
 signed-in Costs page there shows the current ones.
 
+The home page's FAQ is in `data/faq.ts`; the same text is shown on the page and published as
+`FAQPage` structured data.
+
 ## Docker (static via Nginx)
 
 Build:

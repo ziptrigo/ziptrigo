@@ -79,6 +79,7 @@ const links = [
   { to: '/#apps', label: 'Apps' },
   { to: '/#how', label: 'How it works' },
   { to: '/#why', label: 'Why ZipTrigo' },
+  { to: '/#faq', label: 'FAQ' },
 ]
 
 const open = ref(false)
