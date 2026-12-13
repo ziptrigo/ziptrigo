@@ -8,7 +8,8 @@ field. A promo redemption names the code (the user typed it and the ledger line 
 campaign (also in the ledger line); staff notes, caps and eligibility rules stay out.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import Any
 
 from apps.core import account_export as registry
 from apps.core import account_export_schema as s
@@ -23,7 +24,7 @@ from .models import (
     WelcomeCredit,
 )
 from .models.welcome import WelcomeCreditStatus, WelcomeRefusal
-from .services import InsufficientCreditsError, add_credits, get_balance
+from .services import InsufficientCreditsError, add_credits, get_balance, spend_credits
 
 
 def _refund(user, credits: int, description: str, source: str) -> None:
@@ -36,6 +37,31 @@ def _refund(user, credits: int, description: str, source: str) -> None:
         description=description,
         source=source,
     )
+
+
+def file_charging(
+    source: str,
+) -> tuple[Callable[[Any, int, str], None], Callable[[Any, int, str], None]]:
+    """The `charge` and `refund` hooks of an app with files (`AccountExporter.charge` / `.refund`):
+    spend and give back credits with `source=<the app's label>` on the ledger, with the description
+    `core` gives (`Data export: 12 Receipts file(s)`). They run inside the one transaction `core`
+    opens for the whole export, so a refused charge (the balance can't pay: billing's
+    `InsufficientCreditsError`, which is what `core` is told to expect) undoes every app's charge.
+    Products import this instead of each writing the same two functions."""
+
+    def charge(user: Any, credits: int, description: str) -> None:
+        spend_credits(user, credits, description=description, source=source)
+
+    def refund(user: Any, credits: int, description: str) -> None:
+        add_credits(
+            user,
+            credits,
+            tx_type=CreditTransactionType.REFUND,
+            description=description,
+            source=source,
+        )
+
+    return charge, refund
 
 
 def _iso(value) -> str | None:
