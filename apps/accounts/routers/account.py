@@ -3,6 +3,7 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.core import ratelimit
+from apps.core.services.account_export import code as export_code
 
 from ..auth import JWTAuth
 from ..models import User
@@ -109,6 +110,8 @@ def update_account(request, payload: AccountUpdateRequest):
         service.invalidate_pending_for_email(previous_email)
         # ... and any sign-in code or link emailed to it (issue #295).
         login_otp.invalidate_pending(previous_email)
+        # ... and any emailed code to download the account's data (issue #416).
+        export_code.invalidate_pending(user, previous_email)
         service.send_confirmation_email(user)
         # Tell the address being left behind, but only one the owner had proven: an unconfirmed
         # one may never have been theirs.

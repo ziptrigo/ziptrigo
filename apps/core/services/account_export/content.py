@@ -34,7 +34,7 @@ from uuid import UUID
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, Cell
 from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from apps.core import account_export as registry
@@ -130,7 +130,7 @@ def _write_bytes(zf: zipfile.ZipFile, export: Any, name: str, data: bytes) -> tu
 # -- Spreadsheet cells -----------------------------------------------------------------------------
 
 
-def _text_cell(sheet: WriteOnlyWorksheet, value: object) -> WriteOnlyCell:
+def _text_cell(sheet: WriteOnlyWorksheet, value: object) -> Cell:
     """A text cell. Characters a spreadsheet can't hold are stripped *first* (a leading control
     character would otherwise hide a formula from the guard), a text that `looks_like_formula` gets
     the `quotePrefix` style (read as text, nothing visible added) and it is cut to what a cell

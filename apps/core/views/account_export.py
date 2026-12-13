@@ -164,7 +164,7 @@ def _context(request: AuthenticatedHttpRequest, dialog: Dialog) -> dict[str, Any
         'top_up': dialog.top_up or (quote.cost > quote.balance),
         'blocked': dialog.blocked,
         'has_file_apps': bool(file_apps()),
-        'masked_email': mask_email(request.user.email),
+        'masked_email': mask_email(getattr(request.user, 'email', '')),
         'unconfirmed': not getattr(request.user, 'email_confirmed', True),
         'contact_email': CONTACT_EMAIL,
         'form_id': FORM_ID,

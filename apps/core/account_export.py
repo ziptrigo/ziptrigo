@@ -59,7 +59,7 @@ needs from above it: the balance and its "not enough" exception, and confirming 
 """
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -127,7 +127,7 @@ class ExtraFile:
     """A generated file in the app's folder (Notes' `.md`), written when part 1 is built."""
 
     path: str
-    chunks: Iterable[bytes]
+    chunks: Iterable[bytes] | bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,7 +223,7 @@ def exporters_with_files() -> list[AccountExporter]:
 
 
 @contextmanager
-def registered(*exporters: AccountExporter) -> Iterator[None]:
+def registered(*exporters: AccountExporter) -> Generator[None]:
     """Tests: replace the registry with `exporters` for the duration of the block."""
     global _exporters
     saved = _exporters

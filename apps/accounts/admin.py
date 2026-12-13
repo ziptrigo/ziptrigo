@@ -5,6 +5,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
 from apps.core.admin_site import custom_admin_site
+from apps.core.services.account_export import code as export_code
 
 from .forms.admin import UserAdminChangeForm, UserAdminCreationForm
 from .http import AuthenticatedHttpRequest
@@ -169,6 +170,7 @@ class UserAdmin(DjangoUserAdmin):
             service = get_email_confirmation_service()
             service.invalidate_pending_for_email(previous_email)
             login_otp.invalidate_pending(previous_email)
+            export_code.invalidate_pending(obj, previous_email)
             if not staff_confirmed:
                 service.send_confirmation_email(obj)
             if previous_confirmed:
