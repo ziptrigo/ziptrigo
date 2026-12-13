@@ -42,8 +42,9 @@ export interface Screenshot {
   /** One short line under the picture. */
   caption?: string
   /**
-   * Set when `src` is an animation: a still of the same size, shown instead to visitors who
-   * ask for reduced motion (`prefers-reduced-motion: reduce`) and opened as the full-size image.
+   * Set when `src` is an animation: a still of the same size, shown on the page instead to
+   * visitors who ask for reduced motion (`prefers-reduced-motion: reduce`). The link to the
+   * full-size file still opens `src`, since that is an explicit click.
    */
   stillSrc?: string
 }

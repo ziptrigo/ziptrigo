@@ -63,9 +63,9 @@
       <ul class="mt-8 space-y-12">
         <li v-for="shot in app.screenshots" :key="shot.src">
           <figure class="mx-auto w-fit max-w-full">
-            <!-- The link opens the full-size file; for an animation, its still. -->
+            <!-- The link opens the full-size file; for an animation, the animation itself, but only after a click. -->
             <a
-              :href="shot.stillSrc ?? shot.src"
+              :href="shot.src"
               target="_blank"
               rel="noopener"
               class="card block overflow-hidden p-2 transition hover:shadow-lg focus-ring"
