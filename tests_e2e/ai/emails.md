@@ -711,10 +711,35 @@ two paid notes; the admin spends the balance down to exactly 7; shell access.
 | 5 | Run the daily job again (the shell step without the drain). | No second email: the account is already paused. |
 | 6 | Top up and run NOTES-39 step 6. | No email on resuming. |
 
+### MAIL-38 "Your ZipTrigo data export code"
+
+**Purpose:** the one-time code that starts an account data export (issue #416).
+**Preconditions:** `qa.user@example.com` (confirmed); ACC-57 step 1.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/__e2e__/mail/?to=qa.user@example.com`. | One new email, subject exactly `Your ZipTrigo data export code` (no code in it). |
+| 2 | Text body. | `Hi QA User,` (the account's name, else its email), `Use this code to download your ZipTrigo data:`, the code on its own line (six digits), `It works once and expires in 10 minutes.`, a line that if you did not ask you can ignore the email because nothing is prepared without the code, and that someone may be using your signed-in session so you might change your password. Sign-off `The ZipTrigo Team`. No link. |
+| 3 | HTML source. | The same sentences, the code in a monospace block, no link; the name is escaped. Change the account's name to `<i>QA</i> & Co` (account page) and ask for another code after a minute: `&lt;i&gt;QA&lt;/i&gt; &amp; Co` in the HTML, `<i>QA</i> & Co` in the text. Restore the name. |
+| 4 | Ask for a second code at once. | No second email (the one-minute cooldown, ACC-57 step 5). |
+
+### MAIL-39 "Your ZipTrigo data export is ready"
+
+**Purpose:** the owner is told by email that the export is ready, with a link to its page, never to a file (issue #416).
+**Preconditions:** ACC-57 has run for `qa.user@example.com`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/__e2e__/mail/?to=qa.user@example.com`. | One new email, subject exactly `Your ZipTrigo data export is ready`. |
+| 2 | Text body. | `Hi QA User,`, `Your data export is ready: 1 zip file.`, `It is available to download until <date> UTC. Then it is deleted.` (7 days after asking), `Download it from your exports page (you need to be signed in):` and `<BASE>/account/export/<id>/`, a line about keeping the export safe (it holds the addresses of links you shared), `The ZipTrigo Team`. No presigned or storage URL. |
+| 3 | HTML source. | The same, with the link to the page. Open the link signed out: the login page, then the export's page after signing in. |
+| 4 | Do ACC-59 (the address was unconfirmed and the code confirmed it) and wait for the mailbox. | The ready email arrived at that address: confirming it through the code is what lets it go there. |
+| 5 | An account that can't sign in gets no email and no notice when its export finishes (an unconfirmed address would get no email either). | Unit-tested (`apps/core/tests/account_export/`); mark BLOCKED here. |
+
 ### MAIL-23 Every email of the run follows the rules
 
 **Purpose:** a final sweep over everything this file made the site send.
-**Preconditions:** MAIL-01 to MAIL-37 have run.
+**Preconditions:** MAIL-01 to MAIL-39 have run.
 
 | # | Action | Expected result |
 |---|---|---|

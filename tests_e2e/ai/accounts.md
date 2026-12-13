@@ -31,11 +31,15 @@ The `apps/accounts` web UI, all under `/account/` unless noted:
   issue #246), the per-app **App actions** area under it (ACC-55), the promo code form's presence, change password (every
   refusal, Django's validators), the "password changed" email and its forgot-password link, other
   sessions signed out; what persists on the account across a new session and another browser.
+- **Your data** (issue #416): the account page's "Your data" section, the "Download your data" dialog (formats,
+  the total, the emailed code), starting an export, its page with the download buttons, the list of exports,
+  delete (ACC-56 to ACC-60). Files from the apps join the dialog as each app registers its exporter; those
+  cases are in the apps' own files.
 - **API refresh tokens** (`POST /api/auth/refresh`): each refresh returns a new refresh token, the old
   one works for a minute more, a replay after that revokes the login's tokens (ACC-47).
 - **Native Google sign-in** (`POST /api/auth/google`, issue #251): only that it is off (404) while Google is
   not configured, and the 422 for a missing or oversized token (ACC-48).
-- **No self-service deletion**: there is no page or control to delete one's own account; a user is
+- **No self-service account deletion**: there is no page or control to delete one's own account (the download of one's data is ACC-56 to ACC-60); a user is
   deleted only from the admin (`admin.md` owns the admin side), after which they cannot sign in.
 - Password rules (6 to 128 characters, at least one digit; Django's too-common / numeric /
   too-similar-to-name-or-email checks on the account page), the escaping of the free-text name in
@@ -957,6 +961,80 @@ apps' registrations; nothing is hard-coded on the page.
 | 9 | Click **Export CSV** in the W-9 Tracker block. | `w9s-<today>.csv` downloads and the page stays (W9-72). |
 
 A failing app provider shows "Not available right now." in its block and leaves the others (unit-tested in `apps/core/tests/test_app_actions.py`; not reachable from the running server).
+
+### ACC-56 Your data: the section and the dialog
+
+**Purpose:** "Download your data" is on the account page and its dialog asks for the options before it asks for the code (issue #416).
+**Preconditions:** signed in as `qa.user@example.com`; `/account/`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Scroll to the bottom of the page. | A **Your data** section after Change Password and before "Back to Home": the sentence "Download everything the site holds about your account ...", a **Download your data** button (a zip icon) and a **Your exports** link to `/account/export/`. Nothing about deleting the account (a later feature goes right below this section). |
+| 2 | Click **Download your data**. | A dialog opens over the page, titled **Download your data**, with: the sentence about the background build ("usually under 15 minutes") and "7 days"; a **Format** group with **JSON** ticked and **XLSX** not ticked; "This is free."; "To keep your data safe we email a code to `t•••@example.com`... first" (the first letter of the account's address, then the dots); buttons **Cancel** and **Send me a code**, the latter focused. There is no "Also download files" until an app with stored files has registered an exporter (receipts, W-9 Tracker, To-do and Notes do, in their own pull request). |
+| 3 | Press Escape. | The dialog closes and focus returns to **Download your data**. Open it again. |
+| 4 | Untick **JSON** and click **Send me a code**. | The dialog stays and shows, in its red message box and again under the JSON checkbox, "Choose at least one format: JSON, XLSX or both." (status 422). No email arrives (`/__e2e__/mail/?to=qa.user@example.com`, waiting 30 seconds). |
+| 5 | Tick **XLSX** only and click **Send me a code**. | The code step opens (ACC-57). Press **Change options**: the options come back with only XLSX ticked. |
+| 6 | Click the dark backdrop, reload the page and open the dialog again. | The backdrop click closed the dialog. After the reload JSON is ticked and XLSX is not (nothing is remembered between openings). |
+| 7 | Open `/account/export/new/` directly (not through the button). | A redirect to `/account/#your-data`. |
+
+### ACC-57 Your data: the emailed code starts the export
+
+**Purpose:** one emailed code, valid for ten minutes, starts exactly one export (issue #416).
+**Preconditions:** `qa.user@example.com` with no export being prepared; the dialog open with JSON ticked.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Click **Send me a code**. | The dialog becomes **Enter your code**: "We emailed a code to `t•••@example.com`. It works once and expires in 10 minutes.", a list of what was chosen ("Formats: JSON.", "Files: not included.", "Free."), a **Code** field (focused, numeric keyboard hint) and the buttons **Change options**, **Send a new code**, **Cancel** and **Start**. |
+| 2 | Open `/__e2e__/mail/?to=qa.user@example.com` and reload until it arrives. | An email with the subject exactly `Your ZipTrigo data export code`, a six-digit code on a line of its own in the text and in the HTML source, "It works once and expires in 10 minutes." and a line saying that if you did not ask you can ignore it and might change your password. No link to a file. See MAIL-38. |
+| 3 | Click **Start** with the field empty. | "Enter the code we emailed you." in the red box and under the field (422); the dialog stays on the code step. |
+| 4 | Type `000000` (if that is the real code use `111111`) and click **Start**. | "That code is not valid or has expired. Check it and try again, or ask for a new code." in the box and under the field. The code field keeps focus. No export is made. |
+| 5 | Click **Send a new code** within a minute of the first. | The dialog stays on the code step and says "A code was sent a moment ago. Check your inbox, or ask for another in N seconds." No second email. |
+| 6 | Wait 60 seconds and click **Send a new code** again. | A second email with another code. The first code no longer works (type it: step 4's message); the new one does (below). |
+| 7 | Type the new code with a space in the middle (`123 456`) and click **Start**. | The page goes to `/account/export/<id>/` with the flash "We're preparing your data. We'll tell you here and by email when it is ready." The test server runs tasks at once, so the page already says **Ready** (ACC-58); on a real server it first shows "Preparing your data: 0 of 1 zip file done" with a spinner and updates itself every 3 seconds. |
+| 8 | Go back, open the dialog, ask for a code and enter the **same used code** from step 7. | The refusal of step 4: a code works once. |
+
+### ACC-58 Your data: an export's page and the zip
+
+**Purpose:** the export's page shows the state and the download buttons, and the zip holds what the README says (issue #416).
+**Preconditions:** ACC-57 has run (an export of JSON only is ready).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `/account/export/<id>/`. | Heading **Your data export**, a green **Ready** pill, "1 zip file", the choices ("Formats: JSON.", "Files: not included."), "Available to download until `<date 7 days from today>`, then it is deleted.", one row with the file name `ziptrigo-data-<today in your time zone>.zip` and its size ("with manifest.json and README.txt"), a **Download** button, the line about keeping it private, and a **Delete** button. No "Charged ..." line (it was free). |
+| 2 | Click **Download**. | A redirect to a presigned storage URL and the zip downloads, named as in step 1. |
+| 3 | (shell step) List it: `python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.models import AccountExport; from apps.core.services.account_export import storage; e = AccountExport.objects.latest('created_at'); [print(n) for n in zipfile.ZipFile(io.BytesIO(storage.get_storage().get_object_bytes(e.parts.get().key))).namelist()]"` | `manifest.json`, `README.txt` and, per app, a folder: `account/profile.json` and `account/schemas/profile.schema.json`; `billing/` with `account`, `transactions`, `promo_redemptions` and `welcome_credit` (each `.json` and a schema); `notifications/notifications.json`; `feedback/feedback.json`; no `.xlsx`. |
+| 4 | (shell step) Print `manifest.json` and `README.txt` the same way (`.read(...)` of the entry). | The manifest has `schema_version` 1, the account's id and email, `options` (`formats: ["json"]`, `files: null`), `parts` with the download name, one `apps` entry per folder with `status: ok` and an `as_of` time, and a `files` list with a 64-character `sha256`, `size_bytes`, `path`, `part: 1` for every data file. The README is plain text: what is in the zip, "KEEP IT SAFE" (treat it like a password, links with secret codes), "HELD BUT NOT EXPORTED" (your password hash, sessions and API tokens, push addresses, background-task records, the address fingerprint, other people's IP addresses) and the zip's name. No raw `{{ }}`. |
+| 5 | (shell step) Print `account/profile.json`. | One object with your name, email, `email_confirmed: true`, time zone, theme, colour scheme, formats, `app_order`, `hidden_apps`, `google_linked` and `microsoft_linked` as `true`/`false` (never an id), `has_password: true`, `created_at` and `last_login_at`. No password, token or hash anywhere in the file. |
+| 6 | Go to `/account/export/`. | A list with this export (date, "Formats: JSON. Files: not included.", "until `<date>`", a Ready pill and **Open**). |
+| 7 | Back on the export's page click **Delete**. | A confirmation: "Delete this export?" with "The zip files are deleted now and you will not get any credits back." Confirm: back on `/account/export/` with the flash "The export was deleted." and the list empty ("No exports yet."). The old page address is a 404. |
+| 8 | Start another export with **XLSX** and **JSON** both ticked (ACC-57 steps 1 to 7) and list the zip as in step 3. | Besides the `.json` files, each app folder has `<app>/<app>.xlsx` (`account/account.xlsx`, `billing/billing.xlsx`, ...). Open one in a spreadsheet program or print its sheets: one sheet per record type, the columns of the schema in order. |
+
+### ACC-59 Your data: the code confirms an unconfirmed address
+
+**Purpose:** a correct code proves the address, so it confirms it (issue #416).
+**Preconditions:** signed in as `qa.user@example.com`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | (shell step) `python tests_e2e/ai/manage.py shell -c "from apps.accounts.models import User; User.objects.filter(email='qa.user@example.com').update(email_confirmed=False, email_confirmed_at=None)"` and reload `/account/`. | Still signed in. |
+| 2 | Open the dialog and click **Send me a code**. | The dialog says "Entering it also confirms this address." and the code step repeats it. The email arrives (the address is the account's own). |
+| 3 | Enter a wrong code. | Refused (ACC-57 step 4). (shell step) the account is still unconfirmed: `... User.objects.get(email='qa.user@example.com').email_confirmed` prints `False`. |
+| 4 | Enter the right code and Start. | The export starts. (shell step) `email_confirmed` is now `True` and `email_confirmed_at` is set. |
+| 5 | Open the notifications bell. | The "Your data export is ready" notice (NOTIF-43). The ready email arrived at the address (MAIL-39) because it is confirmed now. |
+
+### ACC-60 Your data: limits, ownership and sign-in
+
+**Purpose:** one export at a time, an export is private to its owner, every page needs a session (issue #416).
+**Preconditions:** `qa.user@example.com` with a ready export (its id is `<id>`); `qa.broke@example.com` for the stranger.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | (shell step) Make the export look unfinished: `python tests_e2e/ai/manage.py shell -c "from apps.core.models import AccountExport; e = AccountExport.objects.latest('created_at'); AccountExport.objects.filter(pk=e.pk).update(status='building')"`. Open the dialog. | In place of the form: "An export is already being prepared. Wait for it to finish first." with a **Your exports** link and a **Close** button; no **Send me a code**. The export's page says "Preparing your data". Deleting is refused while it is being prepared: the page has no Delete button. |
+| 2 | (shell step) Put it back: the same command with `status='ready'`. | The dialog offers the form again. |
+| 3 | Sign out, sign in as `qa.broke@example.com` and open `/account/export/<id>/`, `/account/export/<id>/panel/` and `/account/export/<id>/parts/1/download/`. | 404 for each (never a 403), and `/account/export/` lists nothing of `qa.user`'s. |
+| 4 | Signed out, open `/account/export/`, `/account/export/<id>/` and `/account/export/new/`. | A redirect to the login page with `next`. |
+| 5 | `curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/account/export/code/` and the same for `/account/export/new/` and `/account/export/<id>/delete/`. | A redirect to the login page (302), nothing created. |
+| 6 | The quota (three exports started in 30 days, and a message naming the date of the next one) needs rate limiting, which is off on this server: covered by unit tests (`apps/core/tests/account_export/test_views.py`, `TestStarting.test_the_quota_is_three_starts_and_the_fourth_names_the_date`). Mark BLOCKED. | BLOCKED |
 
 ## Out of scope
 

@@ -44,6 +44,9 @@ apps/core/            Site shell: base.html, landing page, the Privacy Policy an
                       and how long the original of a shrunk file is kept, one site-wide setting
                       (`CoreSettings.original_retention_days`, the `apps.core.kept_originals` registry and
                       `apps.core.services.retention`, issue #403; see "Receipts" > "Shrinking stored files"),
+                      and the account-wide data export "Download your data" (issue #416: the
+                      registry `apps/core/account_export.py`, `core/services/account_export/`,
+                      the `AccountExport` models, the dialog and pages; see "Download your data"),
                       and the colour image shrink engine To-do's attachments use
                       (`apps.core.services.image_shrink`, run in a sandboxed child by
                       `image_shrink_child`, issue #403; see "To-do" > "Shrinking images").
@@ -65,7 +68,8 @@ apps/qr_code/         QR codes: dashboard/editor pages, API, `/go/<code>` short 
                       and `inv qrcode` commands (issue #5, see "QR code specifics" > "Sharing").
 apps/file_transfer/   File transfer: logged-in + anonymous sending, dashboard/download pages,
                       S3 uploads, metering, "download all" zip, jobs, and file requests (issue
-                      #306: a link for other people to upload files to you, see "File requests").
+                      #306: a link for other people to upload files to you, see "File requests"); its bucket
+                      also holds the zips of "Download your data" (it registers the storage, issue #416).
 apps/receipts/        Receipts (issue #98): receipts and invoices in, extracted fields out. Models,
                       uploads, email intake, AI extraction, billing, jobs, admin, the web pages, the
                       JWT API (`/api/receipts/`) and the `admin/receipts.py` CLI (see "Receipts"),
@@ -326,6 +330,16 @@ Each app may import only from layers below it. Enforced by the import-linter con
   product fills in its `AppConfig.ready()`. The registry also orders and filters them per user (`products_for`,
   `visible_products`: a user's `app_order` / `hidden_apps` read as plain attributes, see "Auth" >
   "Apps"), which is why the `products` context processor only returns the visible ones.
+- **Account data export** (issue #416): "Download your data" zips everything an account holds without `core` importing an
+  app. `apps.core.account_export` is a registry like `products`, `app_actions` and `document_targets`: **every app that
+  has data of the user's (products and non-products alike) registers one frozen `AccountExporter(label, name,
+  record_types, extra_files, plan_files, storage, charge, refund, warning, held_back)` from its `AppConfig.ready()`**; a
+  test fails for a product that registers none, apart from the `PENDING_PRODUCTS` of
+  `apps/core/tests/account_export/test_registry.py`, which each later pull request shrinks. `core` also needs two things
+  from above it, given the same way: billing calls `register_credits(Credits(balance, insufficient))` (the balance and the
+  "not enough credits" exception) and accounts calls `set_email_confirmer(fn)` (confirming an address, which a correct
+  emailed code does); file transfer calls `services.account_export.storage.set_storage(factory, prefix=...)` (where the
+  zips live). See "Download your data".
 - **Document targets** (issue #360, phase 5f): a file that landed in the wrong product (a W-9 Receipts failed as
   "not a receipt") can be moved to the product it belongs in without either importing the other. `apps.core.document_targets`
   is a registry like `products`, `app_actions` and `account_menu`: a product that can take a document in registers a
@@ -1692,6 +1706,115 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
   subscription; `receipts_server` runs with a VAPID pair made per run); AI plan cases NOTIF-19 to
   NOTIF-22 and ADM-54.
 
+### Download your data
+
+Issue #416, **PR 1 of 3** (core, the registry and the exporters of account, billing, notifications and feedback; PR 2 adds
+Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files; PR 3 QR codes, file transfer, short URLs and World Time and
+turns the "every product registers an exporter" test fully on). A signed-in user downloads **everything the site holds about
+them** in one zip from the account page's **Your data** section (`/account/#your-data`, below Change Password and where
+#417's "Delete account" goes next). Web only: no JWT API, no CLI, no OpenAPI change. The existing per-app exports (Receipts',
+To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and stay.
+
+- **The rule an exporter follows: the export holds what the user can already see in the app, and nothing more.** No secrets
+  (password and link hashes, tokens, push endpoints), no other people's IP addresses, no staff notes or abuse reports; other
+  people's names and emails that the app shows are kept; share-link codes and inbox addresses are in full (the README warns,
+  "revoke links you no longer need"); Google/Microsoft are `linked: yes/no`, never the subject id; trashed things are included and
+  carry their `deleted_at`. Field names are the JWT API's where the API has the field; ids are UUIDs or numbers, file paths are
+  relative to the app's folder, `schema_version` is in `manifest.json`: an importer stays possible (none exists).
+- **Code.** `apps/core/account_export.py` (the registry, its docstring is the long version), `account_export_schema.py` (JSON
+  Schema builders: `s.obj`, `s.string`, ...), `account_export_exporter.py` (core's own: notifications), `models/account_export.py`,
+  `services/account_export/` (`options`, `planning`, `content`, `lifecycle`, `code`, `limits`, `storage`, `emails`, `naming`,
+  `errors`), `views/account_export.py`, `forms/account_export.py`, `templatetags/account_export.py`,
+  `templates/core/account_export/`, `templates/core/emails/account_export_*`, migration `core.0007_account_export`; the exporters
+  of accounts (`apps/accounts/account_export.py`), billing, feedback; file transfer's `apps.py` registers the storage.
+- **The registry's hooks, exactly** (`AccountExporter` is frozen; `registered(*exporters)` swaps the registry in a test):
+  `record_types: tuple[RecordType(name, schema, records, single=False, description='')]` where
+  `records(ctx: ExportContext) -> Iterable[dict]` is **streamed**, one JSON-ready dict per record with every key of `schema`
+  (`schema` is the JSON Schema of **one** record, `type: object`, `properties` in column order; the file is
+  `<label>/<name>.json`, an array, or the object itself with `single=True`; `<label>/schemas/<name>.schema.json` wraps it; the
+  XLSX sheet's columns are its `properties`); `ExportContext(user, export_id, as_of, paths)` where `paths` maps a
+  `FileEntry.ref` to its final path **inside the app's folder** for every file that was written (absent: not ticked, skipped, gone).
+  `extra_files(ctx) -> Iterable[ExtraFile(path, chunks)]` generated files for the app's folder (Notes' `.md`; always written,
+  whatever the formats). `plan_files(user, choices: FileChoices(current, originals)) -> FilesPlan(entries, price_per_file)`
+  with `FileEntry(ref, key, path, size_bytes, kind='current'|'original')` (only the wanted kinds; **every entry costs
+  `price_per_file`**; `path` is relative to the app's folder, core cleans each component, keeps paths unique ignoring case and
+  prefixes `<label>/`; **paused storage must still plan**), `storage() -> S3Storage | None` (where the files are read; `None` =
+  not set up: the app's files are left out and the README says so), `charge(user, credits, description)` and `refund(user,
+  credits, description)` (`billing.spend_credits` / `add_credits(tx_type=REFUND)` with `source=<label>`; **they run inside the
+  one transaction core opens, so they must not call S3, commit separately or queue anything irreversible**; `charge` raises the
+  exception billing registered when the balance can't pay), `warning` (dialog and README when this app's files are ticked: W-9
+  files hold full taxpayer IDs) and `held_back` (README lines: what the app keeps and does not export, and why). `plan_files`
+  requires `storage`, `charge` and `refund`; a label and record names match `[a-z][a-z0-9_]*`. A hook that raises is logged and
+  that record type (or app's files) is reported "not available" in `manifest.json` and the README; the others still export.
+  Helpers: `register_credits`, `set_email_confirmer`, `confirm_email`, `get_balance`, `exporters_with_files`.
+- **The dialog** (`#account-export-modal`, core's `fragmentModal`, fetched by the section's button): step 1 *options* (JSON ticked
+  by default and/or XLSX, at least one; "Also download files" **only when an app with files is registered**, revealing "Current
+  files" and "Kept originals", at least one, and a checkbox per app with its file count, size and price and its `warning`;
+  a change of any of them re-fetches the form, so the quote is always of what is ticked; the total, the balance and a Top up
+  link), step 2 *code* (the options travel as hidden fields; Start). Data of **every** app is always included, switched-off apps
+  too (no per-app data choice). `confirm_cost` is the total shown: a changed cost shows the new total and charges nothing.
+  A refusal is the usual 422 re-render in place with field errors; the dialog says why when it offers no form (the feature off,
+  an export being built, the quota used with the date of the next one).
+- **The emailed code** (`services/account_export/code.py`, built on `email_verification`, purpose `core.account_export:<user id>`,
+  10 minutes, its own daily-cap group, the shared 60 s resend cooldown): for **every** account, sent to the account's own address
+  after the options are chosen and validated (every refusal that needs no write comes first: off, one being built, quota, a
+  changed cost, a balance that can't pay, so a refused request sends no code and spends no code budget); one code starts exactly
+  one export, nothing is kept in the session; a correct code **confirms an unconfirmed address** through the hook accounts
+  registered (the one the emailed link uses). A password change, a reset and an email change retire pending codes
+  (`code.invalidate_pending`). Wrong codes cost the row's own attempts; `ACCOUNT_EXPORT_VERIFY_USER` is charged for each.
+  Order in `POST /account/export/new/`: parse, **refuse without writing** (`planning.check_export`, quota peek), verify the
+  code (the one write that consumes it), **hit** `ACCOUNT_EXPORT_USER`, `create_export` (which decides again).
+- **Planning, charging, creating** (`planning.py`, its docstring): `prepare_export` reads each app's `plan_files` for the ticked
+  apps (and for every app with files, for the dialog), packs the entries into zips of about
+  `CoreSettings.account_export_part_bytes` (default and maximum 1 GB, minimum 10 MB) under `<label>/<path>`, and stores the plan as
+  `AccountExportItem` rows (`app`, `kind`, `ref`, `file_key`, `path`, `sha256`); `create_export` re-reads it inside **one
+  transaction opened by core** in which every app charges its own files at its own price (all-or-nothing; the per-app amounts are
+  in `AccountExport.charges`), then queues the first part. One export being built per user (partial unique constraint). Which files
+  go in is fixed (by key) when it is requested; each app's records are read when part 1 is built and `manifest.json` gives each
+  app's own `as_of`.
+- **Building** reuses the shared engine (`apps.core.services.exports`, "Receipts" > "Exports" > "Shared engine"): the `ExportKind`
+  is `lifecycle.KIND`, `build_part` is a `default`-queue task (a multi-GB export delays file transfer's emails and zips on that
+  queue: accepted for now; the fix is an `exports` queue with its own `db_worker` in `supervise.py` and `docker-compose.yml`), parts
+  are built 2, 3, ... then 1. **Engine additions** (all optional on `ExportKind`, so the other products are unchanged):
+  `retention_days`, `source_storage(export, item)` (each app's own bucket, `None` = skip and refund), `checksum_items` (the SHA-256
+  of each file as it is copied, stored on the item), `refund_skipped(export)` / `refund_failed(export)` (the refund split per app,
+  inside the transaction of the status change, so it happens once) and `ready_body(export)`. Part 1 holds the generated content
+  (`content.write_content`): every app's JSON and XLSX (one workbook per app, one sheet per record type, a nested value flattened
+  into text, `quotePrefix` for anything formula-like, at most 1,048,575 rows a sheet), the schemas, `manifest.json` (`schema_version`,
+  the account, the options, the zips, each app's status and `as_of`, and **every file with its path, SHA-256, size, app, kind and
+  zip**) and `README.txt` (what is in it, "KEEP IT SAFE", what could not be exported this time, and "HELD BUT NOT EXPORTED": the
+  password hash, sessions and API tokens, push addresses, background-task rows, hashed counters, the `KnownEmail` fingerprints, other
+  people's IPs, abuse reports and staff notes, plus each app's `held_back`). A record type is streamed into a temporary file and
+  copied into the zip only when complete, so a failure leaves nothing of it. A vanished object is skipped and its app's price
+  refunded; a failed build refunds everything, each app its share, and notifies; both refunds are the status change's
+  compare-and-swap.
+- **Storage** (`services/account_export/storage.py`): whichever storage an app registers with `set_storage(factory, prefix=...)`;
+  file transfer's `FileTransferConfig.ready()` registers its bucket with the prefix `transfers/account-exports`, so the keys are
+  `transfers/account-exports/<user id>/<export id>/part-NN.zip`; without a storage (or with a factory that answers `None`: the
+  bucket is not set up) the feature is off everywhere (the section says so, starting is refused, the daily job does nothing and
+  `core.retry_account_exports` fails and refunds a build still waiting). **That prefix is not under the user's own prefix:
+  deleting an account (#417) must delete `storage.user_prefix(user_id)`** (`lifecycle.delete_all_for_user`). Not billed, in no
+  `stored_bytes`; kept `CoreSettings.account_export_retention_days` (7, 1 to 30), then deleted by the daily
+  `core.purge_account_exports`; `core.retry_account_exports` (every 5 minutes) is `todo.retry_exports`' twin.
+- **Pages** (`/account/export/`: the list, `new/` the dialog and "Start", `code/` ask for the code, `<uuid>/` one export with a
+  Download button per zip named `ziptrigo-data-2026-12-13-part-01-of-02.zip` (dated in the owner's zone), polling every 3 s while
+  it builds, `<uuid>/panel/`, `<uuid>/parts/<n>/download/` (a short-lived presigned URL, `ACCOUNT_EXPORT_DOWNLOAD_USER`),
+  `<uuid>/delete/`): another user's export is a 404, a deleted one too; the ready **email** (`core/emails/account_export_ready.*`,
+  fixed subject, a confirmed address of an active account only, a link to the page, never to a file) and the in-app notice (key
+  `core_export:<id>`, source `core`) link to the page.
+- **Admin** (`core.AccountExportAdmin`): read-only (status, options and charges as data, the type of the last error only, the zips
+  with no storage key; no download for staff); the superuser action **Delete selected exports** (an export still being prepared
+  is left alone; each is logged in its History). `core.accountexport` is in `accounts.admin.CASCADE_WITH_USER_MODELS`.
+- **Privacy Policy:** section 1.1 (the record of an export), 5 (7 days) and 8 ("Your rights": the self-service export instead of
+  emailing us) describe it; **`TERMS_VERSION` was not bumped** (the owner decides).
+- **Tests:** `apps/core/tests/account_export/` (`test_build.py`, `test_planning.py`, `test_views.py`, `test_code.py`,
+  `test_code_invalidation.py`, `test_exporters.py`, `test_registry.py`, `test_admin_and_jobs.py`; `support.py` has an in-memory bucket, a
+  fake app with files and prices, readers of a built zip; `schema_check.py` a small JSON Schema checker for the subset the builders
+  make, so no new dependency), the Playwright `tests_e2e/test_account_export.py`, AI cases ACC-56 to ACC-60, MAIL-38, MAIL-39,
+  NOTIF-43, ADM-82, CORE-27.
+- **Not done / follow-ups:** the other apps' exporters (PR 2 and PR 3), importing an export, the JWT API and CLI, a separate
+  `exports` queue, a rolling (not fixed) 30-day window for the quota, and deleting an account's zips (#417).
+
 ### Markdown
 
 `apps.core.markdown` (issue #176) is a library with no views, for any app that stores Markdown
@@ -2030,6 +2153,11 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   queued**, peeked first), and the per-IP `W9_REQUEST_VIEW_IP` (120/min, before the lookup, on the vendor's page and both its
   endpoints) and `W9_REQUEST_UPLOAD_IP` (20/hour, on starting an upload, after the lookup and the file checks); see "W-9 Tracker" >
   "Requesting a W-9 from a vendor".
+  "Download your data" (issue #416) has `ACCOUNT_EXPORT_USER` (3 started in one fixed window of 30 days, the abuse limit:
+  *peeked* while the dialog is answered and *hit* only right before the export is created), `ACCOUNT_EXPORT_DIALOG_USER`
+  (30/min: the dialog, a change of its options, asking for the code and the confirm all read every app's files),
+  `ACCOUNT_EXPORT_CODE_USER` (5/hour: emailed codes), `ACCOUNT_EXPORT_VERIFY_USER` (20/hour: every code typed) and
+  `ACCOUNT_EXPORT_DOWNLOAD_USER` (60/min); see "Download your data".
   The shared vendors API (phase 5e) has one rule, `VENDORS_LOOKUP_USER` (120/min per user), for `GET /api/vendors/lookup` and
   `GET /api/vendors/suggest`, charged once the text is valid (a `q` too short to search, or a `name` empty once cleaned, spends
   nothing); the other vendor endpoints have none (see "Vendors" > "API and CLI").
@@ -2548,7 +2676,7 @@ they did themselves; a takedown's line carries the reason the sender sees, never
 
 Singleton settings pages (superusers only, one row, `changelist_view` redirects straight to the
 change form): `CoreSettingsAdmin` (`/admin/core/coresettings/`, email verification knobs -- issue
-#58 --, and **"Keep originals for (days)"** with its **Confirm deleting originals** box, the info message and the
+#58 --, the data export's zip size and retention days -- issue #416 --, and **"Keep originals for (days)"** with its **Confirm deleting originals** box, the info message and the
 warning at 0, issue #403, for every app that shrinks files: see "Receipts" > "Shrinking stored files"),
 `BillingSettingsAdmin` (`/admin/billing/billingsettings/`, the storage price shared by all
 products -- issue #98) and `FileTransferSettingsAdmin`
@@ -10913,6 +11041,9 @@ future app:
   top of the job's page (`admin/core/scheduledjob/change_form.html`; a row whose job is no longer
   registered says so); `apps/core/tests/test_scheduled_job_admin.py` fails on a job without one.
 
+`core`'s account-export jobs (issue #416): `core.purge_account_exports` (daily) and `core.retry_account_exports` (every 5 minutes); the
+export's `build_part` task runs on the `default` queue (see "Download your data").
+
 `core`'s jobs (`apps/core/jobs.py`) let exceptions propagate (the runner records them in
 `ScheduledJob.last_error`; a swallowed one would show as a success). Besides the email-verification and
 rate-limit purges, two daily ones keep tables from growing forever (audit #18):
@@ -11332,6 +11463,11 @@ admin-redirect-vs-403 expectation, an unconfirmed-email test fixture) got to gre
   uploads are off and the pages say so. Reading needs `OPENAI_API_KEY` and a model (`OPENAI_W9_MODEL` or `OPENAI_RECEIPTS_MODEL`) in each environment's env file, and the
   `receipts` worker; without them W-9s are typed in. W-9s can be received by email (5a) once the infra side lands (the SES rule
   for `w9+*@`, the IAM scope for `w9/inbound/*` and `w9/failed/*`, a lifecycle expiry on `w9/inbound/`).
+- "Download your data" (#416) is built in three pull requests: the first (core, the registry and the exporters of account, billing,
+  notifications and feedback) exists; each app's own exporter, with its files and prices, follows (see "Download your data" and
+  `PENDING_PRODUCTS`). Until its app registers one, an app's data is not in the export. Its zips live in file transfer's bucket
+  under `transfers/account-exports/`, so file transfer's IAM scope already covers them; **#417 (account deletion) must delete that
+  prefix**.
 - Welcome credits (#160) are built and **on by default** (1,000 credits; set `BillingSettings.
   welcome_credits` to 0 to turn them off). Limits worth knowing: the remembered addresses start with
   the confirmed accounts that exist when `accounts.0006` runs, so an address an existing account has
