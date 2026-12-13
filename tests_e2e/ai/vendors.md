@@ -351,3 +351,16 @@ mark on the vendor pages is VEND-23. The older
 | 4 | Merge another vendor (with no mark) into `M`, then merge `M` into a vendor with no mark. | After the first `M` is still marked; after the second the kept vendor is marked (the mark of a merged vendor is taken when the kept vendor has none; the kept vendor's own mark wins). |
 | 5 | Delete a marked vendor that nothing uses. | Allowed (the mark is a preference, not a use): the delete button is enabled, no "W-9 records" in the refusal. |
 | 6 | Click **W-9 needed after all** on a marked vendor's card. | The card reverts to **Mark as W-9 not needed**; the cell is **Missing** again while it has receipts this year. |
+
+### VEND-24 Download your data: the vendors
+
+**Purpose:** the account export holds the vendor list the Vendors pages show (issue #416).
+**Preconditions:** the vendors the earlier cases leave (a vetted one with other names, an unvetted one); an export started with JSON and XLSX (ACC-57); the snippet of ACC-61 reads an entry.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `vendors/vendors.json`. | An array ordered by name: `id` (the number every app's `vendor_id` refers to), `name`, `vetted`, `vetted_at`, `aliases`, `created_at`, `updated_at`. A vetted vendor has a `vetted_at`; an unvetted one `vetted: false` and `vetted_at: null`. |
+| 2 | Compare one vendor with its page `/vendors/<id>/`. | `aliases` has `{"id", "name", "source"}` for each name under "Also known as" (`source` `extracted`, `user`, `merge` or `w9`), oldest first, and **not** the entry for the vendor's own name. |
+| 3 | Open `vendors/vendors.xlsx` and `vendors/schemas/vendors.schema.json`. | One sheet `vendors` with the schema's properties as columns (`aliases` as JSON text); the schema is a JSON Schema of one vendor. |
+| 4 | Look for `vendors/files/` and a Vendors line in the dialog's file apps. | Neither exists: vendors have no files. |
+| 5 | Another user's vendors. | None are in the file (search the zip for a vendor name only `qa.broke` has). |

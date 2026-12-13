@@ -58,6 +58,7 @@ from apps.core.services.account_export.lifecycle import (
     part_name,
 )
 from apps.core.services.account_export.options import (
+    FILES_POSTED_FIELD,
     POSTED_FIELD,
     ExportOptions,
     ParsedOptions,
@@ -135,6 +136,7 @@ def _option_fields(options: ExportOptions) -> list[tuple[str, str]]:
         if on:
             fields.append((name, '1'))
     if options.files:
+        fields.append((FILES_POSTED_FIELD, '1'))
         fields += [('file_app', label) for label in options.apps]
     return fields
 

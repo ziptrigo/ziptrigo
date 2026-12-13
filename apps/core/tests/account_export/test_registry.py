@@ -120,21 +120,9 @@ class TestRegistering:
         assert registry.insufficient_credits_error() is InsufficientCreditsError
 
 
-# Every product that registers an exporter is no longer listed here. PR 2 (Receipts, W-9
-# Tracker, To-do, Notes; Vendors is not a product) and PR 3 (QR codes, file transfer, short URLs,
-# World Time) of issue #416 write the others and shrink this list; the last one empties it.
-PENDING_PRODUCTS = frozenset(
-    {
-        'qr_code',
-        'file_transfer',
-        'receipts',
-        'short_url',
-        'todo',
-        'notes',
-        'world_time',
-        'w9',
-    }
-)
+# Every product that registers an exporter is no longer listed here. PR 3 of issue #416 (QR codes,
+# file transfer, short URLs, World Time) writes the last ones and empties this list.
+PENDING_PRODUCTS = frozenset({'qr_code', 'file_transfer', 'short_url', 'world_time'})
 
 
 def test_every_product_registers_an_account_exporter_or_is_listed_as_pending():
@@ -195,15 +183,27 @@ class TestOptions:
         assert parsed.errors == {'json': [FORMATS_ERROR]}
 
     def test_files_need_a_kind_and_an_app(self):
-        parsed = self.parse('options_posted=1&json=1&files=1&file_app=shop')
+        parsed = self.parse('options_posted=1&json=1&files=1&files_posted=1&file_app=shop')
         assert parsed.errors == {'file_current': [KINDS_ERROR]}
-        parsed = self.parse('options_posted=1&json=1&files=1&file_current=1')
+        parsed = self.parse('options_posted=1&json=1&files=1&files_posted=1&file_current=1')
         assert parsed.errors == {'file_app': [APPS_ERROR]}
         both = self.parse(
-            'options_posted=1&json=1&files=1&file_current=1&file_originals=1&file_app=shop'
+            'options_posted=1&json=1&files=1&files_posted=1&file_current=1&file_originals=1&file_app=shop'
         )
         assert both.valid and both.options.current and both.options.originals
         assert both.options.apps == ('shop',)
+
+    def test_ticking_files_for_the_first_time_offers_the_usual_choices(self):
+        # The choices under "Also download files" were not on the page that sent this: an absent
+        # box is "not seen", so the defaults apply (current files, every app, no originals).
+        parsed = self.parse('options_posted=1&json=1&files=1')
+        assert parsed.valid
+        assert parsed.options.current and not parsed.options.originals
+        assert parsed.options.apps == ('shop',)
+        # Once the section was on the page (`files_posted`), what is unticked is off.
+        unticked = self.parse('options_posted=1&json=1&files=1&files_posted=1&file_originals=1')
+        assert unticked.errors == {'file_app': [APPS_ERROR]}
+        assert unticked.options.current is False
 
     def test_files_choices_are_ignored_while_files_is_off(self):
         parsed = self.parse('options_posted=1&json=1&file_app=shop&file_originals=1')
@@ -211,10 +211,12 @@ class TestOptions:
 
     def test_unknown_and_repeated_apps_are_dropped(self):
         parsed = self.parse(
-            'options_posted=1&json=1&files=1&file_current=1&file_app=shop&file_app=shop&file_app=ghost'
+            'options_posted=1&json=1&files=1&files_posted=1&file_current=1&file_app=shop&file_app=shop&file_app=ghost'
         )
         assert parsed.options.apps == ('shop',)
-        only_ghost = self.parse('options_posted=1&json=1&files=1&file_current=1&file_app=ghost')
+        only_ghost = self.parse(
+            'options_posted=1&json=1&files=1&files_posted=1&file_current=1&file_app=ghost'
+        )
         assert only_ghost.errors == {'file_app': [APPS_ERROR]}
 
     def test_it_takes_a_plain_dict_too(self):
@@ -223,6 +225,7 @@ class TestOptions:
                 'options_posted': '1',
                 'json': '1',
                 'files': '1',
+                'files_posted': '1',
                 'file_current': '1',
                 'file_app': ['a', 'b'],
             },

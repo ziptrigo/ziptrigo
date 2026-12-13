@@ -220,6 +220,7 @@ class TestRecords:
                 with CaptureQueriesContext(connection) as captured:
                     list(record_type.records(context))
                 total += len(captured)
+            assert exporter.extra_files is not None
             with CaptureQueriesContext(connection) as captured:
                 list(exporter.extra_files(context))
             return total + len(captured)

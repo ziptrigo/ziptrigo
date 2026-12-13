@@ -101,7 +101,13 @@ class TestTheDialog:
 
         html = signed_in.get(
             reverse(NEW),
-            {'options_posted': '1', 'json': '1', 'files': '1', 'file_current': '1'},
+            {
+                'options_posted': '1',
+                'json': '1',
+                'files': '1',
+                'files_posted': '1',
+                'file_current': '1',
+            },
             **HTMX,
         ).content.decode()
         assert 'data-export-files' in html
@@ -119,6 +125,7 @@ class TestTheDialog:
                 'options_posted': '1',
                 'json': '1',
                 'files': '1',
+                'files_posted': '1',
                 'file_current': '1',
                 'file_app': 'shop',
             },
@@ -128,11 +135,24 @@ class TestTheDialog:
         assert 'This costs <strong class="font-semibold">6 credits</strong>' in html
         assert '<strong class="font-semibold">2 files</strong>' in html
 
+    def test_ticking_files_for_the_first_time_shows_the_usual_choices_ticked(
+        self, signed_in, with_shop
+    ):
+        # The form that ticks "Also download files" does not have the choices yet.
+        html = signed_in.get(
+            reverse(NEW), {'options_posted': '1', 'json': '1', 'files': '1'}, **HTMX
+        ).content.decode()
+        assert 'data-export-files' in html and 'name="files_posted"' in html
+        current = html.split('id="account-export-current"')[1].split('>')[0]
+        shop_box = html.split('id="account-export-app-shop"')[1].split('>')[0]
+        assert 'checked' in current and 'checked' in shop_box
+        assert 'checked' not in html.split('id="account-export-originals"')[1].split('>')[0]
+
     def test_a_change_of_options_answers_the_form_alone(self, signed_in, with_shop):
         whole = signed_in.get(reverse(NEW), **HTMX).content.decode()
         form = signed_in.get(
             reverse(NEW),
-            {'options_posted': '1', 'json': '1', 'files': '1'},
+            {'options_posted': '1', 'json': '1', 'files': '1', 'files_posted': '1'},
             **HTMX,
             HTTP_HX_TARGET='account-export-form',
         ).content.decode()
@@ -141,7 +161,14 @@ class TestTheDialog:
 
     def test_the_cost_follows_what_is_ticked(self, signed_in, with_shop):
         def cost(**extra):
-            data = {'options_posted': '1', 'json': '1', 'files': '1', 'file_current': '1', **extra}
+            data = {
+                'options_posted': '1',
+                'json': '1',
+                'files': '1',
+                'files_posted': '1',
+                'file_current': '1',
+                **extra,
+            }
             data = {key: value for key, value in data.items() if value is not None}
             html = signed_in.get(reverse(NEW), data, **HTMX).content.decode()
             return int(html.split('name="confirm_cost" value="')[1].split('"')[0])
@@ -157,6 +184,7 @@ class TestTheDialog:
                 'options_posted': '1',
                 'json': '1',
                 'files': '1',
+                'files_posted': '1',
                 'file_current': '1',
                 'file_app': 'shop',
             },
@@ -292,9 +320,9 @@ class TestAskingForTheCode:
         assert '<li data-field-error="json">Choose at least one format' in response.content.decode()
 
     def test_files_need_a_kind_and_an_app(self, signed_in, with_shop, sent):
-        response = post(signed_in, CODE, options(files='1', file_app='shop'))
+        response = post(signed_in, CODE, options(files='1', files_posted='1', file_app='shop'))
         assert 'Choose current files, kept originals or both.' in response.content.decode()
-        response = post(signed_in, CODE, options(files='1', file_current='1'))
+        response = post(signed_in, CODE, options(files='1', files_posted='1', file_current='1'))
         assert (
             'Choose at least one app, or untick Also download files.' in response.content.decode()
         )
@@ -304,7 +332,11 @@ class TestAskingForTheCode:
         self, signed_in, funded, with_shop, sent
     ):
         response = post(
-            signed_in, CODE, options(files='1', file_current='1', file_app='shop', confirm_cost='4')
+            signed_in,
+            CODE,
+            options(
+                files='1', files_posted='1', file_current='1', file_app='shop', confirm_cost='4'
+            ),
         )
         assert response.status_code == 422
         html = response.content.decode()
@@ -317,7 +349,11 @@ class TestAskingForTheCode:
     ):
         add_credits(user, 5, description='x', source='test')
         response = post(
-            signed_in, CODE, options(files='1', file_current='1', file_app='shop', confirm_cost='6')
+            signed_in,
+            CODE,
+            options(
+                files='1', files_posted='1', file_current='1', file_app='shop', confirm_cost='6'
+            ),
         )
         assert response.status_code == 422
         html = text(response)
@@ -561,7 +597,7 @@ class TestStarting:
     def test_a_changed_cost_is_refused_without_consuming_the_code(
         self, signed_in, funded, sent, with_shop
     ):
-        data = {'files': '1', 'file_current': '1', 'file_app': 'shop'}
+        data = {'files': '1', 'files_posted': '1', 'file_current': '1', 'file_app': 'shop'}
         code = self.get_code(signed_in, sent, confirm_cost='6', **data)
         response = self.start_request(signed_in, code=code, confirm_cost='2', **data)
         assert response.status_code == 422
@@ -575,7 +611,13 @@ class TestStarting:
         self, signed_in, user, sent, with_shop
     ):
         add_credits(user, 6, description='x', source='test')
-        data = {'files': '1', 'file_current': '1', 'file_app': 'shop', 'confirm_cost': '6'}
+        data = {
+            'files': '1',
+            'files_posted': '1',
+            'file_current': '1',
+            'file_app': 'shop',
+            'confirm_cost': '6',
+        }
         code = self.get_code(signed_in, sent, **data)
         from apps.billing.services import spend_credits
 
@@ -589,7 +631,13 @@ class TestStarting:
     def test_the_files_are_charged_to_their_apps_when_it_starts(
         self, signed_in, funded, sent, with_shop
     ):
-        data = {'files': '1', 'file_current': '1', 'file_app': 'shop', 'confirm_cost': '6'}
+        data = {
+            'files': '1',
+            'files_posted': '1',
+            'file_current': '1',
+            'file_app': 'shop',
+            'confirm_cost': '6',
+        }
         code = self.get_code(signed_in, sent, **data)
         assert self.start_request(signed_in, code=code, **data).status_code == 200
         export = AccountExport.objects.get(user=funded)

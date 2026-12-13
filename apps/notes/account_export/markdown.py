@@ -11,7 +11,7 @@ of the same title).
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from urllib.parse import quote
 
 from apps.core import account_export as registry
@@ -25,12 +25,12 @@ TRASH = 'Trash'
 _REFERENCE = re.compile(r'\(image:([A-Za-z0-9-]{1,64})\)', re.IGNORECASE)
 
 
-def link_images(content: str, paths: dict[str, str] | object, depth: int) -> str:
+def link_images(content: str, paths: Mapping[str, str], depth: int) -> str:
     """`content` with each `image:<id>` the export holds replaced by its path, `depth` folders
     below the app's folder (`../` that many times, then `files/...`)."""
 
     def replace(match: re.Match) -> str:
-        path = paths.get(current_ref(match.group(1).lower()))  # ty: ignore[unresolved-attribute]
+        path = paths.get(current_ref(match.group(1).lower()))
         if not path:
             return match.group(0)
         return f'({"../" * depth}{quote(path, safe="/")})'
