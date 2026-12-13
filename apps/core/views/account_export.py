@@ -11,7 +11,8 @@ download buttons. The rules are `apps.core.services.account_export`; see its pac
    it sends the emailed code.
 2. *Code* -- the options again as hidden fields, the code and "Start". `account-export-new`
    refuses what it can before it consumes the code, checks the code (confirming an unconfirmed
-   address), counts the export against the quota and creates it, and redirects to its page.
+   address) and creates the export (which decides again, the quota included), and redirects to
+   its page.
 
 A refusal is a 422 that re-renders the step in place (field errors under the field, the message
 in `#account-export-msg`); a changed cost shows the new total and charges nothing; over a rate
@@ -278,7 +279,6 @@ def _preflight(
         return None, ratelimit.web_response(request, limited, retarget=DIALOG_SLOT)
     try:
         prepared = check_export(request.user, parsed.options, expected_cost=confirmed)
-        limits.check_quota(request.user)
     except ExportCostChangedError as exc:
         ratelimit.hit_user(request.user, 'ACCOUNT_EXPORT_DIALOG_USER')
         return None, _refused(
@@ -359,10 +359,9 @@ def _start(request: AuthenticatedHttpRequest) -> HttpResponse:
             step='code',
             prepared=prepared,
         )
-    # The code is spent. Count the export against the quota right before it is created: a refusal
-    # up to here spent none of it.
+    # The code is spent. The quota is a count of the exports written (`limits`), so no refusal here
+    # (a race with another start or another spend of the balance) spends any of it.
     try:
-        limits.take_quota(request.user)
         export = create_export(
             request.user, parsed.options, expected_cost=confirmed, prepared=prepared
         )

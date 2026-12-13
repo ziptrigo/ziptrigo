@@ -12,14 +12,20 @@ from django.utils import timezone
 from apps.billing.services import add_credits, get_balance
 from apps.core import account_export as registry
 from apps.core import ratelimit
+from apps.core.datetime_format import DisplayFormats, format_date
 from apps.core.models import AccountExport, EmailVerification
 from apps.core.models.exports import ExportStatus
 from apps.core.services.account_export import code as export_code
+from apps.core.services.account_export import limits
 from apps.core.services.account_export import storage as export_storage
+from apps.core.services.account_export.errors import NotEnoughCreditsError
 
 from .support import FakeFile, build_all, make_files_exporter, make_user, start
 
 pytestmark = [pytest.mark.django_db]
+
+#: What a signed-in user with the default settings reads (`11/05/2026`).
+MDY = DisplayFormats('mdy', '12h')
 
 HTMX = {'HTTP_HX_REQUEST': 'true'}
 NEW = 'core:account-export-new'
@@ -33,6 +39,13 @@ def text(response) -> str:
 
 def post(client, name, data, **extra):
     return client.post(reverse(name), data, **{**HTMX, **extra})
+
+
+def started_at(user, when, status=ExportStatus.READY) -> AccountExport:
+    """An export started `when` (an export row is what counts toward the quota)."""
+    export = AccountExport.objects.create(user=user, status=status)
+    AccountExport.objects.filter(pk=export.pk).update(created_at=when)
+    return export
 
 
 def options(**overrides) -> dict:
@@ -168,15 +181,46 @@ class TestTheDialog:
         assert 'Send me a code' not in html
 
     def test_it_says_when_the_next_export_is_allowed_once_three_were_started(
-        self, signed_in, user, settings, ratelimit_clock, only_core_exporters
+        self, signed_in, user, only_core_exporters
     ):
-        settings.RATELIMIT_ENABLE = True
-        for _ in range(3):
-            ratelimit.hit_user(user, 'ACCOUNT_EXPORT_USER')
+        """A rolling window of 30 days over the exports started: the next one is allowed when the
+        oldest counted one leaves it (here the first, 20 days ago: in 10 days)."""
+        now = timezone.now()
+        for days_ago in (20, 10, 1):
+            started_at(user, now - timedelta(days=days_ago))
         html = signed_in.get(reverse(NEW), **HTMX).content.decode()
         assert 'You can download your data 3 times every 30 days' in html
-        assert 'The next one is allowed on' in html
+        allowed = timezone.localdate(now + timedelta(days=10))
+        assert f'The next one is allowed on {format_date(allowed, "full", MDY)}.' in html
         assert 'Send me a code' not in html
+
+    def test_an_export_that_failed_or_was_deleted_still_counts(
+        self, signed_in, user, only_core_exporters
+    ):
+        now = timezone.now()
+        for status in (ExportStatus.FAILED, ExportStatus.DELETED, ExportStatus.EXPIRED):
+            started_at(user, now - timedelta(days=2), status=status)
+        html = signed_in.get(reverse(NEW), **HTMX).content.decode()
+        assert 'You can download your data 3 times every 30 days' in html
+
+    def test_two_are_not_enough_and_old_ones_leave_the_window(
+        self, signed_in, user, only_core_exporters
+    ):
+        now = timezone.now()
+        started_at(user, now - timedelta(days=31))  # out of the window
+        started_at(user, now - timedelta(days=29, hours=23))
+        started_at(user, now - timedelta(days=5))
+        html = signed_in.get(reverse(NEW), **HTMX).content.decode()
+        assert 'Send me a code' in html
+
+    def test_the_quota_does_not_depend_on_rate_limiting_being_on(
+        self, signed_in, user, settings, only_core_exporters
+    ):
+        settings.RATELIMIT_ENABLE = False
+        for days_ago in (3, 2, 1):
+            started_at(user, timezone.now() - timedelta(days=days_ago))
+        html = signed_in.get(reverse(NEW), **HTMX).content.decode()
+        assert 'The next one is allowed on' in html and 'Send me a code' not in html
 
     def test_the_dialog_is_rate_limited(
         self, signed_in, settings, ratelimit_clock, only_core_exporters
@@ -241,7 +285,7 @@ class TestAskingForTheCode:
         assert message in response.content.decode()
         assert not sent.items and not EmailVerification.objects.exists()
         assert ratelimit.peek_user(user, 'ACCOUNT_EXPORT_CODE_USER').remaining == 5
-        assert ratelimit.peek_user(user, 'ACCOUNT_EXPORT_USER').remaining == 3
+        assert not AccountExport.objects.filter(user=user).exists()
 
     def test_a_field_error_is_under_the_field(self, signed_in, only_core_exporters):
         response = post(signed_in, CODE, options(json=None))
@@ -383,8 +427,8 @@ class TestStarting:
         assert export_code.INVALID_CODE_MESSAGE in html and 'Enter your code' in html
         assert '<li data-field-error="code">' in html
         assert not AccountExport.objects.exists()
-        # A refusal that is only a wrong code spends none of the export quota.
-        assert ratelimit.peek_user(user, 'ACCOUNT_EXPORT_USER').remaining == 3
+        # A refusal that is only a wrong code starts nothing, so none of the quota is used.
+        assert not limits.next_allowed(user) and not AccountExport.objects.filter(user=user)
 
     def test_the_code_burns_after_too_many_wrong_guesses_even_for_the_right_one(
         self, signed_in, sent, only_core_exporters
@@ -463,9 +507,8 @@ class TestStarting:
         assert not user.email_confirmed
 
     def test_the_quota_is_three_starts_and_the_fourth_names_the_date(
-        self, signed_in, user, sent, only_core_exporters, settings, ratelimit_clock
+        self, signed_in, user, sent, only_core_exporters
     ):
-        settings.RATELIMIT_ENABLE = True
         from apps.core.models import CoreSettings
 
         CoreSettings.objects.update_or_create(
@@ -480,6 +523,39 @@ class TestStarting:
         html = response.content.decode()
         assert 'You can download your data 3 times every 30 days' in html
         assert 'Send me a code' not in html
+        assert AccountExport.objects.filter(user=user).count() == 3
+        first = AccountExport.objects.filter(user=user).earliest('created_at')
+        allowed = timezone.localdate(first.created_at + timedelta(days=30))
+        assert f'allowed on {format_date(allowed, "full", MDY)}' in html
+
+    def test_a_refusal_after_the_code_uses_none_of_the_quota(
+        self, signed_in, user, sent, only_core_exporters, monkeypatch
+    ):
+        """A start that is refused (here: the balance went elsewhere after the preflight) writes
+        no export, and the quota is a count of the exports written."""
+        from apps.core.views import account_export as views
+
+        def refuse(*args, **kwargs):
+            raise NotEnoughCreditsError()
+
+        monkeypatch.setattr(views, 'create_export', refuse)
+        code = self.get_code(signed_in, sent)
+        response = self.start_request(signed_in, code=code)
+        assert response.status_code == 422
+        assert not AccountExport.objects.filter(user=user).exists()
+        assert limits.next_allowed(user) is None
+
+    def test_the_quota_is_decided_again_when_the_export_is_written(
+        self, signed_in, user, sent, only_core_exporters
+    ):
+        """Three started between the preflight and the write (another tab) refuse the fourth, with
+        nothing created and no credits taken."""
+        code = self.get_code(signed_in, sent)
+        for days_ago in (3, 2, 1):
+            started_at(user, timezone.now() - timedelta(days=days_ago))
+        response = self.start_request(signed_in, code=code)
+        assert response.status_code == 422
+        assert 'The next one is allowed on' in response.content.decode()
         assert AccountExport.objects.filter(user=user).count() == 3
 
     def test_a_changed_cost_is_refused_without_consuming_the_code(

@@ -8,7 +8,16 @@ the SHA-256 and the zip of every file that really went in.
 (`account/`, `billing/`, `notifications/`, `feedback/`, ...): `<name>.json` per record type, the
 app's workbook `<label>.xlsx` (one sheet per record type, the same columns as the JSON, a nested
 value flattened into text), `schemas/<name>.schema.json` (a JSON Schema of the file), the app's
-generated extra files, and its stored files (written by the engine, wherever the plan put them).
+generated extra files, and its stored files, which core always puts under `<label>/files/`
+(`planning`), written by the engine.
+
+**No two entries have one name.** Stored files live under `files/` and are unique among
+themselves (`planning`); the generated names of an app (`<name>.json`, `<label>.xlsx`,
+`schemas/...`) are unique by construction (record type names are unique, `files` is no
+extension); an app's `ExtraFile` paths are the only names an app chooses, so each is run through
+`unique_path` against everything already in the zip (`used`: every stored file, every generated
+file written before it, ignoring case), `name (1).md` on a clash. Extractors silently overwrite a
+second entry of one name, which would lose a file without a sound.
 
 **Each app is isolated.** A record type that raises is logged, left out of the zip and reported in
 the manifest and README; the others export. An app's records are read when part 1 is built, and
@@ -39,7 +48,12 @@ from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from apps.core import account_export as registry
 from apps.core.services import exports as engine
-from apps.core.services.export_names import clean_file_name, clean_folder_name, looks_like_formula
+from apps.core.services.export_names import (
+    clean_file_name,
+    clean_folder_name,
+    looks_like_formula,
+    unique_path,
+)
 
 from .naming import part_names
 from .options import ExportOptions
@@ -267,6 +281,7 @@ def _write_app(
     options: ExportOptions,
     paths: dict[str, str],
     manifest: _Manifest,
+    used: set[str],
 ) -> None:
     as_of = timezone.now()
     context = registry.ExportContext(
@@ -290,6 +305,9 @@ def _write_app(
                 zf, export, exporter, record_type, context, options, sheet, manifest
             )
             sheets += 1 if sheet is not None else 0
+            for written in ('file', 'schema'):
+                if written in report['records'][record_type.name]:
+                    used.add(report['records'][record_type.name][written].casefold())
         except Exception:
             logger.exception(
                 'Data export %s: %s/%s could not be written',
@@ -316,6 +334,7 @@ def _write_app(
                     path = f'{exporter.label}/{exporter.label}.xlsx'
                     sha, size = _write_entry(zf, export, path, buffer)
                     manifest.add_file(path, sha, size, exporter.label, 'data', 1)
+                    used.add(path.casefold())
                     report['xlsx'] = path
                 finally:
                     buffer.close()
@@ -327,7 +346,9 @@ def _write_app(
         try:
             extras = []
             for extra in exporter.extra_files(context):
-                path = f'{exporter.label}/{_extra_path(extra.path)}'
+                directory, name = _extra_path(extra.path)
+                folder = f'{exporter.label}/{directory}' if directory else exporter.label
+                path = unique_path(folder, name, used)
                 if isinstance(extra.chunks, (bytes, bytearray)):
                     chunks = iter([bytes(extra.chunks)])
                 else:
@@ -373,14 +394,14 @@ def _discard_sheet(workbook: Workbook, sheet: WriteOnlyWorksheet) -> None:
         logger.exception('Could not drop the sheet of a failed record type')
 
 
-def _extra_path(path: str) -> str:
+def _extra_path(path: str) -> tuple[str, str]:
+    """`(directory, file name)` of an extra file's path, every component cleaned so nothing can
+    climb out of the app's folder or break an extractor."""
     parts = [part for part in path.replace('\\', '/').split('/') if part not in ('', '.', '..')]
     if not parts:
-        return 'file'
+        return '', 'file'
     *folders, name = parts
-    return '/'.join(
-        [*(clean_folder_name(folder, '_') for folder in folders), clean_file_name(name)]
-    )
+    return '/'.join(clean_folder_name(folder, '_') for folder in folders), clean_file_name(name)
 
 
 # -- The README and the manifest -------------------------------------------------------------------
@@ -475,8 +496,12 @@ def write_content(export: Any, zf: zipfile.ZipFile) -> None:
         )
 
     exporters = registry.get_exporters()
+    #: Every name in the zip so far, ignoring case: the stored files (fixed by the plan) and the
+    #: two root files; `_write_app` adds what it writes.
+    used = {entry['path'].casefold() for entry in manifest.files}
+    used |= {'manifest.json', 'readme.txt'}
     for exporter in exporters:
-        _write_app(zf, export, exporter, options, app_paths.get(exporter.label, {}), manifest)
+        _write_app(zf, export, exporter, options, app_paths.get(exporter.label, {}), manifest, used)
         if exporter.label in options.apps and options.files:
             report = manifest.apps[exporter.label]
             report['files'] = {

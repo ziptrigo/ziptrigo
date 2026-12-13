@@ -30,16 +30,21 @@ each one):
   `deleted_at`. A hook that raises is logged and reported "not available" in `manifest.json`; the
   other apps still export.
 - `extra_files` -- other files for the app's folder that are generated, not stored (Notes' `.md`).
-  Called when part 1 is built; `ExtraFile(path, chunks)`.
+  Called when part 1 is built; `ExtraFile(path, chunks)`, `path` relative to the app's folder
+  (not under `files/`, which is for stored files; a name already taken in the zip is
+  de-duplicated).
 - `plan_files` + `storage` -- the stored files (receipts, attachments, images ...). `plan_files(user,
   choices)` returns a `FilesPlan`: one `FileEntry(ref, key, path, size_bytes, kind)` per file that
   would be written, `kind` being `'current'` (what the app shows now) or `'original'` (the kept
   original of a shrunk file); only the kinds in `choices` (`FileChoices`). **Every entry costs
   `price_per_file`**, so a shrunk file plus its original is two. `ref` is the app's own id for the
   file (`'attachment:<uuid>'`); the `records` hooks find where it ended up with
-  `ctx.paths.get(ref)` (relative to the app's folder, `None` when it was not written). `path` is
-  relative to the app's folder (`files/Acme/x.pdf`); core cleans every component, keeps paths
-  unique (ignoring case) and prefixes the folder. `storage()` returns the `S3Storage` the files
+  `ctx.paths.get(ref)` (relative to the app's folder: `files/Acme/x.pdf`, `None` when it was not
+  written). `path` is relative to the app's **`files/` folder** (`Acme/x.pdf`, not `files/Acme/x.pdf`):
+  **core always puts stored files under `<label>/files/` itself** (so they can't share a name with a
+  generated file) and cleans every component, keeps paths unique (ignoring case) and prefixes the
+  folder. An `ExtraFile` path (generated, relative to the app's folder) is made unique against
+  everything else in the zip by core, `name (1).md` on a clash. `storage()` returns the `S3Storage` the files
   are read from, `None` while that app's storage is not set up (the app's files are then skipped
   and the README says so). **Which files go in is fixed (by key) when the export is requested.**
   Paused (unpaid) storage still exports: `plan_files` must not refuse for it.
@@ -101,8 +106,9 @@ class ExportContext:
     """When this app's data is read (each app's own "as of" is in `manifest.json`)."""
 
     paths: Mapping[str, str] = field(default_factory=dict)
-    """`FileEntry.ref` -> the path inside the app's folder it was written at. A file that was not
-    written (not ticked, skipped, gone) is absent."""
+    """`FileEntry.ref` -> the path inside the app's folder it was written at (`files/Acme/x.pdf`:
+    core puts every stored file under `files/`). A file that was not written (not ticked,
+    skipped, gone) is absent."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +138,8 @@ class ExtraFile:
 
 @dataclass(frozen=True, slots=True)
 class FileEntry:
-    """One stored file an app would put in the zip."""
+    """One stored file an app would put in the zip. `path` is relative to the app's `files/`
+    folder in the zip (`Acme/x.pdf`): core adds `<label>/files/`."""
 
     ref: str
     key: str
@@ -179,6 +186,10 @@ class Credits:
     balance: Callable[[Any], int]
     insufficient: type[Exception]
     """What an exporter's `charge` raises when the balance can't cover it."""
+    refund: Callable[[Any, int, str, str], None] | None = None
+    """`refund(user, credits, description, source)`: give credits back with `source=<app label>`.
+    The fallback when the exporter that charged is no longer registered (an app removed or
+    renamed while an export was still being built): credits are never lost with it."""
 
 
 _exporters: dict[str, AccountExporter] = {}

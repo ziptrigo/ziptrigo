@@ -120,10 +120,23 @@ class TestTheQuote:
         with registry.registered(*only_core_exporters, shop):
             prepared = planning.prepare_export(funded, files_options('shop'))
         paths = [file.path for file in prepared.files]
-        assert all(path.startswith('shop/') for path in paths)
-        assert not [path for path in paths if '..' in path or '\\' in path or path.startswith('/')]
+        assert all(path.startswith('shop/files/') for path in paths)
+        assert not [path for path in paths if '..' in path or '\\' in path or '//' in path]
         assert len({path.casefold() for path in paths}) == 6
-        assert 'shop/abs/olute.txt' in paths and 'shop/dir/win.txt' in paths
+        assert 'shop/files/abs/olute.txt' in paths and 'shop/files/dir/win.txt' in paths
+
+    @pytest.mark.parametrize(
+        'path',
+        ['shop.xlsx', 'files.json', 'schemas/files.schema.json', 'manifest.json', 'README.txt'],
+    )
+    def test_a_stored_file_is_under_files_whatever_it_is_called(
+        self, funded, bucket, only_core_exporters, path
+    ):
+        """An app can't name a stored file like a generated one: it is always in `files/`."""
+        shop = make_files_exporter('shop', bucket, [FakeFile('1', path, b'1')], price=0)
+        with registry.registered(*only_core_exporters, shop):
+            prepared = planning.prepare_export(funded, files_options('shop'))
+        assert [file.path for file in prepared.files] == [f'shop/files/{path}']
 
 
 class TestRefusals:
@@ -266,7 +279,7 @@ class TestCharging:
         assert export.options['apps'] == ['one', 'two'] and export.options['files'] is True
         items = {item.ref: item for item in export.items.all()}
         assert items['c'].app == 'two' and items['c'].file_key == 'two/c'
-        assert items['c'].path == 'two/c.txt' and items['c'].size_bytes == 30
+        assert items['c'].path == 'two/files/c.txt' and items['c'].size_bytes == 30
         assert items['c'].kind == 'current' and items['c'].sha256 == ''
         part = export.parts.get()
         assert part.key == f'transfers/account-exports/{funded.pk}/{export.pk}/part-01.zip'

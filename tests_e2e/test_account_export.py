@@ -6,7 +6,8 @@ task backend during the request), the download and a look inside the zip (`manif
 the same with XLSX, and deleting the export.
 
 Runs on `receipts_server`: file transfer's fake bucket (`site_fakes.FileTransferE2EStorage`) holds
-the zips and serves them like S3 would. Rate limiting is off there, so the quota is unit-tested.
+the zips and serves them like S3 would. Rate limiting is off there; the quota (a count of the
+user's export rows, so it works regardless) is unit-tested and in AI case ACC-60.
 """
 
 import json

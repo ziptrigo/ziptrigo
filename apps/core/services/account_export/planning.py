@@ -8,7 +8,9 @@ is generated when part 1 is built. Each app that has files (`AccountExporter.pla
 for its entries when the user ticked "Also download files" (even for apps they have not ticked,
 so the dialog can say how many files and how much each would add); the entries of the ticked apps
 become the export's items, packed into zips of about `CoreSettings.account_export_part_bytes`,
-under `<app label>/<path>`. An app whose storage is not set up (`storage()` answers `None`) or
+under `<app label>/files/<path>`: **core puts every stored file under `files/` itself**, so the
+app's `FileEntry.path` is relative to that folder (`Acme/x.pdf`) and can't collide with the
+generated files. An app whose storage is not set up (`storage()` answers `None`) or
 whose planning raises is left out and recorded in `options['unavailable']`; the README says so.
 
 **Charging.** Every file costs its app's `price_per_file` (current + original of one file = 2).
@@ -21,8 +23,10 @@ cover it, which becomes `NotEnoughCreditsError` with nothing charged or created.
 refusals with no write (a view runs it before it spends a rate-limit hit and before it consumes
 the emailed code); `create_export` decides again under the transaction, re-reading the plan: if a
 file, a size or a price differs from what the user confirmed it raises `ExportCostChangedError`
-(nothing charged) when the cost differs, else uses the fresh plan. **It takes no lock on the
-user**: "one at a time" is the partial unique constraint `core_account_export_one_building_per_user`.
+(nothing charged) when the cost differs, else uses the fresh plan. **It takes the user's row
+lock only for the write** (after the plan was re-read, so the lock is held for the charge and a
+few inserts), so the quota (`limits`) is counted after any concurrent start's commit; "one at a
+time" is the partial unique constraint `core_account_export_one_building_per_user`.
 """
 
 import logging
@@ -44,11 +48,15 @@ from apps.core.services.export_names import (
 )
 from apps.core.services.exports import build_order
 
+from . import limits
 from . import storage as export_storage
 from .errors import ExportsOffError, NotEnoughCreditsError
 from .options import ExportOptions
 
 logger = logging.getLogger(__name__)
+
+#: The folder, inside an app's, every stored file is written to.
+STORED_FILES_FOLDER = 'files'
 
 _KIND_ORDER = {registry.KIND_CURRENT: 0, registry.KIND_ORIGINAL: 1}
 
@@ -78,7 +86,7 @@ class PlannedFile:
     ref: str
     key: str
     path: str
-    """The final path in the zip: `<app label>/<path>`."""
+    """The final path in the zip: `<app label>/files/<path>`."""
     size_bytes: int
     kind: str
     part_number: int
@@ -160,7 +168,11 @@ def _planned_for(
         key=lambda e: (e.path.casefold(), _KIND_ORDER.get(e.kind, 2), e.ref),
     ):
         directory, name = _clean_path(entry.path)
-        folder = f'{exporter.label}/{directory}' if directory else exporter.label
+        # Always under `<label>/files/`: no stored file can share a name with a generated one
+        # (`<name>.json`, `<label>.xlsx`, `schemas/...`, an app's extra files, which `content`
+        # de-duplicates against these).
+        root = f'{exporter.label}/{STORED_FILES_FOLDER}'
+        folder = f'{root}/{directory}' if directory else root
         result.append((entry, unique_path(folder, name, used)))
     return result
 
@@ -268,10 +280,22 @@ def building(user: Any) -> bool:
 
 
 def _refuse_early(user: Any) -> None:
+    """The refusals that need no plan: the feature off, an export being built, the quota used
+    (`ExportQuotaError`, three started in the last 30 days)."""
     if not export_storage.is_available():
         raise ExportsOffError()
     if building(user):
         raise ExportInProgressError()
+    limits.check_quota(user)
+
+
+def _lock_user(user: Any) -> None:
+    """Take the user's row lock (`FOR NO KEY UPDATE`: it does not stop others inserting rows that
+    point at the user) for the rest of the transaction, so two starts for one user take turns and
+    the quota is counted after the first's commit. `core` can't import `accounts`, so the model
+    is the user's own class. Lock order: this first, then the credit account (`_charge`)."""
+    # `user.__class__`, not `type(user)`: a request's user is a `SimpleLazyObject`.
+    user.__class__._default_manager.select_for_update(no_key=True).filter(pk=user.pk).first()
 
 
 def _refuse_for(prepared: Prepared, expected_cost: int | None) -> None:
@@ -288,7 +312,8 @@ def check_export(
 ) -> Prepared:
     """`create_export`'s refusals, told without locks or writes, so a view can refuse before it
     spends a rate-limit hit or consumes the emailed code: the feature off (`ExportsOffError`), an
-    export being built (`ExportInProgressError`), the cost not being `expected_cost`
+    export being built (`ExportInProgressError`), the quota used (`ExportQuotaError`: three
+    started in the last 30 days, see `limits`), the cost not being `expected_cost`
     (`ExportCostChangedError`, nothing charged; `None` accepts any) and a balance that can't pay
     (`NotEnoughCreditsError`). Returns what it read, to pass on as `prepared`."""
     _refuse_early(user)
@@ -308,8 +333,10 @@ def create_export(
 ) -> AccountExport:
     """Charge for and start an export of `options`.
 
-    Raises `ExportsOffError`, `ExportInProgressError`, `ExportCostChangedError` (the cost is not
-    `expected_cost`) and `NotEnoughCreditsError`. A refusal changes and charges nothing.
+    Raises `ExportsOffError`, `ExportInProgressError`, `ExportQuotaError`,
+    `ExportCostChangedError` (the cost is not `expected_cost`) and `NotEnoughCreditsError`. A
+    refusal changes and charges nothing, and spends none of the quota: it is a count of the
+    exports written (`limits`).
     `prepared` is what `check_export` returned; it is re-read, not trusted.
     """
     from .lifecycle import build_part
@@ -323,6 +350,9 @@ def create_export(
             if fresh.fingerprint() != prepared.fingerprint():
                 prepared = fresh
             _refuse_for(prepared, expected_cost)
+            # Decided again under the user's lock: two starts at once can't both pass.
+            _lock_user(user)
+            limits.check_quota(user)
             export = _write_export(user, prepared)
             _charge(user, prepared)
             from apps.core.services.queue import enqueue_after_commit

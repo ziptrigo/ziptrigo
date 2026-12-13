@@ -25,8 +25,8 @@ class NotEnoughCreditsError(ValidationError):
 
 
 class ExportQuotaError(ValidationError):
-    """Three exports were started in the last 30 days. `retry_after` is the seconds until the
-    window ends."""
+    """Three exports were started in the last 30 days. `retry_after` is the seconds until the next
+    one is allowed (the oldest of them leaves the rolling window)."""
 
     def __init__(self, message: str, retry_after: int) -> None:
         super().__init__(message)
