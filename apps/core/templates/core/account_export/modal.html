@@ -1,0 +1,10 @@
+{% comment %} The "Download your data" dialog (issue #416), fetched into #account-export-modal. The overlay is the
+   `fragmentModal` component (Escape, a click on the backdrop and Cancel close it); the form is its own partial
+   (the options, then the code) so that a refusal, a change of options or the next step can be swapped in place. {% endcomment %}
+<div x-data="fragmentModal" @keydown.escape.window="close()" @click.self="close()"
+     class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 dark:bg-black/70">
+    <div role="dialog" aria-modal="true" aria-labelledby="account-export-title"
+         class="max-h-[90vh] w-full max-w-xl mx-4 overflow-y-auto rounded-2xl bg-white dark:bg-gray-800 shadow-2xl">
+        {% if dialog.step == 'code' %}{% include 'core/account_export/code_form.html' %}{% else %}{% include 'core/account_export/options_form.html' %}{% endif %}
+    </div>
+</div>

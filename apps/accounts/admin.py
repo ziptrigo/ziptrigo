@@ -37,6 +37,7 @@ CASCADE_WITH_USER_MODELS = (
     'core.notification',
     'core.pushsubscription',
     'core.pushaction',
+    'core.accountexport',
     'accounts.refreshtoken',
     'qr_code.qrsharelink',
     'qr_code.qrsharerecipient',

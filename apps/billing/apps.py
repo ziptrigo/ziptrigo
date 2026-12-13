@@ -53,6 +53,11 @@ class BillingConfig(AppConfig):
             weak=False,
         )
 
+        # "Download your data" (issue #416): the ledger, and how `core` reads a balance.
+        from . import account_export
+
+        account_export.register()
+
         self._register_jobs()
 
     def _register_jobs(self):

@@ -1,0 +1,8 @@
+<div style="font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; color: #2c3432; line-height: 1.5;">
+  <p>Hi {{ greeting_name }},</p>
+  <p>Your data export is ready: {{ part_count }} zip file{{ part_count|pluralize }}{% if file_count %}, with {{ file_count }} stored file{{ file_count|pluralize }}{% endif %}.</p>
+  <p>It is available to download until {{ expires }} UTC. Then it is deleted.</p>
+  <p><a href="{{ export_url }}" style="color: #3b4a47;">Open your exports page</a> to download it (you need to be signed in).</p>
+  <p>The export holds everything the site keeps about your account, including the addresses of links you shared. Keep it safe and delete it when you are done.</p>
+  <p>--<br>The ZipTrigo Team</p>
+</div>

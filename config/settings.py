@@ -570,6 +570,20 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     'TODO_EXPORT_DIALOG_USER': (30, 60),
     'TODO_EXPORT_DOWNLOAD_USER': (60, 60),
     'TODO_EXPORT_XLSX_USER': (10, 60),
+    # "Download your data" (issue #416), per user. `ACCOUNT_EXPORT_USER` is the abuse limit: at most
+    # three exports started in one window of 30 days (a fixed window, like every rule here: three
+    # just before its end and three just after are possible), *peeked* while the dialog is
+    # answered and *hit* only right before the export is created, so a refused or failed request
+    # spends none of it. `ACCOUNT_EXPORT_DIALOG_USER` bounds reading every app's files to quote them
+    # (the dialog, a change of options, asking for the code, the confirm); `ACCOUNT_EXPORT_CODE_USER`
+    # the emailed codes sent (the shared cooldown and the daily cap per address bound them further);
+    # `ACCOUNT_EXPORT_VERIFY_USER` every code typed (the row burns after a few wrong ones anyway);
+    # `ACCOUNT_EXPORT_DOWNLOAD_USER` a redirect to a presigned URL, cheap but a fresh URL per click.
+    'ACCOUNT_EXPORT_USER': (3, 30 * 24 * 60 * 60),
+    'ACCOUNT_EXPORT_DIALOG_USER': (30, 60),
+    'ACCOUNT_EXPORT_CODE_USER': (5, 60 * 60),
+    'ACCOUNT_EXPORT_VERIFY_USER': (20, 60 * 60),
+    'ACCOUNT_EXPORT_DOWNLOAD_USER': (60, 60),
     # -- notes (issue #260): the Notes pages (and, later, `/api/notes/`) --
     # Creating a note (and duplicating or restoring one that may cost credits): per user, shared
     # by the web and the API. Each is a row of up to 50,000 characters and may cost credits.

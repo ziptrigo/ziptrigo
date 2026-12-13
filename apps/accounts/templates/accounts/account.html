@@ -90,6 +90,9 @@
     </section>
     {% endif %}
 
+    {% comment %} "Your data" (issue #416) is core's: a template tag, not an import. The "Delete account" section (#417) goes right after it. {% endcomment %}
+    {% load account_export %}{% account_export_section %}
+
     <!-- Back to Home Link -->
     <div class="pt-4 border-t border-gray-200 dark:border-gray-700">
       <a href="{% url 'core:home' %}" class="text-sage-600 dark:text-sage-300 hover:underline">

@@ -17,6 +17,20 @@ urlpatterns = [
     path('push/subscribe/', views.push_subscribe, name='push-subscribe'),
     path('push/unsubscribe/', views.push_unsubscribe, name='push-unsubscribe'),
     path('push/action/', views.push_action, name='push-action'),
+    # Download your data (issue #416): under the account page's own prefix, the longest first.
+    path('account/export/', views.exports_page, name='account-exports'),
+    path('account/export/new/', views.export_new, name='account-export-new'),
+    path('account/export/code/', views.export_code_request, name='account-export-code'),
+    path('account/export/<uuid:export_id>/', views.export_detail, name='account-export-detail'),
+    path('account/export/<uuid:export_id>/panel/', views.export_panel, name='account-export-panel'),
+    path(
+        'account/export/<uuid:export_id>/parts/<int:number>/download/',
+        views.export_part_download,
+        name='account-export-part-download',
+    ),
+    path(
+        'account/export/<uuid:export_id>/delete/', views.export_delete, name='account-export-delete'
+    ),
     path('notifications/', views.notifications_page, name='notifications'),
     path('notifications/list/', views.notification_list, name='notification-list'),
     path('notifications/bell/', views.notification_bell, name='notification-bell'),

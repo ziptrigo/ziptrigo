@@ -94,3 +94,34 @@ def clear_expired_sessions() -> None:
     """Daily: delete expired sessions. The database session backend never purges them itself
     (Django leaves that to `clearsessions`); this is that command, for the configured engine."""
     import_module(settings.SESSION_ENGINE).SessionStore.clear_expired()
+
+
+def purge_account_exports() -> None:
+    """Daily: expire "Download your data" exports past `expires_at` (their zips are deleted) and
+    finish deleting ended ones whose files are still there (issue #416). Does nothing while no
+    storage is registered (the zips can't be reached). Errors propagate."""
+    from .services.account_export import lifecycle, storage
+
+    if not storage.is_available():
+        return
+    expired = lifecycle.expire_exports()
+    if expired:
+        logger.info('Expired %d data export(s).', expired)
+
+
+def retry_account_exports() -> None:
+    """Every 5 minutes: resume the data export builds nobody is working on, and fail and refund
+    one whose attempts are spent (`services.account_export.lifecycle.resume_stalled`). While no
+    storage is registered a build can't finish, so every one still building is failed and refunded
+    instead. Errors propagate."""
+    from .models import AccountExport
+    from .models.exports import ExportStatus
+    from .services.account_export import lifecycle, storage
+
+    if storage.is_available():
+        lifecycle.resume_stalled()
+        return
+    for export_id in AccountExport.objects.filter(status=ExportStatus.BUILDING).values_list(
+        'pk', flat=True
+    ):
+        lifecycle.fail_export(export_id, 'Storage for data exports is not set up.')

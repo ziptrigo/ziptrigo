@@ -14,6 +14,11 @@ _CODE_LENGTH_MIN, _CODE_LENGTH_MAX = 6, 10
 _MAX_ATTEMPTS_MIN, _MAX_ATTEMPTS_MAX = 1, 10
 _VALIDITY_MINUTES_MIN = 1
 
+#: Bounds of one zip of the account-wide data export (issue #416): at least 10 MB, at most a
+#: gigabyte (what one worker builds within one lease), and the default is the largest.
+ACCOUNT_EXPORT_PART_BYTES_MIN = 10 * 1024 * 1024
+ACCOUNT_EXPORT_PART_BYTES_MAX = 1024 * 1024 * 1024
+
 #: The most days a shrunk file's original can be kept (`CoreSettings.original_retention_days`).
 MAX_RETENTION_DAYS = 365
 
@@ -93,6 +98,34 @@ class CoreSettings(models.Model):
             'WARNING: 0 deletes each original as soon as its file is shrunk, with no undo. A '
             'change also moves the date of every original kept now, so lowering it deletes the '
             'ones whose new date has passed at the next daily run.',
+        ),
+    )
+
+    # The account-wide data export (issue #416).
+    account_export_part_bytes = cast(
+        int,
+        models.PositiveBigIntegerField(
+            default=ACCOUNT_EXPORT_PART_BYTES_MAX,
+            db_default=ACCOUNT_EXPORT_PART_BYTES_MAX,
+            validators=[
+                MinValueValidator(ACCOUNT_EXPORT_PART_BYTES_MIN),
+                MaxValueValidator(ACCOUNT_EXPORT_PART_BYTES_MAX),
+            ],
+            verbose_name='Data export: zip size (bytes)',
+            help_text='About how big each zip of "Download your data" is, in bytes (between 10 MB '
+            'and 1 GB, so one part is built within one lease). A file is never cut in two. A '
+            'data-only export is almost always one zip.',
+        ),
+    )
+    account_export_retention_days = cast(
+        int,
+        models.PositiveSmallIntegerField(
+            default=7,
+            db_default=7,
+            validators=[MinValueValidator(1), MaxValueValidator(30)],
+            verbose_name='Data export: keep for (days)',
+            help_text='How long a ready "Download your data" export can be downloaded before '
+            'its zip files are deleted (1 to 30). Not billed.',
         ),
     )
 

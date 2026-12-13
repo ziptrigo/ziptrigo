@@ -27,6 +27,11 @@ class CoreConfig(AppConfig):
             _forget_push_subscription, weak=False, dispatch_uid='core.push.logout'
         )
 
+        # What `core` adds to the account-wide data export (issue #416).
+        from . import account_export, account_export_exporter
+
+        account_export.register(account_export_exporter.EXPORTER)
+
         self._register_jobs()
 
     def _register_jobs(self):
@@ -80,6 +85,32 @@ class CoreConfig(AppConfig):
                 ),
                 interval=timedelta(hours=24),
                 lease=timedelta(hours=1),
+            )
+        )
+        register_job(
+            JobSpec(
+                name='core.purge_account_exports',
+                func=jobs.purge_account_exports,
+                description=(
+                    'Marks the "Download your data" exports that are past their retention '
+                    'expired and deletes their zip files, and finishes deleting the files of '
+                    'exports that ended earlier.'
+                ),
+                interval=timedelta(hours=24),
+                lease=timedelta(hours=1),
+            )
+        )
+        register_job(
+            JobSpec(
+                name='core.retry_account_exports',
+                func=jobs.retry_account_exports,
+                description=(
+                    'Resumes the "Download your data" builds nobody is working on (a worker '
+                    'that died, a part whose retry is due), and fails and refunds one whose '
+                    'attempts are spent or whose storage is gone.'
+                ),
+                interval=timedelta(minutes=5),
+                lease=timedelta(minutes=10),
             )
         )
         register_job(

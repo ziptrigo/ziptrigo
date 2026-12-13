@@ -26,6 +26,22 @@ class FileTransferConfig(AppConfig):
 
         self._register_jobs()
         self._connect_signals()
+        self._register_account_export_storage()
+
+    def _register_account_export_storage(self):
+        """The zips of "Download your data" (issue #416) live in this app's bucket, under
+        `transfers/account-exports/<user>/<export>/` (`apps.core.services.account_export.storage`):
+        the feature is off where the bucket is not set up."""
+        from django.conf import settings
+
+        from apps.core.services.account_export import storage as export_storage
+
+        from .services import storage
+
+        def factory():
+            return storage.get_storage() if settings.FILE_TRANSFER_S3_BUCKET else None
+
+        export_storage.set_storage(factory, prefix='transfers/account-exports')
 
     def _register_jobs(self):
         from apps.core.scheduler import JobSpec

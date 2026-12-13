@@ -46,6 +46,7 @@ objects or rows are still there (a delete that failed), so a failure to delete n
 Exports are not part of the account's `stored_bytes`: their price covers them.
 """
 
+import hashlib
 import logging
 import zipfile
 from collections.abc import Callable, Iterable
@@ -180,6 +181,30 @@ class ExportKind:
     """`(user)` -> the zone the export's owner lives in, which dates the downloaded part names
     (`core` can't import `accounts`, so the product passes `user_tz`). Without it the server's."""
 
+    # -- Hooks only the account-wide export (issue #416) needs; a product leaves them out. ------
+
+    retention_days: Callable[[], int] | None = None
+    """How long a ready export is kept, when it is not `load_config().export_retention_days`."""
+
+    source_storage: Callable[[Any, Any], Any] | None = None
+    """`(export, item)` -> the storage an item's file is read from, `None` when that storage is not
+    set up (the file is then left out and refunded like a vanished one). Without it items are read
+    from `get_storage()`, the storage the zips are written to: the account export reads from every
+    app's own bucket and writes to file transfer's."""
+
+    checksum_items: bool = False
+    """Store the SHA-256 of each file as it is copied into a zip, in `item.sha256` (the item model
+    needs the column): the manifest lists them."""
+
+    refund_skipped: Callable[[ExportRecord], int] | None = None
+    refund_failed: Callable[[ExportRecord], int] | None = None
+    """`(export)` -> the credits refunded, doing the refunding itself, inside the transaction of the
+    status change. For an export whose charge is split between apps (each at its own price): without
+    them a refund is `skipped files x price_per_file` / everything charged, through `refund`."""
+
+    ready_body: Callable[[ExportRecord], str] | None = None
+    """The ready notice's text, when "N files in P zip files" does not fit (a data-only export)."""
+
 
 def notice_key(kind: ExportKind, export_id: object) -> str:
     """The notification key (`receipts_export:<id>`), so one export has one notice, the latest."""
@@ -230,12 +255,25 @@ def write_zip_entry(
             dest.write(chunk)
 
 
+class HashingWriter:
+    """A write-only wrapper that feeds what is written to a hash too (`ExportKind.checksum_items`)."""
+
+    def __init__(self, dest: Any, digest: Any) -> None:
+        self._dest = dest
+        self._digest = digest
+
+    def write(self, data: bytes) -> int:
+        self._digest.update(data)
+        return self._dest.write(data)
+
+
 def write_part(kind: ExportKind, export: ExportRecord, part: PartRecord) -> tuple[int, int]:
     """Write one part's zip to S3. Returns its size and how many files went in."""
     storage = kind.get_storage()
     items = list(export.items.filter(part_number=part.number, skipped=False).order_by('path'))
     writer = S3MultipartWriter(storage, part.key, part_size=WRITER_PART_BYTES)
     written = 0
+    hashed: list[Any] = []
     try:
         # `S3MultipartWriter` deliberately has no `tell`/`seekable`, which no `ZipFile` overload
         # names: see its docstring.
@@ -244,8 +282,12 @@ def write_part(kind: ExportKind, export: ExportRecord, part: PartRecord) -> tupl
         ) as zf:
             gone: list[int] = []
             for item in items:
+                source = kind.source_storage(export, item) if kind.source_storage else storage
+                if source is None:
+                    gone.append(item.pk)
+                    continue
                 try:
-                    stream = storage.get_object_stream(item.file_key)
+                    stream = source.get_object_stream(item.file_key)
                 except ClientError as exc:
                     if not is_missing(exc):
                         raise
@@ -254,10 +296,18 @@ def write_part(kind: ExportKind, export: ExportRecord, part: PartRecord) -> tupl
                 info = zipfile.ZipInfo(item.path, date_time=zip_stamp(export))
                 info.compress_type = zipfile.ZIP_STORED
                 with zf.open(info, mode='w', force_zip64=True) as dest:
-                    copy_stream(stream, dest)
+                    if kind.checksum_items:
+                        digest = hashlib.sha256()
+                        copy_stream(stream, HashingWriter(dest, digest))
+                        item.sha256 = digest.hexdigest()
+                        hashed.append(item)
+                    else:
+                        copy_stream(stream, dest)
                 written += 1
             if gone:
                 kind.item_model.objects.filter(pk__in=gone).update(skipped=True)
+            if hashed:
+                kind.item_model.objects.bulk_update(hashed, ['sha256'], batch_size=500)
             if part.number == 1:
                 # Last, and from the database: what was skipped anywhere is already marked.
                 kind.write_index(export, zf)
@@ -426,7 +476,9 @@ def finish_export(kind: ExportKind, export_id: UUID) -> bool:
     refunded and the user is told. One transaction around the compare-and-swap, so it happens
     once. Returns whether this call did it."""
     now = timezone.now()
-    days = kind.load_config().export_retention_days
+    days = (
+        kind.retention_days() if kind.retention_days else kind.load_config().export_retention_days
+    )
     with transaction.atomic():
         export = (
             kind.export_model.objects.select_for_update()
@@ -436,7 +488,12 @@ def finish_export(kind: ExportKind, export_id: UUID) -> bool:
         if export is None:
             return False
         skipped = export.items.filter(skipped=True).count()
-        refund = min(skipped * export.price_per_file, export.charged_credits)
+        if kind.refund_skipped:
+            refund = kind.refund_skipped(export)
+        else:
+            refund = min(skipped * export.price_per_file, export.charged_credits)
+            if refund:
+                kind.refund(export.user, refund, f'{kind.label}: {skipped} file(s) no longer there')
         kind.export_model.objects.filter(pk=export.pk).update(
             status=ExportStatus.READY,
             ready_at=now,
@@ -446,8 +503,6 @@ def finish_export(kind: ExportKind, export_id: UUID) -> bool:
             lease_until=None,
             progress_at=now,
         )
-        if refund:
-            kind.refund(export.user, refund, f'{kind.label}: {skipped} file(s) no longer there')
         export.refresh_from_db()
         _notify_ready(kind, export)
         enqueue_after_commit(kind.send_ready_email, str(export.pk))
@@ -465,15 +520,18 @@ def fail_export(kind: ExportKind, export_id: UUID, reason: str = '') -> bool:
         )
         if export is None:
             return False
-        refund = export.charged_credits
+        if kind.refund_failed:
+            refund = kind.refund_failed(export)
+        else:
+            refund = export.charged_credits
+            if refund:
+                kind.refund(export.user, refund, f'{kind.label} could not be prepared')
         kind.export_model.objects.filter(pk=export.pk).update(
             status=ExportStatus.FAILED,
             refunded_credits=refund,
             last_error=reason[:255],
             lease_until=None,
         )
-        if refund:
-            kind.refund(export.user, refund, f'{kind.label} could not be prepared')
         export.refresh_from_db()
         _notify_failed(kind, export)
     discard(kind, export)
@@ -511,6 +569,9 @@ def _notify(kind: ExportKind, export: ExportRecord, title: str, body: str) -> No
 
 
 def _notify_ready(kind: ExportKind, export: ExportRecord) -> None:
+    if kind.ready_body:
+        _notify(kind, export, kind.ready_title, kind.ready_body(export))
+        return
     available = (
         f' Available until {format_date(export.expires_at.date(), "full", PUBLIC)}.'
         if export.expires_at
