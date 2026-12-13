@@ -11,6 +11,7 @@ class WorldTimeConfig(AppConfig):
     def ready(self):
         from apps.core.products import ProductApp, register
 
+        from . import account_export
         from .services.costs import cost_section
 
         register(
@@ -23,6 +24,7 @@ class WorldTimeConfig(AppConfig):
                 costs=cost_section,
             )
         )
+        account_export.register()
         self._register_jobs()
 
     def _register_jobs(self):
