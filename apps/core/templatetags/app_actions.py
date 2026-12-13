@@ -42,12 +42,22 @@ def _blocks(context: Context) -> tuple[list[dict[str, Any]], list[str]]:
     return blocks, scripts
 
 
+def script_loaded(request: Any, path: str) -> bool:
+    """Whether `{% app_actions %}` already wrote the classic script `path` into this page."""
+    return path in getattr(request, '_loaded_scripts', ())
+
+
 @register.simple_tag(takes_context=True)
 def app_actions(context: Context) -> SafeString:
     """The "App actions" subsection, or nothing when no product has actions to show."""
     blocks, scripts = _blocks(context)
     if not blocks:
         return mark_safe('')
+    request = context.get('request')
+    if request is not None:
+        # Another section of the same page (core's "Your data") asks this before loading a script
+        # again: see `script_loaded`.
+        request._loaded_scripts = {*getattr(request, '_loaded_scripts', ()), *scripts}
     return mark_safe(
         render_to_string(
             'core/partials/app_actions.html',

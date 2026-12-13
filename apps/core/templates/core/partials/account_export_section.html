@@ -1,12 +1,12 @@
 {% comment %}
 The account page's "Your data" section (issue #416), `{% account_export_section %}`: core's, included by
 `accounts/account.html` (a template tag, not an import: `core` knows no accounts). The button fetches the dialog into
-#account-export-modal (the `fragmentModal` component, loaded here as a classic script so its `alpine:init` listener
+#account-export-modal (the `fragmentModal` component, loaded here as a classic script unless the App actions blocks above already did, so its `alpine:init` listener
 exists before the deferred Alpine starts). While the feature is off (no storage registered, or the bucket is not set up) the
 section says so. The "Delete account" section of #417 goes below this one.
 {% endcomment %}
 {% load static %}
-<script src="{% static 'core/js/fragment_modal.js' %}"></script>
+{% if load_modal_script %}<script src="{% static 'core/js/fragment_modal.js' %}"></script>{% endif %}
 <section class="mb-8" id="your-data">
   <h2 class="text-xl font-semibold mb-4 pb-2 border-b border-gray-200 dark:border-gray-700">Your data</h2>
   <p class="text-sm text-gray-600 dark:text-gray-300">

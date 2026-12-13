@@ -2,6 +2,7 @@
 
 import html as htmllib
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.contrib.messages import get_messages
@@ -670,6 +671,17 @@ class TestTheAccountPage:
         assert 'id="account-export-modal"' in html
         # Below the apps and the password, and where "Delete account" will go: after it.
         assert html.index('id="apps"') < html.index('id="your-data"')
+
+    def test_the_dialog_script_is_loaded_once_whether_or_not_the_app_blocks_did(
+        self, signed_in, only_core_exporters
+    ):
+        # With the products' App actions blocks on the page they load `fragmentModal` first...
+        html = signed_in.get(reverse('accounts:account')).content.decode()
+        assert html.count('core/js/fragment_modal.js') == 1
+        # ...and without any, this section does.
+        with patch('apps.core.templatetags.app_actions._blocks', return_value=([], [])):
+            html = signed_in.get(reverse('accounts:account')).content.decode()
+        assert html.count('core/js/fragment_modal.js') == 1
 
     def test_with_no_storage_it_says_it_is_off_and_how_to_ask_instead(self, signed_in):
         export_storage.set_storage(None)

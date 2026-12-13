@@ -7,6 +7,7 @@ from django import template
 
 from apps.core.legal import CONTACT_EMAIL
 from apps.core.services.account_export import storage
+from apps.core.templatetags.app_actions import script_loaded
 
 register = template.Library()
 
@@ -20,6 +21,8 @@ def account_export_section(context: template.Context) -> dict[str, Any]:
     signed_in = bool(user is not None and user.is_authenticated)
     return {
         'enabled': signed_in and storage.is_available(),
+        # `fragmentModal`'s classic script: once per page, whichever section asks for it first.
+        'load_modal_script': not script_loaded(request, 'core/js/fragment_modal.js'),
         'contact_email': CONTACT_EMAIL,
         'has_exports': signed_in and AccountExport.objects.filter(user=user).exists(),
     }
