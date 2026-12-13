@@ -41,6 +41,11 @@ class W9Config(AppConfig):
 
         document_targets.register(TARGET)
 
+        # "Download your data" (issue #416): the W-9s, their files and the settings.
+        from . import account_export
+
+        account_export.register()
+
         self._register_jobs()
         self._connect_signals()
 
