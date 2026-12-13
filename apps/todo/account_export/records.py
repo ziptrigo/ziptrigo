@@ -2,8 +2,9 @@
 schema and the streams that produce it. See the package docstring for the rule they follow.
 
 Every stream reads in chunks (`.iterator(chunk_size=...)` with the related rows prefetched per
-chunk, or one joined `values_list`), so the number of queries does not depend on how many tasks
-there are and memory stays bounded."""
+chunk, or one joined `values_list`), so there is no query per row and memory stays bounded. The
+count is exact per *chunk*: Django runs the prefetches once for every chunk, so it grows by that
+many queries for each 200 to 2,000 rows (the chunk size of the stream), never per row."""
 
 from collections.abc import Iterator
 from typing import Any

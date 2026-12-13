@@ -4,7 +4,8 @@ One entry per uploaded image (the Trash's notes too; **never an upload in flight
 `kind='current'` is the file the site shows now (a shrunk image is the smaller WebP, a HEIC the
 converted one); `kind='original'` is the kept original of a shrunk image, while it is kept. Each
 costs `NotesSettings.export_price_per_file`. Paths (under `notes/files/` in the zip):
-`<note title>/<name>`, under `Trash/` for a note in the Trash and `Originals/` for kept originals.
+`<note title>/<name>`, under `_Trash/` for a note in the Trash and `_Originals/` for kept originals (a title is one
+folder, with a `/` in it turned into `_`, and can never be one of those two).
 `ref` is `image:<id>` / `image:<id>:original`.
 
 **A frozen account still plans.** Storage that is not set up (`storage()` answers `None`) has
@@ -34,8 +35,8 @@ def original_ref(image_id) -> str:
 
 
 def _folder(title: str, *, trashed: bool, original: bool) -> str:
-    parts = [part for part, on in (('Trash', trashed), ('Originals', original)) if on]
-    parts.append(inline_plain_text(title).strip() or NO_TITLE)
+    parts = registry.special_folders(trashed=trashed, original=original)
+    parts.append(registry.folder_text(inline_plain_text(title).strip(), NO_TITLE))
     return '/'.join(parts)
 
 

@@ -12,7 +12,7 @@ when it is an editable one), `saved_filters`, `images` (the images of the notes,
 in the export) and `settings`.
 
 *Generated files* (`markdown.py`): every note as a Markdown file, always, whatever formats were
-ticked: `notes/markdown/<title>.md` (`Trash/` for a note in the Trash). An image the export holds
+ticked: `notes/markdown/<title>.md` (`_Trash/` for a note in the Trash). An image the export holds
 is linked by its relative path in these files, so they open as they look in the site.
 
 *Files* (`files.py`): the images of the notes (current, and the kept originals of shrunk ones,

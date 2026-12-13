@@ -7,8 +7,9 @@ the site shows now (a shrunk image is the smaller WebP); `kind='original'` is th
 shrunk image, while it is kept. Each costs `TodoSettings.export_price_per_file`.
 
 Paths (under `todo/files/` in the zip): `<number> - <title>/<name>`, `<number> - <title>/comments/
-<name>` for a comment's file, under `Trash/` for a task in the Trash and `Originals/` for kept
-originals; the title is the plain text of the title (its Markdown marks dropped). `ref` is
+<name>` for a comment's file, under `_Trash/` for a task in the Trash and `_Originals/` for kept
+originals; the title is the plain text of the title (its Markdown marks dropped, a `/` in it turned
+into `_`, so the task is always one folder). `ref` is
 `attachment:<id>` / `attachment:<id>:original`.
 """
 
@@ -36,8 +37,8 @@ def original_ref(attachment_id) -> str:
 
 def _folder(number: int, title: str, *, comment: bool, trashed: bool, original: bool) -> str:
     plain = inline_plain_text(title).strip() or 'task'
-    parts = [part for part, on in (('Trash', trashed), ('Originals', original)) if on]
-    parts.append(f'{number} - {plain}')
+    parts = registry.special_folders(trashed=trashed, original=original)
+    parts.append(registry.folder_text(f'{number} - {plain}', f'{number}'))
     if comment:
         parts.append('comments')
     return '/'.join(parts)

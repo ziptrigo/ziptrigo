@@ -295,9 +295,33 @@ class TestFilesPlan:
         assert refs[f'receipt:{merged.pk}:2'].path == (
             'Costco/Page 2 of 3 - 2026-11-02 - page2.png'
         )
-        assert refs[f'receipt:{trashed.pk}:1'].path == 'Trash/No vendor/undated - old.pdf'
+        assert refs[f'receipt:{trashed.pk}:1'].path == '_Trash/No vendor/undated - old.pdf'
         # An emailed body has no name: it is called what the site calls it.
         assert refs[f'receipt:{body.pk}:1'].path == 'Etsy/undated - email.html'
+
+    def test_a_vendor_is_one_folder_and_never_one_of_the_special_ones(
+        self, funded_user, fake_storage, stocked
+    ):
+        slashed = create_receipt(funded_user, fake_storage, vendor='AC/DC \\ Ltd')
+        looks_like_trash = create_receipt(funded_user, fake_storage, vendor='_Trash')
+        looks_like_originals = create_receipt(funded_user, fake_storage, vendor='_ORIGINALS')
+        plain = create_receipt(funded_user, fake_storage, vendor='Trash')
+        paths = {entry.ref: entry.path for entry in plan(funded_user, 'receipts').entries}
+
+        def folders(receipt):
+            return paths[f'receipt:{receipt.pk}:1'].split('/')[:-1]
+
+        assert folders(slashed) == ['AC_DC _ Ltd']
+        assert folders(looks_like_trash) == ['_Trash (1)']
+        assert folders(looks_like_originals) == ['_ORIGINALS (1)']
+        assert folders(plain) == ['Trash']  # only the underscore names are special
+        assert folders(stocked[1]) == ['_Trash', 'No vendor']
+        # Kept originals sit under `_Originals/<vendor>`, the vendor still just one folder.
+        kept = {e.ref: e.path for e in plan(funded_user, 'receipts', originals=True).entries}
+        assert kept[f'receipt:{stocked[4].pk}:1:original'].split('/')[:2] == [
+            '_Originals',
+            'No vendor',
+        ]
 
     def test_kept_originals_are_a_kind_of_their_own(self, funded_user, stocked):
         processed, trashed, merged, body, shrunk = stocked
@@ -390,7 +414,7 @@ class TestFilesInTheExport:
         original = by_id[str(shrunk.pk)]['pages'][0]['original']
         assert original['filename'] == 'scan-huge.pdf'
         assert zipped.names[f'receipts/{original["file"]}'] == b'THE-ORIGINAL'
-        assert original['file'].startswith('files/Originals/')
+        assert original['file'].startswith('files/_Originals/')
         page2 = by_id[str(merged.pk)]['pages'][1]['original']
         assert zipped.names[f'receipts/{page2["file"]}'] == b'PAGE2-ORIGINAL-BIGGER'
 

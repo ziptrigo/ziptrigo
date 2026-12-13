@@ -17,7 +17,7 @@ address a vendor was last asked at), `inbox` (the address W-9s are emailed to an
 senders), `inbound_emails` and `exports`.
 
 *Files* (`files.py`): every stored W-9 file, as `<vendor>/<name> - <date>.<ext>` (the paths the
-site's own "Download files" gives, under `Trash/` for the Trash), each costing
+site's own "Download files" gives, under `_Trash/` for the Trash), each costing
 `W9Settings.export_price_per_file`. W-9 files hold full taxpayer IDs, so the dialog and the README
 **warn** that the zip is not encrypted. W-9 Tracker's storage is optional: while it is not set up
 there are no files to offer. A frozen account still exports.

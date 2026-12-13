@@ -8,8 +8,9 @@ file, while it is kept. A HEIC's JPEG rendering is a derivative and is not offer
 costs `ReceiptsSettings.export_price_per_file`.
 
 Paths (under `receipts/files/` in the zip): `<vendor>/<date> - <name>` (`Page 2 of 3 - ` in front
-for a merged receipt's pages), under `Trash/` for a receipt in the Trash and `Originals/` for kept
-originals. `core` cleans every component and keeps them unique. The `ref`s are
+for a merged receipt's pages), under `_Trash/` for a receipt in the Trash and `_Originals/` for kept
+originals. The vendor is one folder (a `/` in it is `_`) that can never be one of those two
+(`registry.folder_text`). `core` cleans every component and keeps them unique. The `ref`s are
 `receipt:<id>:<page>` and `receipt:<id>:<page>:original`, which the records look the written path
 up by.
 
@@ -53,8 +54,8 @@ def _path(
     trashed: bool,
     original: bool,
 ) -> str:
-    folders = [part for part, on in (('Trash', trashed), ('Originals', original)) if on]
-    folders.append(vendor or NO_VENDOR)
+    folders = registry.special_folders(trashed=trashed, original=original)
+    folders.append(registry.folder_text(vendor or NO_VENDOR, NO_VENDOR))
     when = receipt_date.isoformat() if receipt_date else UNDATED
     prefix = f'Page {number} of {page_total} - ' if page_total > 1 else ''
     return '/'.join([*folders, f'{prefix}{when} - {name}'])

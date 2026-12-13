@@ -163,6 +163,20 @@ class TestSchemaBuilders:
         assert check_schema({'type': 'wat'})
 
 
+class TestSpecialFolders:
+    def test_user_text_is_one_folder_and_never_a_special_one(self):
+        assert registry.folder_text('a/b\\c', 'x') == 'a_b_c'
+        assert registry.folder_text('', 'fallback') == 'fallback'
+        assert registry.folder_text('_Trash', 'x') == '_Trash (1)'
+        assert registry.folder_text('_ORIGINALS.', 'x') == '_ORIGINALS (1)'  # cleaned first
+        assert registry.folder_text('Trash', 'x') == 'Trash'
+        assert registry.unreserved('_trash') == '_trash (1)'
+
+    def test_the_special_folders_are_outermost_first(self):
+        assert registry.special_folders(trashed=False, original=False) == []
+        assert registry.special_folders(trashed=True, original=True) == ['_Trash', '_Originals']
+
+
 class TestOptions:
     def parse(self, data=None, apps=('shop',), defaults=('shop',)):
         return parse_options(
@@ -204,6 +218,26 @@ class TestOptions:
         unticked = self.parse('options_posted=1&json=1&files=1&files_posted=1&file_originals=1')
         assert unticked.errors == {'file_app': [APPS_ERROR]}
         assert unticked.options.current is False
+
+    def test_the_first_tick_offers_only_the_default_apps_whatever_was_posted(self):
+        # An app left out of `default_apps` (one with a warning) is not taken from the request
+        # either: only the form that showed its choices (`files_posted`) can select it.
+        parsed = self.parse(
+            'options_posted=1&json=1&files=1&file_app=shop&file_app=risky',
+            apps=('shop', 'risky'),
+            defaults=('shop',),
+        )
+        assert parsed.options.apps == ('shop',)
+        only_risky = self.parse(
+            'options_posted=1&json=1&files=1&file_app=risky', apps=('risky',), defaults=()
+        )
+        assert only_risky.errors == {'file_app': [APPS_ERROR]}
+        shown = self.parse(
+            'options_posted=1&json=1&files=1&files_posted=1&file_current=1&file_app=risky',
+            apps=('risky',),
+            defaults=(),
+        )
+        assert shown.valid and shown.options.apps == ('risky',)
 
     def test_files_choices_are_ignored_while_files_is_off(self):
         parsed = self.parse('options_posted=1&json=1&file_app=shop&file_originals=1')

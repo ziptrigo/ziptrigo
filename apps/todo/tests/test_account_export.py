@@ -330,14 +330,29 @@ class TestFiles:
         assert paths == {
             f'attachment:{stocked["shrunk"].pk}': '1000 - Pay rent/photo.webp',
             f'attachment:{stocked["on_comment"].pk}': '1000 - Pay rent/comments/note.txt',
-            f'attachment:{stocked["on_trashed"].pk}': 'Trash/1003 - Gone/t.txt',
+            f'attachment:{stocked["on_trashed"].pk}': '_Trash/1003 - Gone/t.txt',
         }
         assert all(entry.kind == 'current' for entry in offer.entries)
+
+    def test_a_title_is_one_folder_and_never_one_of_the_special_ones(
+        self, funded_user, stocked, fake_storage
+    ):
+        slashed = make_attachment(
+            make_task(funded_user, number=4001, title='Q1/Q2 \\ plan'), fake_storage
+        )
+        marked = make_attachment(
+            make_task(funded_user, number=4002, title='**_Trash**'), fake_storage
+        )
+        paths = {entry.ref: entry.path for entry in plan(funded_user, 'todo').entries}
+        assert paths[f'attachment:{slashed.pk}'] == '4001 - Q1_Q2 _ plan/photo.png'
+        # The number comes first, so no title can be the name of a special folder; it is also
+        # still one folder when the title says `/`.
+        assert paths[f'attachment:{marked.pk}'] == '4002 - _Trash/photo.png'
 
     def test_kept_originals_are_a_kind_of_their_own(self, funded_user, stocked):
         offer = plan(funded_user, 'todo', current=False, originals=True)
         (entry,) = offer.entries
-        assert entry.kind == 'original' and entry.path == 'Originals/1000 - Pay rent/photo.png'
+        assert entry.kind == 'original' and entry.path == '_Originals/1000 - Pay rent/photo.png'
         assert entry.size_bytes == len(b'\x89PNG-the-original-is-bigger')
         assert len(plan(funded_user, 'todo', current=True, originals=True).entries) == 4
 
@@ -384,7 +399,7 @@ class TestFiles:
         assert export.file_count == 4 and export.charged_credits == 12
         rows = {row['filename']: row for row in zipped.json('todo/attachments.json')}
         original = rows['photo.webp']['original']['file']
-        assert original == 'files/Originals/1000 - Pay rent/photo.png'
+        assert original == 'files/_Originals/1000 - Pay rent/photo.png'
         assert zipped.names[f'todo/{original}'] == b'\x89PNG-the-original-is-bigger'
 
     def test_not_enough_credits_creates_nothing(self, funded_user, bucket, stocked):

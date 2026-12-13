@@ -1,7 +1,10 @@
 """Notes' part of "Download your data" (issue #416): the records, the Markdown files, the images
 and what they cost, built through the real engine against the fake buckets."""
 
+import posixpath
+import re
 from datetime import timedelta
+from urllib.parse import unquote
 
 import pytest
 from django.db import connection
@@ -22,6 +25,8 @@ from apps.core.tests.account_export.app_support import (  # noqa: F401
 )
 from apps.core.tests.account_export.support import start
 
+from ..account_export.files import current_ref, original_ref
+from ..account_export.markdown import link_images
 from ..models import NoteImage, NoteReport, NotesAccount, NotesSettings, SavedFilter
 from ..services.storage import image_key
 from .factories import make_link, make_note, make_report, make_tag, make_user, make_version
@@ -241,10 +246,10 @@ class TestMarkdownFiles:
         names = sorted(n for n in zipped.names if n.endswith('.md'))
         assert names == [
             'notes/markdown/Removed.md',
-            'notes/markdown/Trash/Old plan.md',
             'notes/markdown/Weekly plan.md',
+            'notes/markdown/_Trash/Old plan.md',
         ]
-        assert zipped.text('notes/markdown/Trash/Old plan.md') == 'bye'
+        assert zipped.text('notes/markdown/_Trash/Old plan.md') == 'bye'
         assert zipped.text('notes/markdown/Weekly plan.md').startswith('# Plan\n\n- [ ] ship it')
 
     def test_two_notes_with_one_title_get_two_files(self, funded_user, bucket, stocked):
@@ -264,9 +269,39 @@ class TestMarkdownFiles:
         shown = {r['filename']: r for r in zipped.json('notes/images.json')}['photo.webp']
         assert f'(../{shown["file"].replace(" ", "%20")})' in text
         # Both images were written (the trashed note's too), so neither is an `image:` reference.
-        assert 'image:' not in text and '(../files/Trash/Old%20plan/t.png)' in text
+        assert 'image:' not in text and '(../files/_Trash/Old%20plan/t.png)' in text
         # The note's own image, as a relative link that resolves inside the zip.
         assert zipped.names[f'notes/{shown["file"]}'] == b'SMALL-WEBP'
+
+    def test_a_title_with_slashes_is_one_file_and_its_images_still_resolve(
+        self, funded_user, bucket, fake_storage
+    ):
+        # `Q1/Q2 plan` must not become `markdown/Q1/Q2 plan.md`: the links count the depth.
+        for title, trashed in (('Q1/Q2 \\ plan', None), ('A/B', timezone.now())):
+            note = make_note(funded_user, title=title, deleted_at=trashed)
+            image = make_image(funded_user, note, fake_storage, data=b'IMG-' + title[:2].encode())
+            note.content = f'![x](image:{image.pk})'
+            note.save()
+        export, zipped = build_export(funded_user, bucket, 'notes', files=True, apps=('notes',))
+        names = sorted(n for n in zipped.names if n.endswith('.md'))
+        assert names == ['notes/markdown/Q1_Q2 _ plan.md', 'notes/markdown/_Trash/A_B.md']
+        for name in names:
+            (target,) = re.findall(r'\]\(([^)]*)\)', zipped.text(name))
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(target)))
+            assert resolved in zipped.names and zipped.names[resolved].startswith(b'IMG-')
+
+    def test_titles_named_like_the_special_folders_are_not_mistaken_for_them(
+        self, funded_user, fake_storage
+    ):
+        for title in ('_Trash', '_originals', 'Trash'):
+            note = make_note(funded_user, title=title)
+            make_image(funded_user, note, fake_storage, filename='i.png')
+        paths = sorted(entry.path for entry in plan(funded_user, 'notes').entries)
+        assert [p for p in paths if 'plan' not in p and 'photo' not in p] == [
+            'Trash/i.png',
+            '_Trash (1)/i.png',
+            '_originals (1)/i.png',
+        ]
 
     def test_images_that_were_not_downloaded_keep_their_reference(
         self, funded_user, bucket, stocked
@@ -279,6 +314,42 @@ class TestMarkdownFiles:
         assert f'(image:{stocked["shown"].pk})' in note['content']
 
 
+class TestLinkingImages:
+    ID = '9f2c3d1e-0000-4000-8000-000000000001'
+
+    def link(self, content, paths=None, depth=1):
+        paths = {current_ref(self.ID): 'files/My note/a b.png'} if paths is None else paths
+        return link_images(content, paths, depth)
+
+    def test_only_a_markdown_image_target_is_rewritten(self):
+        target = '../files/My%20note/a%20b.png'
+        assert self.link(f'![x](image:{self.ID})') == f'![x]({target})'
+        assert self.link(f'[a link](image:{self.ID})') == f'[a link]({target})'
+        # A title after the target is kept, with either kind of quotes.
+        assert self.link(f'![x](image:{self.ID} "A title")') == f'![x]({target} "A title")'
+        assert self.link(f"![x](image:{self.ID} 'T')") == f"![x]({target} 'T')"
+        # The same text elsewhere is plain text, not a link target.
+        for text in (
+            f'a note about (image:{self.ID}) in words',
+            f'`image:{self.ID}`',
+            f'![x](image:{self.ID} not a title)',
+            '![x](image:other)',
+        ):
+            assert self.link(text) == text
+
+    def test_the_depth_is_how_far_the_file_is_from_the_notes_folder(self):
+        assert self.link(f'![x](image:{self.ID})', depth=2).startswith('![x](../../files/')
+        assert self.link(f'![x](image:{self.ID})', depth=0).startswith('![x](files/')
+
+    def test_an_original_only_export_links_the_kept_original(self):
+        paths = {original_ref(self.ID): 'files/_Originals/My note/a.jpg'}
+        assert self.link(f'![x](image:{self.ID})', paths) == (
+            '![x](../files/_Originals/My%20note/a.jpg)'
+        )
+        both = {**paths, current_ref(self.ID): 'files/My note/a.webp'}
+        assert 'a.webp' in self.link(f'![x](image:{self.ID})', both)  # the current one wins
+
+
 class TestFiles:
     def test_every_image_is_offered_with_its_price_and_path(self, funded_user, stocked):
         offer = plan(funded_user, 'notes')
@@ -286,13 +357,13 @@ class TestFiles:
         paths = {entry.ref: entry.path for entry in offer.entries}
         assert paths == {
             f'image:{stocked["shown"].pk}': 'Weekly plan/photo.webp',
-            f'image:{stocked["in_trash"].pk}': 'Trash/Old plan/t.png',
+            f'image:{stocked["in_trash"].pk}': '_Trash/Old plan/t.png',
         }
 
     def test_kept_originals_are_a_kind_of_their_own(self, funded_user, stocked):
         offer = plan(funded_user, 'notes', current=False, originals=True)
         (entry,) = offer.entries
-        assert entry.kind == 'original' and entry.path == 'Originals/Weekly plan/photo.jpg'
+        assert entry.kind == 'original' and entry.path == '_Originals/Weekly plan/photo.jpg'
         assert len(plan(funded_user, 'notes', current=True, originals=True).entries) == 3
 
     def test_a_frozen_account_still_plans(self, funded_user, stocked):
@@ -334,7 +405,7 @@ class TestFiles:
         assert spent.description == 'Data export: 2 Notes file(s)'
         images = {r['filename']: r for r in zipped.json('notes/images.json')}
         assert images['photo.webp']['file'] == 'files/Weekly plan/photo.webp'
-        assert zipped.names['notes/files/Trash/Old plan/t.png'] == b'TRASH-IMG'
+        assert zipped.names['notes/files/_Trash/Old plan/t.png'] == b'TRASH-IMG'
         assert images['photo.webp']['original']['file'] is None
 
     def test_originals_are_written_when_ticked(self, funded_user, bucket, stocked):
@@ -344,8 +415,18 @@ class TestFiles:
         assert export.file_count == 3 and export.charged_credits == 9
         images = {r['filename']: r for r in zipped.json('notes/images.json')}
         original = images['photo.webp']['original']['file']
-        assert original == 'files/Originals/Weekly plan/photo.jpg'
+        assert original == 'files/_Originals/Weekly plan/photo.jpg'
         assert zipped.names[f'notes/{original}'] == b'THE-BIG-ORIGINAL'
+
+    def test_only_originals_still_leaves_the_markdown_showing_its_pictures(
+        self, funded_user, bucket, stocked
+    ):
+        export, zipped = build_export(
+            funded_user, bucket, 'notes', files=True, current=False, originals=True, apps=('notes',)
+        )
+        text = zipped.text('notes/markdown/Weekly plan.md')
+        assert '![photo](../files/_Originals/Weekly%20plan/photo.jpg)' in text
+        assert f'![trashed](image:{stocked["in_trash"].pk})' in text  # it has no original
 
     def test_not_enough_credits_creates_nothing(self, funded_user, bucket, stocked):
         from apps.core.models import AccountExport

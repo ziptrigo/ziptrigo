@@ -23,7 +23,9 @@ each one):
 - `record_types` -- the JSON. One `RecordType` per file: `<label>/<name>.json`, an array of
   records (or one object with `single=True`), each record a plain `dict` of JSON-ready values
   (strings for dates and UUIDs, numbers, booleans, `None`, lists, dicts), **streamed** (any iterable:
-  a generator over a `.iterator()`), so memory stays bounded. `schema` is the JSON Schema of **one
+  a generator over a `.iterator()`), so memory stays bounded (with `.iterator(chunk_size=N)` plus
+  `prefetch_related`, Django runs the prefetches once for every chunk: the query count is constant
+  *per chunk*, a few more past every `N` rows, never per row). `schema` is the JSON Schema of **one
   record** (`type: object`, `properties`, ...); core wraps it into the file's schema
   (`<label>/schemas/<name>.schema.json`) and, for the XLSX, uses its `properties` as the columns
   (a nested value is flattened into text). Trashed things are included and carry their
@@ -83,6 +85,34 @@ _NAME = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 KIND_CURRENT = 'current'
 KIND_ORIGINAL = 'original'
 FILE_KINDS = (KIND_CURRENT, KIND_ORIGINAL)
+
+#: The two special folders an app's stored files may sit in (`<label>/files/_Trash/...` for
+#: something in the Trash, `_Originals/...` for kept originals). They start with an underscore and
+#: **no user text can be one of them**: `folder_text` turns a name equal to either (ignoring case)
+#: into `name (1)`, so a live vendor, note or task called `_Trash` is never mistaken for the Trash.
+TRASH_FOLDER = '_Trash'
+ORIGINALS_FOLDER = '_Originals'
+RESERVED_FOLDERS = frozenset({TRASH_FOLDER.casefold(), ORIGINALS_FOLDER.casefold()})
+
+
+def unreserved(name: str) -> str:
+    """`name` unchanged unless it is one of the special folders' names (ignoring case)."""
+    return f'{name} (1)' if name.casefold() in RESERVED_FOLDERS else name
+
+
+def folder_text(text: str, fallback: str) -> str:
+    """Free text (a vendor, a note or task title) as **one** folder name: `/` and `\\` become `_`
+    (so it never splits into folders), control characters and what Windows refuses are cleaned,
+    it is cut to a sensible length (`fallback` when nothing is left) and it can never be the name
+    of the Trash or Originals folder."""
+    from apps.core.services.export_names import clean_folder_name  # not at import: see `core`
+
+    return unreserved(clean_folder_name(text, fallback))
+
+
+def special_folders(*, trashed: bool, original: bool) -> list[str]:
+    """The special folders a file sits in, outermost first: the Trash's, then the originals'."""
+    return [name for name, on in ((TRASH_FOLDER, trashed), (ORIGINALS_FOLDER, original)) if on]
 
 
 @dataclass(frozen=True, slots=True)

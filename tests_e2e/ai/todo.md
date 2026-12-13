@@ -1735,9 +1735,9 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 |---|---|---|
 | 1 | Open the dialog, tick the files, leave only To-do ticked. | To-do's line: `N files (size), 3N credits (3 each)` (**Export per file** in `/admin/todo/todosettings/`). Tick **Kept originals**: the count rises by the number of kept originals. |
 | 2 | Start with current files only. | "Charged 3N credits." and the ledger line `Data export: N To-do file(s)`, app To-do. |
-| 3 | List the zip. | `todo/files/<number> - <title>/<name>` for a task's file, `todo/files/<number> - <title>/comments/<name>` for a comment's, `todo/files/Trash/<number> - <title>/...` for a trashed task's; a title written with Markdown marks (`**x**`) is shown without them in the folder. |
+| 3 | List the zip. | `todo/files/<number> - <title>/<name>` for a task's file, `todo/files/<number> - <title>/comments/<name>` for a comment's, `todo/files/_Trash/<number> - <title>/...` for a trashed task's; a title written with Markdown marks (`**x**`) is shown without them in the folder. |
 | 4 | Read `todo/attachments.json`. | Each attachment: `task`, `comment_id` (for a comment's file), `filename`, `size_bytes`, `declared_type`, `inline_type`, `shrink`, `file` (`files/...`, a zip entry with the file's bytes), `original` (`null`, or for a shrunk image `{"filename", "content_type", "size_bytes", "kept_until", "file": null}` since originals were not ticked), `created_at`. The draft and the unfinished upload are not listed. |
-| 5 | Export again with **Kept originals** ticked as well. | `todo/files/Originals/<number> - <title>/<original name>` for each kept original, and `original.file` is its path in `attachments.json`. |
+| 5 | Export again with **Kept originals** ticked as well. | `todo/files/_Originals/<number> - <title>/<original name>` for each kept original, and `original.file` is its path in `attachments.json`. |
 | 6 | Freeze To-do's storage (TODO-31) and export the files. | It works (the files are yours); `todo/settings.json` has `storage_paused: true`. A balance below the total: "You don't have enough credits for the files." and nothing charged. |
 
 ### TODO-92 Download your data: another user's data is not in it
