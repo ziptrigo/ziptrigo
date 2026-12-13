@@ -41,6 +41,11 @@ class ReceiptsConfig(AppConfig):
 
         kept_originals.register(KEPT_ORIGINALS)
 
+        # "Download your data" (issue #416): the receipts, their files and the settings.
+        from . import account_export
+
+        account_export.register()
+
         self._register_jobs()
         self._connect_signals()
 

@@ -6,7 +6,8 @@ task backend during the request), the download and a look inside the zip (`manif
 the same with XLSX, and deleting the export.
 
 Runs on `receipts_server`: file transfer's fake bucket (`site_fakes.FileTransferE2EStorage`) holds
-the zips and serves them like S3 would. Rate limiting is off there; the quota (a count of the
+the zips and serves them like S3 would. The second test ticks "Also download files" for Receipts
+(an uploaded photo) and W-9 Tracker (its warning), and looks at the receipts' records and file. Rate limiting is off there; the quota (a count of the
 user's export rows, so it works regardless) is unit-tested and in AI case ACC-60.
 """
 
@@ -91,7 +92,7 @@ def test_download_your_data(page: Page, receipts_server: ReceiptsServer, tmp_pat
     expect(dialog.locator('#account-export-json')).to_be_checked()
     expect(dialog.locator('#account-export-xlsx')).not_to_be_checked()
     expect(dialog).to_contain_text('This is free.')
-    expect(dialog).not_to_contain_text('Also download files')  # no app with files yet
+    expect(dialog).to_contain_text('Also download files')  # Receipts, To-do, W-9s and Notes
     dialog.locator('#account-export-json').uncheck()
     dialog.locator('#account-export-send-code').click()
     expect(dialog).to_contain_text('Choose at least one format: JSON, XLSX or both.')
@@ -151,3 +152,76 @@ def test_download_your_data(page: Page, receipts_server: ReceiptsServer, tmp_pat
     page.locator('[role=dialog] button:has-text("Delete")').click()
     expect(page.locator('body')).to_contain_text('The export was deleted.')
     expect(page.locator('body')).to_contain_text('Formats: JSON.')  # the first one is still listed
+
+
+def test_download_your_data_with_files(page: Page, receipts_server: ReceiptsServer, tmp_path):
+    from PIL import Image, ImageDraw
+
+    url = receipts_server.url
+    receipts_server.login(page)
+    receipts_server.shell(
+        'from apps.core.models import CoreSettings\n'
+        'config = CoreSettings.load()\n'
+        'CoreSettings.objects.filter(pk=config.pk).update('
+        'email_verification_resend_cooldown_seconds=0)\n'
+    )
+
+    # A receipt with a file (the fake AI reads it during the upload).
+    photo = tmp_path / 'staples.jpg'
+    image = Image.new('RGB', (240, 320), (245, 245, 245))
+    ImageDraw.Draw(image).text((20, 20), 'STAPLES 42.10', fill=(0, 0, 0))
+    image.save(photo, format='JPEG')
+    page.goto(f'{url}/receipts/upload/')
+    page.set_input_files('#file-input', str(photo))
+    expect(page.locator('#upload-list')).to_contain_text('Uploaded')
+
+    # Ticking "Also download files" reveals what and from which app, each with its price.
+    _open_dialog(page, receipts_server)
+    dialog = page.locator('#account-export-modal [role=dialog]')
+    dialog.locator('#account-export-files').check()
+    expect(dialog.locator('#account-export-current')).to_be_checked()
+    receipts_line = dialog.locator('#account-export-app-receipts').locator('xpath=ancestor::label')
+    expect(receipts_line).to_contain_text('1 file')
+    expect(receipts_line).to_contain_text('3 credits (3 each)')
+    # Every app with files is ticked to begin with, except W-9 Tracker: its files hold full
+    # taxpayer IDs, so the user ticks it on purpose and then sees the warning; unticking it takes
+    # the warning away.
+    expect(dialog.locator('#account-export-app-w9')).not_to_be_checked()
+    expect(dialog.locator('[data-export-warning]')).to_have_count(0)
+    dialog.locator('#account-export-app-w9').check()
+    expect(dialog.locator('[data-export-warning=w9]')).to_contain_text('not encrypted')
+    dialog.locator('#account-export-app-w9').uncheck()
+    expect(dialog.locator('[data-export-warning]')).to_have_count(0)
+    expect(dialog.locator('#account-export-app-receipts')).to_be_checked()
+
+    expect(dialog).to_contain_text('This costs 3 credits.')
+    dialog.locator('#account-export-send-code').click()
+    expect(dialog).to_contain_text('Enter your code')
+    dialog.locator('#account-export-code').fill(_code_from_mailbox(page, receipts_server))
+    dialog.locator('#account-export-start').click()
+    page.wait_for_url(re.compile(r'/account/export/[0-9a-f-]{36}/$'))
+    expect(page.locator('#account-export-panel')).to_contain_text('Ready')
+
+    archive = _zip_from(page, tmp_path, 'files.zip')
+    names = archive.namelist()
+    receipts = json.loads(archive.read('receipts/receipts.json'))
+    assert len(receipts) == 1 and receipts[0]['vendor'] == 'Staples'
+    path = receipts[0]['pages'][0]['file']
+    assert path.startswith('files/Staples/') and path.endswith('staples.jpg')
+    assert f'receipts/{path}' in names
+    assert archive.read(f'receipts/{path}')[:2] == b'\xff\xd8'  # a JPEG
+    manifest = json.loads(archive.read('manifest.json'))
+    assert manifest['apps']['receipts']['files'] == {'count': 1, 'skipped': 0}
+    assert manifest['options']['files']['apps'] == ['receipts', 'todo', 'notes']  # not W-9s
+    assert manifest['apps']['todo']['files'] == {'count': 0, 'skipped': 0}
+    assert 'files' not in manifest['apps']['w9']
+    # The other apps' records are there too, empty or not.
+    for name in ('vendors/vendors.json', 'todo/tasks.json', 'notes/notes.json', 'w9/forms.json'):
+        assert name in names
+    assert json.loads(archive.read('vendors/vendors.json'))[0]['name'] == 'Staples'
+    spent = [
+        row
+        for row in json.loads(archive.read('billing/transactions.json'))
+        if row['app'] == 'receipts' and 'Data export' in row['description']
+    ]
+    assert [row['amount'] for row in spent] == [-3]  # part 1 is built after the charge

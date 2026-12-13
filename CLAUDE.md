@@ -1708,9 +1708,10 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
 
 ### Download your data
 
-Issue #416, **PR 1 of 3** (core, the registry and the exporters of account, billing, notifications and feedback; PR 2 adds
-Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files; PR 3 QR codes, file transfer, short URLs and World Time and
-turns the "every product registers an exporter" test fully on). A signed-in user downloads **everything the site holds about
+Issue #416, **PR 1 of 3** (core, the registry and the exporters of account, billing, notifications and feedback), **PR 2 of 3**
+(the exporters of Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices: "The exporters of PR 2" below);
+PR 3 adds QR codes, file transfer, short URLs and World Time and turns the "every product registers an exporter" test fully on
+(`PENDING_PRODUCTS` is `{qr_code, file_transfer, short_url, world_time}` until then). A signed-in user downloads **everything the site holds about
 them** in one zip from the account page's **Your data** section (`/account/#your-data`, below Change Password and where
 #417's "Delete account" goes next). Web only: no JWT API, no CLI, no OpenAPI change. The existing per-app exports (Receipts',
 To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and stay.
@@ -1829,10 +1830,84 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
 - **Tests:** `apps/core/tests/account_export/` (`test_build.py`, `test_planning.py`, `test_limits.py` (the rolling quota), `test_views.py`, `test_code.py`,
   `test_code_invalidation.py`, `test_exporters.py`, `test_registry.py`, `test_admin_and_jobs.py`; `support.py` has an in-memory bucket, a
   fake app with files and prices, readers of a built zip; `schema_check.py` a small JSON Schema checker for the subset the builders
-  make, so no new dependency), the Playwright `tests_e2e/test_account_export.py`, AI cases ACC-56 to ACC-60, MAIL-38, MAIL-39,
+  make, so no new dependency), the Playwright `tests_e2e/test_account_export.py` (a second test ticks the files of Receipts), AI cases ACC-56 to ACC-60, MAIL-38, MAIL-39,
   NOTIF-43, ADM-82, CORE-27.
-- **Not done / follow-ups:** the other apps' exporters (PR 2 and PR 3), importing an export, the JWT API and CLI and a separate
-  `exports` queue.
+- **The exporters of PR 2** (each is a package `apps/<app>/account_export/` with `__init__.py` (the docstring is the long
+  version, and `register()`), `records.py` and, for an app with files, `files.py`; Vendors is the single module
+  `apps/vendors/account_export.py` and has no files). Shared helpers they use: `apps.core.account_export_values` (`iso`, `text`,
+  `money`, `lines`, and `file_export_record` / `FILE_EXPORT_PROPERTIES` for the record of one of the app's own past "Download
+  files" exports: status, counts, price, dates, never the zips), `account_export_schema.free_object(...)` (an object with
+  no fixed keys: an activity entry's data, a saved filter's params) and `obj(..., nullable=True)`, and
+  `apps.billing.account_export.file_charging(source)` -> `(charge, refund)` (`spend_credits` / `add_credits(REFUND)` with
+  `source=<label>`; billing is below the products, so they import it). Every exporter reads with `.iterator(chunk_size=...)`
+  and the related rows prefetched per chunk (or one joined `values_list`), so **the number of queries does not depend on the
+  number of rows** (each app's test pins it), and **never creates** the app's account (an account that never used the app
+  has `null` for a single record and an empty array otherwise). Trashed things are included and carry `deleted_at`; an upload
+  still in flight (`uploaded=False`) and a draft nobody saved are not. Where to find what each exports, what it holds back and
+  what a file costs:
+  - **Receipts** (`receipts`; `ReceiptsSettings.export_price_per_file`, 3): records `receipts` (every extracted and typed
+    field, the vendor and category, the duplicate flag, `pages[]` with every file of a merged receipt, its crop and rotation, what
+    shrinking it came to, where its file and kept original are, and `merged_from`, the snapshot of the receipt a page was, **without
+    its raw AI answer or confidence**), `categories`, `inbox` (a single record: the address, accepted senders, default currency,
+    auto-crop and shrink choices; `null` for an account that never used Receipts), `inbound_emails` (from, envelope sender,
+    subject, outcome, the receipts it made; **no** Gmail forwarding code or link and no stripped `.eml`) and `exports`. Files:
+    every page of every receipt, an emailed body (`email.html`), the Trash's (`_Trash/`), at `<vendor>/<date> - <name>` (`Page 2 of
+    3 - ` in front for a merged receipt's pages), kept originals under `_Originals/`; refs `receipt:<id>:<page>[:original]`.
+  - **Vendors** (`vendors`, no files): `vendors` with their other names (`aliases[]`, the one for the vendor's own name left
+    out, as the API does).
+  - **W-9 Tracker** (`w9`; `W9Settings.export_price_per_file`, 3): `forms` (every field, **only `tin_last4`**, and every piece of
+    free text through `tin.redact_full_tin`, the file name through `redact_filename`), `decisions`, `not_needed`, `contacts`, `shares`
+    (the link and code in full, the people it went to, who downloaded what **without IP addresses**: the children are prefetched with `.only(<exported columns>)`, so an IP is never read), `requests` (link in full; `form_id` is `null` unless that W-9 is in `forms.json`: an upload in flight is not), a vendor's name in `forms` is masked as the site shows it, so it can differ from `vendors.json`,
+    `vendor_emails`, `inbox`, `inbound_emails`, `exports`. Files: the paths of the site's own export (`export_plan.plan_export`,
+    `<vendor>/<name> - <signed date>.<ext>`, safe against a taxpayer ID in a name; a live vendor named like a special folder gets ` (1)`), `_Trash/` for the Trash, no kept originals. The
+    exporter's `warning` (shown in the dialog when W-9s are ticked and in the README) says the files hold full taxpayer IDs of
+    third parties and the zip is not encrypted. Its storage is optional: while `W9_S3_*` is unset `storage()` answers `None` and
+    the files are "not available". Held back: abuse reports about requests, the IPs of downloaders, the emailed codes.
+  - **To-do** (`todo`; `TodoSettings.export_price_per_file`, 3): `tasks` (every field, `parent` by number, `labels` and
+    `label_ids`, `project` / `section`, the repeat rule (`recurrence`), `blocked_by` by number, the manual-order columns; a closed
+    task has `state: null` and a `resolution`, as the API says), `comments` (**with `revisions`**, deleted ones flagged), `attachments`
+    (+ kept original and where the files are), `labels`, `projects` (with `sections`), `reminders`, `reminder_history`, `activity`
+    (the whole log: kind, data, automatic, channel), `references`, `saved_filters` (`include_closed` is the API's name for the stored
+    `include_completed`), `settings` (single: also the inbox address), `inbound_emails`, `exports`. Files: every uploaded attachment
+    (a comment's under `comments/`), `<number> - <title>/<name>`, `_Trash/`, `_Originals/`; refs `attachment:<id>[:original]`.
+  - **Notes** (`notes`; **new** `NotesSettings.export_price_per_file`, 3, migration `0005_export_price`, on the Costs page as
+    "Download your data: files"): `notes` (Markdown as stored; the takedown **reason** the owner sees, never the internal note),
+    `versions` (the whole history; `editor_name` is the account's name or "Someone", `via_link`), `tags`, `links` (**code and url in
+    full**), `saved_filters`, `images`, `settings`. **`extra_files`: every note is a Markdown file `notes/markdown/<title>.md`
+    (`_Trash/` for a trashed note; a `/` or `\` in the title is `_`, so a note is always one file), always, whatever formats were ticked**, in which an image the export holds is linked by its
+    relative path (`![x](../files/<note title>/<name>)`, percent-encoded) and one it does not keeps `image:<id>`; the JSON keeps the
+    Markdown exactly as stored. A link is rewritten only as a Markdown image target (`](image:<id>)`, with or without a `"title"`) and falls back to the kept original's path when only originals were ticked. Files: the images (`<note title>/<name>`, `_Trash/`, `_Originals/`; refs `image:<id>[:original]`).
+    The images' storage is optional (`NOTES_S3_*`): while unset `storage()` is `None`.
+  - **Query counts** are constant *per chunk*, not per row: a stream using `.iterator(chunk_size=N)` plus `prefetch_related` runs
+    the prefetches once for every chunk, so it adds that many queries per `N` rows (`test_account_export.py::TestRecords::
+    test_the_prefetches_run_once_per_chunk_not_once_per_row` in W-9 pins it past one chunk); the "constant" tests pin that there is no
+    query per row.
+  - **Special folders** (`registry.TRASH_FOLDER` `_Trash`, `ORIGINALS_FOLDER` `_Originals`, `special_folders`, `folder_text`,
+    `unreserved` in `apps/core/account_export.py`): free text (a vendor, a note or task title) is **one** folder, `/` and `\` as
+    `_`, and **can never be the name of those two** (a name equal to either, ignoring case, becomes `name (1)`), so a live vendor or
+    note called `_Trash` is never mistaken for the Trash. Every app builds its paths with these helpers (W-9's `plan_export` paths
+    through `unreserved` on the first, vendor, folder). `Trash` and `Originals` without the underscore are ordinary names.
+  - **Common to the files**: the plan is read with `ReceiptsSettings` / `TodoSettings` / `W9Settings` / `NotesSettings` `.load()`
+    live, a **frozen (unpaid) account still plans and exports its files** (the data is the user's), storage whose bucket is not
+    set up has no files (core records it in `options['unavailable']`, the manifest says `files: {status: unavailable}` and the
+    README "storage isn't set up"), and each file costs the app's price whether it is a current file or a kept original.
+    The ledger lines are `Data export: N <App name> file(s)` (core words them; `source=<label>`) and, for a file that was gone when
+    it was zipped, the refund `... file(s) no longer there`.
+- **Revealing "Also download files"** (a fix that came with PR 2, when the first apps with files registered): the "Which files"
+  part of the dialog is only rendered while the box is ticked, so a form that ticks it for the first time posts none of its
+  boxes. `options.FILES_POSTED_FIELD` (`files_posted`, a hidden input in that part, carried by the code step) says the part was on
+  the page: **without it, a ticked `files` means the defaults** (current files, every app with files **except one with a `warning`**: W-9 Tracker's files hold taxpayer IDs, so the user ticks it on purpose and sees the warning, and no request that never showed the choices can select it; no originals); with it an
+  unticked box is off. Tests: `test_registry.py::TestOptions`, `test_views.py`, `tests_e2e/test_account_export.py`.
+- **Tests of the exporters of PR 2:** `apps/<app>/tests/test_account_export.py` for `receipts`, `vendors`, `w9`, `todo` and
+  `notes` (the exact fields of each record type; that nothing secret, no IP and no other user's data is in the zip; the trash
+  flagged; the plan's counts, sizes, kinds, paths and price; current against original; merged pages, comment files, note images
+  linked by path; charge and refund through the real engine, a balance that can't pay creating nothing, a vanished file refunded, a
+  frozen account still exporting, storage not set up; a pinned number of queries; every JSON file valid against the schema it
+  ships), on `apps/core/tests/account_export/app_support.py` (`built(user, bucket, 'receipts', files=True, apps=('receipts',))`
+  builds a real export with only the named exporters registered and reads it back); AI cases per app (RCPT-101 to RCPT-104,
+  VEND-24, W9-85 to W9-87, TODO-90 to TODO-92, NOTES-43 to NOTES-45) and ACC-61.
+- **Not done / follow-ups:** QR codes, file transfer, short URLs and World Time (PR 3), importing an export, the JWT API and CLI and
+  a separate `exports` queue.
 
 ### Markdown
 
@@ -4314,6 +4389,9 @@ moved the Vendors page out of Receipts into `/vendors/` and added the vendor pag
   `apps/w9/tests/test_api_vendors.py` (Receipts **and** W-9 Tracker: both usages, delete refused with both nouns and a lone
   decision, a merge moving both apps' rows and decisions, the query count), `admin/tests/test_vendors.py` (HTTP mocked); AI cases
   VEND-19 and VEND-20.
+- **Download your data** (issue #416, PR 2; `apps/vendors/account_export.py`, registered from `VendorsConfig.ready()` as the
+  exporter `vendors`, which is not a product): one record type, `vendors` (id, name, vetted, `aliases[{id, name, source}]`, dates), no
+  files. Test: `tests/test_account_export.py`, AI case VEND-24.
 - **Tests**: `apps/vendors/tests/test_views.py` (the list, the partial, the actions: the old Receipts vendor tests, moved),
   `test_pages.py` (columns in the user's order and a switched-off app's, a column or section or tabs hook (`narrow` included) or a cell
   template that raises, the query counts of the list, the detail page and the dialogs, `from`, a vendor's page and its Receipts card, the actions from that page, the menu item shown and
@@ -5465,6 +5543,12 @@ Layout like `file_transfer`: `models/`, `services/`, `jobs.py`, `admin.py`, `che
     **the e2e server starts every new account with it off** (`tests_e2e/receipts_e2e.py`); `test_shrink_by_hand.py` (PR 2:
     the button, polling, the bulk shrink and its batches, costs, admin), the Playwright `tests_e2e/test_receipts_shrink.py`;
     AI cases RCPT-95 to RCPT-99, ADM-79, BILL-35.
+- **Download your data** (issue #416, PR 2; `account_export/`): Receipts' exporter holds the receipts (with every page of a merged
+  one, its crop and rotation, what shrinking it came to and where its file and kept original are in the zip), the categories, the
+  inbox settings, the inbound emails and the past exports' metadata, and offers every stored file (kept originals as a second
+  kind) at `ReceiptsSettings.export_price_per_file`. It never exports the raw AI answer, the stripped `.eml`, the Gmail forwarding
+  codes or S3 keys. See "Download your data" > "The exporters of PR 2". Tests: `tests/test_account_export.py`, AI cases RCPT-101
+  to RCPT-104.
 - **Queue.** `TASKS['default']['QUEUES']` is `['default', 'receipts']`; every receipts task is
   `@task(queue_name='receipts')`, served by its own `db_worker --queue-name receipts` process (see
   "Queue and scheduler" and "Docker"). Tests: `ImmediateBackend` runs a task inline at
@@ -7953,6 +8037,15 @@ this section is what is To-do's own.
   status, other users' 404s, refusals that spend no budget, the 409s, the one-query list, the quick workbook), the
   Playwright `tests_e2e/test_todo_exports.py` and the AI plan cases in `tests_e2e/ai/todo.md` (TODO-70 to TODO-73) plus ACC, MAIL, NOTIF, ADM and BILL ones.
 
+#### Download your data
+
+Issue #416, PR 2 (`apps/todo/account_export/`): To-do's exporter holds the tasks, comments (with every revision), attachments,
+labels, projects and sections, reminders and their delivery history, the whole activity log, references, saved filters, settings
+(with the address tasks are emailed to), inbound emails and the past exports' metadata, and offers every uploaded attachment (a
+task's and a comment's, the Trash's; kept originals as a second kind) at `TodoSettings.export_price_per_file`. Drafts of an unsaved
+comment form and uploads in flight are left out. See "Download your data" > "The exporters of PR 2". Tests:
+`tests/test_account_export.py`, AI cases TODO-90 to TODO-92.
+
 #### Reminders
 
 Issue #182 (`models/reminder.py`, `services/reminders.py`, `views/reminders.py`, `forms/reminder.py`,
@@ -9776,6 +9869,15 @@ have the long reasoning) applied to pictures shown inside the text.
   Playwright `tests_e2e/test_notes_images.py` and AI cases NOTES-35 to NOTES-42, MAIL-37,
   NOTIF-42 and ADM-81.
 
+#### Download your data
+
+Issue #416, PR 2 (`apps/notes/account_export/`): Notes' exporter holds the notes (the Markdown as stored), their whole version
+history, tags, share links (code and url in full), saved filters, the images' metadata and the settings; it writes **every note as a
+`.md` file** (`notes/markdown/<title>.md`) whatever formats were ticked, with the downloaded images linked by relative path; and it
+offers the images (kept originals as a second kind) at the new `NotesSettings.export_price_per_file` (3, migration `0005`, also a
+Costs line). Takedown internal notes, reports and their IPs are never exported. See "Download your data" > "The exporters of PR 2".
+Tests: `tests/test_account_export.py`, AI cases NOTES-43 to NOTES-45.
+
 ### World Time
 
 `apps.world_time` (issue #269, app label `world_time`; PR 1 of 3: tabs, locations, the grid and picking a
@@ -10975,6 +11077,13 @@ Receipts: `models/`, `services/`, `views/`, `forms/`, `templates/w9/`, `static/w
     `test_api_contacts.py`, `test_api_shares.py`, `test_api_requests.py`, `test_api_exports.py`, `test_api_inbox_settings.py`
     (every endpoint and status, other users' 404s, refusals that spend no budget, the 409s, only `tin_last4` and no echo of a
     whole number, the query counts of the lists); AI cases W9-77 to W9-81 in `tests_e2e/ai/w9.md`.
+- **Download your data** (issue #416, PR 2; `account_export/`): W-9 Tracker's exporter holds the forms (only `tin_last4`, free
+  text and file names through `tin.redact_full_tin` / `redact_filename`), decisions, "not needed" marks, accounting contacts, shares
+  (link and code in full, recipients, downloads **without IPs**), requests (link in full), vendors' request addresses, the inbox,
+  inbound emails and past exports' metadata, and offers every stored W-9 file (its paths are `export_plan.plan_export`'s, `_Trash/`
+  for the Trash) at `W9Settings.export_price_per_file`, with a `warning` that the files hold full taxpayer IDs and the zip is not
+  encrypted. Its optional storage not being set up means no files. See "Download your data" > "The exporters of PR 2". Tests:
+  `tests/test_account_export.py`, AI cases W9-85 to W9-87.
 - **Not done / follow-ups**: the shared vendors' JWT API and CLI were phase 5e (`/api/vendors/`, `inv vendors`, see "Vendors" > "API and CLI");
   `docs/ui-design/mocks/w9-tracker-vendors.html` screens 1 to 5 and 6 are built; the document runner is a copy of
   Receipts' (promoting it to `core` is a follow-up); no notification or email when a reading fails (the page and the
@@ -11483,8 +11592,9 @@ admin-redirect-vs-403 expectation, an unconfirmed-email test fixture) got to gre
   `receipts` worker; without them W-9s are typed in. W-9s can be received by email (5a) once the infra side lands (the SES rule
   for `w9+*@`, the IAM scope for `w9/inbound/*` and `w9/failed/*`, a lifecycle expiry on `w9/inbound/`).
 - "Download your data" (#416) is built in three pull requests: the first (core, the registry and the exporters of account, billing,
-  notifications and feedback) exists; each app's own exporter, with its files and prices, follows (see "Download your data" and
-  `PENDING_PRODUCTS`). Until its app registers one, an app's data is not in the export. Its zips live in file transfer's bucket
+  notifications and feedback) and the second (Receipts, Vendors, W-9 Tracker, To-do and Notes, with their files and prices) exist;
+  QR codes, file transfer, short URLs and World Time follow (see "Download your data" and `PENDING_PRODUCTS`). Until its app
+  registers one, an app's data is not in the export. Its zips live in file transfer's bucket
   under `transfers/account-exports/`, so file transfer's IAM scope already covers them; **#417 (account deletion) must delete that
   prefix**.
 - Welcome credits (#160) are built and **on by default** (1,000 credits; set `BillingSettings.

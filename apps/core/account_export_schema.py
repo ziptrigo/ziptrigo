@@ -63,14 +63,20 @@ def array(items: Schema, *, description: str | None = None) -> Schema:
     return schema
 
 
+def free_object(*, nullable: bool = False, description: str | None = None) -> Schema:
+    """An object whose keys are not fixed (an activity entry's data, a saved filter's params)."""
+    return _typed('object', nullable, description=description)
+
+
 def obj(
     properties: Mapping[str, Schema],
     *,
     required: Sequence[str] | None = None,
     description: str | None = None,
+    nullable: bool = False,
 ) -> Schema:
     schema: Schema = {
-        'type': 'object',
+        'type': ['object', 'null'] if nullable else 'object',
         'properties': dict(properties),
         'required': list(properties) if required is None else list(required),
         'additionalProperties': False,

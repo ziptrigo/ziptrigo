@@ -27,6 +27,12 @@ class NotesConfig(AppConfig):
             )
         )
         kept_originals.register(KEPT_ORIGINALS)
+
+        # "Download your data" (issue #416): the notes, their history, links and images.
+        from . import account_export
+
+        account_export.register()
+
         self._register_jobs()
         self._connect_signals()
 

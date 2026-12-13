@@ -49,6 +49,14 @@ def cost_section(user: User) -> CostSection:
             'The images added to your notes, trashed notes included, billed daily on top of the '
             'note itself.',
         ),
+        charge(
+            'Download your data: files',
+            config.export_price_per_file,
+            'per file',
+            'The images of your notes, and the kept originals of shrunk ones, when you tick '
+            '"Also download files" in Download your data. You confirm the cost first. The notes '
+            'themselves, as JSON, a spreadsheet and Markdown, are free.',
+        ),
         free(
             'Shrink images',
             'Images are made smaller to save storage; a HEIC is turned into a WebP.',

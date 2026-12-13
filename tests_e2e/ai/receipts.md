@@ -1839,6 +1839,62 @@ ambiguity of two candidates are unit-tested: `apps/receipts/tests/test_merge_rul
 | 6 | `inv receipts shrink-all local --yes`, then `inv receipts shrink local <S4>`. | `Shrinking 1 file in the background; ...`; a second `shrink-all`: `There is nothing left to shrink.` `S4` is shrunk again by hand (an undone file can be). |
 | 7 | `curl -s -H "Authorization: Bearer <token>" <site>/api/receipts/receipts/<S4>` (the token from `~/.receipts_token.local`). | `pages[0].shrink` is `{"state": "shrunk", "kind": ..., "from_bytes": ..., "to_bytes": ..., "at": ..., "original_kept_until": ..., "original_size_bytes": ...}`; a receipt never shrunk has `"shrink": null`. `GET .../file?original=true&disposition=inline` is a 400. |
 
+### RCPT-101 Download your data: Receipts' records
+
+**Purpose:** the account export holds every receipt with everything the site shows, and nothing secret (issue #416).
+**Preconditions:** `qa.user@example.com` with the receipts the chain above leaves: processed ones, one in the Trash, one that needs review, one merged from several pages (RCPT-79 to RCPT-84) and one emailed (RCPT-48 or later); the vendors and categories. Run the export with **JSON and XLSX** and no files (ACC-57 steps 1 to 7; the snippet of ACC-61 reads an entry).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `receipts/receipts.json`. | An array with **every** receipt of the account, the Trash's included, oldest first. Each has `id`, `status`, `failure_reason`, `source`, `original_filename`, `content_type`, `size_bytes`, `vendor`, `vendor_id`, `vendor_vetted`, `vendor_extracted`, `amount` (a **string with two decimals**, `"42.10"`, or null), `currency`, `receipt_date` (`YYYY-MM-DD` or null), `document_type`, `document_number`, `payment_method`, `category_id` and `category` (the name), `notes`, `user_edited_fields`, `possible_duplicate_of`, `duplicate_dismissed`, `missing_fields`, `page_count`, `pages`, `merge_kind`, `merged_at`, `inbound_email_id`, `created_at`, `updated_at`, `processed_at`, `deleted_at`. |
+| 2 | Find the receipt that is in the Trash and a processed one. | The trashed one has a `deleted_at` time and the processed one has `deleted_at: null`; the processed one's values equal what its page shows (vendor, `amount`, date, category, your notes, the fields you edited by hand listed in `user_edited_fields`). |
+| 3 | Find the merged receipt. | `page_count` 3 (say), `merge_kind` `manual` or `auto`, `merged_at` set, and `pages` has an object per page, numbered 1, 2, 3, each with `original_filename`, `content_type`, `size_bytes`, `shrink`, `image_edit` and `merged_from` (what the receipt that page was before the merge looked like: its vendor, amount, date and so on). `file` is `null` everywhere because no files were ticked. |
+| 4 | Search the whole receipts folder of the zip for `ai_result`, `ai_confidence`, `file_key`, `users/`, `.eml`, `checksum`, `forwarding`. | **None** appears in any `.json` or the workbook: no raw AI answer, no storage key, no stripped email, no Gmail forwarding code. |
+| 5 | Read `receipts/categories.json`, `receipts/inbox.json`, `receipts/inbound_emails.json` and `receipts/exports.json`. | Categories in your order (`position`), the default twelve plus yours. `inbox` is **one object**: `address` (`receipts+<code>@ziptrigo.com`, equal to the one on `/receipts/settings/`), `sender_allowlist`, `default_currency`, `auto_crop_on_upload`, `shrink_new_files`, `storage_paused`. `inbound_emails` lists each email the address got (`from_address`, `envelope_sender`, `subject`, `status`, `note`, `receipt_ids`). `exports` lists the past "Download files" exports (`status`, `file_count`, `charged_credits`, `selection`) but not their zip files. |
+| 6 | Open `receipts/receipts.xlsx`. | One sheet per file: `receipts`, `categories`, `inbox`, `inbound_emails`, `exports`; the first sheet's header row is the keys of step 1 in the same order, one row per receipt, `pages` as text (JSON), amounts as text. |
+| 7 | Read the README's **HELD BUT NOT EXPORTED**. | A line `Receipts: what the AI answered about each receipt (...)`, one about the zip files of past exports and one about the files themselves. |
+| 8 | Sign in as `qa.broke@example.com` (who never used Receipts), run an export and read `receipts/receipts.json` and `receipts/inbox.json`. | `[]` and `null`; the account is not given a Receipts account by exporting (`/receipts/` still shows its first-visit state). |
+
+### RCPT-102 Download your data: Receipts' files
+
+**Purpose:** ticking the files adds every receipt file to the zip, at the price per file, and each record says where its file is (issue #416).
+**Preconditions:** RCPT-101's account; a balance of at least 100 credits; note the balance and how many receipts have a file (`N`: every receipt, the Trash's and every page of the merged one count).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the dialog, tick **Also download files**, leave only **Receipts** ticked. | Receipts' line says `N files (size), 3N credits (3 each)` (the price is `Export per receipt` in `/admin/receipts/receiptssettings/`). |
+| 2 | Send the code, enter it and **Start**. | The export page says "Charged 3N credits." (the dialog's total). The credits history has `Data export: N Receipts file(s)`, -3N, app Receipts. |
+| 3 | List the zip's entries (the snippet of ACC-61 with a `print([n for z in zs for n in z.namelist()])`). | `receipts/files/<vendor>/<date> - <file name>` for each receipt (`No vendor/` and `undated` where a receipt has none); a merged receipt's pages as `Page 1 of 3 - <date> - <name>`, `Page 2 of 3 - ...`; a receipt in the Trash under `receipts/files/_Trash/<vendor>/...`; an emailed body as `... - email.html`. No `_Originals/` folder (not ticked). |
+| 4 | Read `receipts/receipts.json`. | Each receipt's `pages[n].file` is the path of its file **relative to the receipts folder** (`files/Staples/2026-10-09 - staples.jpg`), and `receipts/<that path>` is an entry of the zip; open one: it is the file you uploaded (the same bytes as **Download original** on the receipt's page). A shrunk receipt's file is the **shrunk** file (smaller than the original). |
+| 5 | Read `manifest.json`. | Every file has its `path`, a 64-character `sha256`, `size_bytes`, `app: "receipts"`, `kind: "current"` and the `part` it is in; `apps.receipts.files` is `{"count": N, "skipped": 0}`. With more than the zip size (1 GB) of files there are several zips; this run has one. |
+| 6 | Run the export again with **Receipts** unticked (files on, only To-do ticked). | No `receipts/files/` entries, `pages[n].file` is `null`, and no Receipts line in the charges; the Receipts records are still all there. |
+| 7 | Change the price: `/admin/receipts/receiptssettings/`, **Export per receipt** to `0`; open the dialog and tick the files. | Receipts' line says `N files (...), free` and the total "This is free." A start charges nothing. Put it back to `3`. |
+
+### RCPT-103 Download your data: kept originals
+
+**Purpose:** the original of a shrunk file is a separate kind of file, ticked separately and charged like a file (issue #416, shrinking: RCPT-95 to RCPT-99).
+**Preconditions:** a receipt whose file was shrunk and whose original is still kept (RCPT-95), and, if you can, a merged receipt with a shrunk page; the site keeps originals for 30 days.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the dialog, tick **Also download files**, tick **Kept originals** as well. | Receipts' count goes up by the number of receipt pages whose original is kept; each of them counts as one more file at the same price. |
+| 2 | Untick **Current files**, so only originals remain. Start the export. | `receipts/files/_Originals/<vendor>/<date> - <original name>` entries only, one per kept original; the manifest says `kind: "original"` for them. |
+| 3 | Read `receipts/receipts.json` for the shrunk receipt. | `pages[0].shrink` is `{"state": "shrunk", "kind": ..., "from_bytes": ..., "to_bytes": ..., "at": ...}`; `pages[0].original` is `{"filename": <the original's name>, "content_type": ..., "size_bytes": ..., "kept_until": <date>, "file": "files/_Originals/..."}`; `pages[0].file` is `null` because the current files were not ticked. Run again with both ticked: both `file` and `original.file` are paths, and the original is larger than the shrunk file. |
+| 4 | A receipt whose shrink you undid (RCPT-97), or one never shrunk. | `shrink` is `{"state": "undone", ...}` or `null`, `original` is `null`, and no `_Originals/` entry exists for it. |
+| 5 | Set the site's "Keep originals for" to `0` days (`/admin/core/coresettings/`, tick **Confirm deleting originals**), run the daily job `python tests_e2e/ai/manage.py shell -c "from apps.receipts.jobs import purge_shrunk_originals; purge_shrunk_originals()"`, then open the dialog with **Kept originals** ticked. | Zero originals: the count is the current files alone. Put the setting back to `30`. |
+
+### RCPT-104 Download your data: paused storage and not enough credits
+
+**Purpose:** a paused account still exports its files; too few credits refuse without charging (issue #416).
+**Preconditions:** `qa.broke@example.com` with a receipt (RCPT-44's frozen account, or upload one and freeze it as RCPT-44 does) and **fewer credits than its files cost**; `qa.user` for step 4.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | As `qa.broke`, open the dialog, tick the files, leave Receipts ticked. | Receipts' line is there with its count and price (a paused account still **plans** its files; the receipts pages refuse previews and downloads, the export does not). The total "This costs C credits. Your balance is B." with the **Top up your credits** link, B < C. |
+| 2 | Click **Send me a code**. | Refused in the dialog: "You don't have enough credits for the files." with the **Top up your credits** link; no code email arrives; no export is made and the balance is unchanged. |
+| 3 | Add credits (admin adjust, ACC/BILL cases) to cover the files, open the dialog and run the export. | It starts, the export page says "Charged C credits.", and the zip has the receipts' files although the Receipts storage banner still says "Storage is paused". `receipts/inbox.json` has `storage_paused: true`. |
+| 4 | (Shell step, a file that is gone) as `qa.user`, delete one receipt's object from the bucket (`python tests_e2e/ai/manage.py shell -c "from apps.receipts.models import Receipt; from apps.receipts.services.storage import get_storage; r = Receipt.objects.filter(user__email='qa.user@example.com', deleted_at__isnull=True).first(); get_storage().delete_object(r.file_key); print(r.id)"`), then run an export with the files. | The export finishes; the page says "1 file was no longer there and left out; 3 credits refunded." and "Charged 3N credits, 3 refunded."; the credits history has a refund `Data export: 1 Receipts file(s) no longer there` of +3 (app Receipts); `manifest.json` has `apps.receipts.files` `{"count": N-1, "skipped": 1}`; that receipt's `pages[0].file` is `null`. |
+
 ## Out of scope
 
 - **Watching a receipt being read.** Processing runs inline during the upload's `complete`, so the

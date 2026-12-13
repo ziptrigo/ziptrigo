@@ -858,6 +858,48 @@ jobs.meter_storage()
 | 7 | `inv notes image-add local N notes.txt`. | Exit 1 with `Only JPEG, PNG, WebP, GIF and HEIC images can be added.` and `0 of 1 added.` |
 | 8 | `inv notes image-delete local N <id>` (answer `n`, then `y`). | It asks `Delete photo.webp? It is used in the note; it will show as its description instead. This cannot be undone.`; `n` keeps it; `y` says `Deleted photo.webp.` |
 
+### NOTES-43 Download your data: Notes' records and Markdown files
+
+**Purpose:** the export holds every note, its history, tags, links, filters and images' metadata, and a Markdown file per note whatever formats were ticked (issue #416).
+**Preconditions:** `qa.user@example.com` with notes: a paid one with tags and several versions (one saved through an editable share link by someone not signed in), one in the Trash, one archived, a locked one if you have it, a share link that was revoked and an active editable one, a saved filter, and one with images (NOTES-35). Export **XLSX only** (untick JSON) without files (ACC-57); the snippet of ACC-61 reads an entry.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | List the zip. | `notes/notes.xlsx` and **no** `.json` (XLSX only), but `notes/markdown/<title>.md` for **every** note (Trash ones under `notes/markdown/_Trash/`), because the Markdown files are always written. Two notes with the same title: `<title>.md` and `<title> (1).md`. |
+| 2 | Run it again with **JSON** ticked and read `notes/notes.json`. | Every note, archived and Trash included: `id`, `title`, `content` (the Markdown exactly as stored), `version`, `tags` (names) and `tag_ids`, `position`, `archived_at`, `deleted_at`, `is_free`, `paid_through`, `locked`, `taken_down`, `takedown_reason`, `charged_credits`, `created_at`, `updated_at`. A note staff took down has `taken_down: true` and the **reason the owner sees**; the staff's internal note is nowhere. |
+| 3 | Read `notes/versions.json`. | The history of every note: `note_id`, `number`, `title`, `content` (the note as that save left it), `editor_kind` (`owner`, `user`, `anonymous`), `editor_name` (your name for you, the other account's name, **`Someone`** for the visitor who was not signed in), `via_link` and `link_id`. |
+| 4 | Read `notes/links.json`. | Every link, revoked and expired ones too: `url` (`<BASE_URL>/n/<code>`) and `code` **in full**, `mode` (`read`/`edit`), `label`, `expires_at`, `revoked_at`, `active`, `last_edited_at`. |
+| 5 | Read `notes/tags.json`, `notes/saved_filters.json`, `notes/settings.json`, `notes/images.json`. | The tags with colour and description, the filter's `params`, one settings object (`shrink_new_images`, `storage_paused`) and each image of a note (`filename`, `content_type`, `width`, `height`, `reference` `![name](image:<id>)`, `shrink`, `original`); `file` is `null` without files. |
+| 6 | Search the Notes folder for `REPORTER`, a reporter's email, an IP address (`203.`), `internal_note`, `content_text`, `file_key`, `users/`. | Nothing: reports about shared notes, who made them and what staff wrote are held back (README: "HELD BUT NOT EXPORTED" has `- Notes: reports other people made about a note you shared ...`). |
+| 7 | Open `notes/markdown/<title>.md` of the note with a table, code and a checklist. | The note's Markdown, byte for byte as in `content`, ready to open in any editor (an image reference stays `image:<id>` when images were not downloaded: see NOTES-44). |
+| 8 | As `qa.broke` (no notes), export and read `notes/notes.json`, `notes/settings.json` and list `notes/markdown/`. | `[]`, `null` and nothing; no Notes account was made. |
+
+### NOTES-44 Download your data: the images and their paths
+
+**Purpose:** the images of notes are files at the price per file, linked by path in the Markdown files (issue #416).
+**Preconditions:** NOTES-43's account with a note `P` (a title with a space, say `Trip plan`) that shows two images in its text, one of them shrunk with its original kept (NOTES-37), and an image on a note in the Trash; a balance of at least 100 credits; image storage set up (the test server's is).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the dialog, tick **Also download files**, leave only **Notes** ticked. | Notes' line: `N files (size), 3N credits (3 each)` (**Export per file** in `/admin/notes/notessettings/`, also on the Costs page as **Download your data: files**, "3 credits per file"). |
+| 2 | Start; open the export page. | "Charged 3N credits." and a ledger line `Data export: N Notes file(s)`, app Notes. |
+| 3 | List the zip. | `notes/files/Trip plan/<image name>` per image (`_Trash/<title>/...` for the Trash note's), no `_Originals/` folder. |
+| 4 | Read `notes/images.json` and `notes/markdown/Trip plan.md`. | Each image's `file` is `files/Trip plan/<name>` (and `notes/<that>` is an entry with the picture's bytes); in the `.md` file each `![alt](image:<id>)` became `![alt](../files/Trip%20plan/<name>)` (percent-encoded, relative to `notes/markdown/`). In `notes/notes.json` the **same note's `content` still has `image:<id>`**. The Trash note's `.md` is in `notes/markdown/_Trash/` and its links start `../../files/_Trash/...`. A note titled `Q1/Q2 plan` (give it an image) is the one file `notes/markdown/Q1_Q2 plan.md` and its image link still resolves; a note titled `_Trash` puts its images under `notes/files/_Trash (1)/`, never in the Trash's folder. |
+| 5 | Open the `.md` file with a Markdown viewer next to the unzipped folder. | The pictures show. |
+| 6 | Run with **Kept originals** ticked as well. | `notes/files/_Originals/Trip plan/<original name>` for the shrunk image; `images.json`'s `original.file` is that path; the `.md` links still point at the current image. Run again with only **Kept originals** ticked: the `.md` links point at the original in `_Originals/` (the file still shows its picture). |
+| 7 | Run again with the files unticked. | The `.md` keeps `image:<id>` and `images.json` has `file: null`; the cost is free. |
+| 8 | (Shell step) freeze Notes' image storage (NOTES-39's command), run the export with the files, then unfreeze; then remove the `NOTES_S3_*` settings or start without them and open the dialog. | The frozen account still exports its images (`notes/settings.json` `storage_paused: true`). Without image storage Notes' line is not available (box disabled), an export that has it ticked anyway has no images, no charge and the README says "- The files of Notes (storage isn't set up on this site, or could not be read when you asked)."; the notes and their `.md` files are all there. |
+
+### NOTES-45 Download your data: costs and refusals
+
+**Purpose:** the price per file is an admin setting, a free price is free, too few credits charge nothing (issue #416).
+**Preconditions:** NOTES-44's account.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | As `qa.admin@example.com` set **Export per file** to `0` in `/admin/notes/notessettings/`; as `qa.user` open the dialog and tick the files. | Notes' line says `N files (size), free`; with only Notes ticked "This is free."; the Costs page line says **Download your data: files** `Free` per file. Start: no ledger line, the zip has the images. Put the price back to `3`. |
+| 2 | As a user with fewer credits than the files cost, tick Notes' files and click **Send me a code**. | "You don't have enough credits for the files." with **Top up your credits**; no email, no export, no charge. Unticking the files makes it free again and the code is sent. |
+
 ## Out of scope
 
 - **Rate limits over the API** (switched off on this server): the budgets are the website's and are unit-tested

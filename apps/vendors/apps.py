@@ -13,7 +13,7 @@ class VendorsConfig(AppConfig):
     def ready(self):
         from apps.core.account_menu import AccountMenuItem, register
 
-        from . import registry
+        from . import account_export, registry
 
         register(
             AccountMenuItem(
@@ -25,3 +25,6 @@ class VendorsConfig(AppConfig):
                 active_app_name='vendors',
             )
         )
+
+        # "Download your data" (issue #416): the vendor list.
+        account_export.register()

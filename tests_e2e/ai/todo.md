@@ -1709,6 +1709,47 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 8 | Freeze the storage (TODO-88 step 1) and run `shrink-undo` on a shrunk file, `download --original` on another and `GET .../url` for a file. | The undo works; the original's URL and the plain URL are a 402 `Storage is paused: top up your credits to upload or download files.`; `shrink` itself still works. Clear `frozen_at`. |
 | 9 | `inv todo shrink local <the id of another user's attachment>` (log in as `T1` and use T2's id) and `POST .../shrink/undo` the same way. | Both are a 404 `Not Found`; nothing changes. |
 
+### TODO-90 Download your data: To-do's records
+
+**Purpose:** the account export holds every task with everything the site shows and its whole history (issue #416).
+**Preconditions:** `qa.user@example.com` (or the To-do account of the earlier cases) with tasks in every state (open, in progress, on hold, blocked, closed as done and as won't do, one in the Trash), a subtask, a repeating task, labels, a project with sections, comments (one edited, one deleted), reminders, a saved filter, blockers and the address for tasks by email; a JSON and XLSX export without files (ACC-57); the snippet of ACC-61 reads an entry.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Read `todo/tasks.json`. | One object per task by number: `id`, `number`, `title` (your Markdown as typed), `description`, `priority`, `due_date`, `due_time` (`HH:MM:SS`, your local time), `closed_at`, `state`, `resolution`, `deleted_at`, `source`, `email_from`, `email_from_authenticated`, `parent`, `labels` (names), `label_ids`, `project_id`, `project`, `section_id`, `section`, `recurrence`, `recurrence_anchor`, `blocked_by`, the four `*position` columns, `charged_credits`, `unpaid`, `created_at`, `updated_at`. |
+| 2 | Check the states. | An open task has its `state` (`todo`, `in_progress`, `on_hold`, `blocked`) and `resolution: null`; a closed one has `state: null`, `closed_at` and `resolution` `done` or `wont_do`; the one in the Trash has a `deleted_at`. A subtask has its parent's **number** in `parent`; `blocked_by` lists the numbers of the tasks that block it (closed ones too). |
+| 3 | The repeating task. | `recurrence` is `{"id", "rrule": "FREQ=MONTHLY;BYMONTHDAY=1", "mode": "fixed", "anchor_date", "anchor_day", "ended_at", "occurrences_created"}`; every occurrence has it. |
+| 4 | Read `todo/comments.json`. | Each comment: `task` (number), `body`, `created_at`, `edited_at`, `deleted_at`, `revision_count`, **`revisions`** (`[{"body", "replaced_at"}]`, oldest first: the text before each edit) and `attachment_ids`. The deleted comment is there, with its text and `deleted_at`. |
+| 5 | Read `todo/activity.json`, `todo/reminders.json`, `todo/reminder_history.json`, `todo/references.json`. | The activity log of every task (`task`, `kind`, `data`, `automatic`, `channel`, `created_at`), the reminders (`minutes_before`, `channel`, `fire_at`, `sent_at`, `snoozed_until`, `skipped`), each delivered reminder (`task`, `task_title`, `channel`, `note`, `sent_at`; no push id) and the `#1234` mentions (`from_task`, `to_task`, `comment_id`). |
+| 6 | Read `todo/labels.json`, `todo/projects.json`, `todo/saved_filters.json`, `todo/settings.json`, `todo/inbound_emails.json`, `todo/exports.json`. | Labels with `color`/`description`; projects with `sections`; saved filters with `params` (`include_closed`, not the stored `include_completed`); **one** settings object (`default_due_time`, `default_reminder_*`, `snooze_minutes`, `muted_overdue`, `default_view`, `shrink_new_images`, `inbox_address` equal to the Settings page's address, `sender_allowlist`, `storage_paused`); emails with the task each made; past exports (no zips). |
+| 7 | Search the To-do folder for `description_text`, `title_text`, `file_key`, `users/`, `todo/inbound`, `push`, `sha256`. | None. |
+| 8 | Open `todo/todo.xlsx`. | A sheet per file (`tasks`, `comments`, `attachments`, `labels`, `projects`, `reminders`, `reminder_history`, `activity`, `references`, `saved_filters`, `settings`, `inbound_emails`, `exports`); nested values (`recurrence`, `revisions`, `data`) as JSON text. |
+| 9 | As `qa.broke` (no To-do account), read `todo/tasks.json` and `todo/settings.json`. | `[]` and `null`; no To-do account was created. |
+
+### TODO-91 Download your data: To-do's files
+
+**Purpose:** attachments (a task's and a comment's, the Trash's) are files at the price per file, with the original of a shrunk image as a second kind (issue #416).
+**Preconditions:** TODO-90's account with attachments: on a task, on a comment, on a task in the Trash and a shrunk image whose original is kept (TODO-83); `N` of them uploaded (a draft in an unsaved comment form and an unfinished upload do not count); a balance of at least 100 credits.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the dialog, tick the files, leave only To-do ticked. | To-do's line: `N files (size), 3N credits (3 each)` (**Export per file** in `/admin/todo/todosettings/`). Tick **Kept originals**: the count rises by the number of kept originals. |
+| 2 | Start with current files only. | "Charged 3N credits." and the ledger line `Data export: N To-do file(s)`, app To-do. |
+| 3 | List the zip. | `todo/files/<number> - <title>/<name>` for a task's file, `todo/files/<number> - <title>/comments/<name>` for a comment's, `todo/files/_Trash/<number> - <title>/...` for a trashed task's; a title written with Markdown marks (`**x**`) is shown without them in the folder. |
+| 4 | Read `todo/attachments.json`. | Each attachment: `task`, `comment_id` (for a comment's file), `filename`, `size_bytes`, `declared_type`, `inline_type`, `shrink`, `file` (`files/...`, a zip entry with the file's bytes), `original` (`null`, or for a shrunk image `{"filename", "content_type", "size_bytes", "kept_until", "file": null}` since originals were not ticked), `created_at`. The draft and the unfinished upload are not listed. |
+| 5 | Export again with **Kept originals** ticked as well. | `todo/files/_Originals/<number> - <title>/<original name>` for each kept original, and `original.file` is its path in `attachments.json`. |
+| 6 | Freeze To-do's storage (TODO-31) and export the files. | It works (the files are yours); `todo/settings.json` has `storage_paused: true`. A balance below the total: "You don't have enough credits for the files." and nothing charged. |
+
+### TODO-92 Download your data: another user's data is not in it
+
+**Purpose:** nothing of anyone else's is in your export, and nothing the site keeps for itself (issue #416).
+**Preconditions:** TODO-90 and TODO-91 have run; `qa.broke` has a task titled `BROKE SECRET TASK`, a comment `BROKE SECRET COMMENT` and a file `broke-secret.png`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Search the whole zip of `qa.user`'s export (every `.json`, the workbooks' text and the file names) for `BROKE SECRET`. | Not found anywhere. |
+| 2 | Search it for a reminder's push endpoint, a hash of a password, `session` and a JWT (`eyJ`). | Not found (see the README's "HELD BUT NOT EXPORTED"). |
+
 ## Out of scope
 
 - **Tasks added by email** (and the images in them: an emailed image follows the account's "Shrink new images" setting, `test_inbound_shrink.py`). Mail to the `todo+<code>@` address reaches the site only through SES, which drops it

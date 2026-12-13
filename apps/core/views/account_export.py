@@ -58,6 +58,7 @@ from apps.core.services.account_export.lifecycle import (
     part_name,
 )
 from apps.core.services.account_export.options import (
+    FILES_POSTED_FIELD,
     POSTED_FIELD,
     ExportOptions,
     ParsedOptions,
@@ -118,8 +119,13 @@ class Dialog:
 
 
 def _parse(data: Any) -> ParsedOptions:
-    labels = tuple(exporter.label for exporter in file_apps())
-    return parse_options(data, file_apps=labels, default_apps=labels)
+    exporters = file_apps()
+    labels = tuple(exporter.label for exporter in exporters)
+    # Ticking "Also download files" for the first time offers every app except the ones with a
+    # warning (W-9 files hold full taxpayer IDs): those are ticked by the user, who then sees the
+    # warning, never by a default.
+    defaults = tuple(exporter.label for exporter in exporters if not exporter.warning)
+    return parse_options(data, file_apps=labels, default_apps=defaults)
 
 
 def _option_fields(options: ExportOptions) -> list[tuple[str, str]]:
@@ -135,6 +141,7 @@ def _option_fields(options: ExportOptions) -> list[tuple[str, str]]:
         if on:
             fields.append((name, '1'))
     if options.files:
+        fields.append((FILES_POSTED_FIELD, '1'))
         fields += [('file_app', label) for label in options.apps]
     return fields
 
