@@ -28,7 +28,6 @@
                 v-if="part.href"
                 :href="part.href"
                 class="rounded-sm font-semibold underline underline-offset-2 focus-ring"
-                rel="noopener"
               >{{ part.text }}</a>
               <template v-else>{{ part.text }}</template>
             </template>
@@ -44,6 +43,27 @@ import { ChevronDown } from '@lucide/vue'
 import { faqs } from '~/data/faq'
 
 const { privacyUrl, termsUrl } = useSite()
+
+/**
+ * A link to an item (`/#phone-app`) opens it, on arrival and when the address changes. Without
+ * scripts the browser still scrolls to the question, which is then closed.
+ */
+function openTarget() {
+  let id = ''
+  try {
+    id = decodeURIComponent(location.hash.slice(1))
+  } catch {
+    return
+  }
+  const target = id ? document.getElementById(id) : null
+  if (target instanceof HTMLDetailsElement && target.closest('#faq')) target.open = true
+}
+
+onMounted(() => {
+  openTarget()
+  window.addEventListener('hashchange', openTarget)
+})
+onBeforeUnmount(() => window.removeEventListener('hashchange', openTarget))
 
 const URL_PATTERN = /(https?:\/\/[\w.~/-]*[\w~/-])/
 

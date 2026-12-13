@@ -26,8 +26,10 @@ export const faqs: FaqItem[] = [
       'Yes. Creating an account is free, new accounts start with free credits, and a lot of ZipTrigo '
       + 'costs nothing at all, like World Time, QR codes and sending files. Credits go only on things '
       + 'that cost us something, like AI reading or storing files, and you see the price before you '
-      + 'use them. When credits run low, the things that use them pause and you are told, so you can '
-      + 'top up when you want to. The free parts keep working.',
+      + 'use them. When your credits run out, the things that use them pause and you are told, and '
+      + 'the free parts keep working. Files you have stored are kept for a grace period, and after '
+      + 'that they may be deleted unless you get more credits, so keep your own copies of anything '
+      + 'important.',
   },
   {
     id: 'delete-data',
@@ -35,17 +37,22 @@ export const faqs: FaqItem[] = [
     answer:
       'Yes, it is your data. You can delete what you add in any of the apps, and links you share '
       + 'can be revoked at any time. Some apps keep deleted items in a Trash first, so a mistake can '
-      + 'be undone: in Notes, for example, you can restore them for 30 days. You can also export '
-      + 'everything to CSV, XLSX, PDF or zip files first. The Privacy Policy has the details on how '
-      + 'your data is handled.',
+      + 'be undone: in Notes, for example, you can restore them for 30 days by default. Several apps '
+      + 'also let you export your data first, like receipts and W-9s as spreadsheets or zip files. '
+      + 'To delete your whole account and everything in it, write to the contact address in the '
+      + 'Privacy Policy from the email address of your account, and it is handled within 30 days. '
+      + 'The Privacy Policy has the details on how your data is handled.',
   },
   {
     id: 'data-storage',
     question: 'Where is my data stored?',
     answer:
-      'In your ZipTrigo account, on our servers, with uploaded files in secure storage. Only you can '
-      + 'see what is yours, unless you choose to share a link. Location data is removed from images, and '
-      + 'only the last 4 digits of a taxpayer ID are stored. The Privacy Policy has the details.',
+      'In your ZipTrigo account, on our servers in the United States, with uploaded files in private '
+      + 'storage. Other people only see what you choose to share or send them, and we never sell your '
+      + 'data. Some features send content to AI models to read it, like receipts, W-9s and the title '
+      + 'of a task, as the Privacy Policy explains. Location data is removed from images you add to '
+      + 'notes. A W-9 is stored as you uploaded it, and only the last 4 digits of its taxpayer number '
+      + 'are kept in the W-9 Tracker\'s fields. The Privacy Policy has the details.',
   },
   {
     id: 'one-app',
@@ -63,7 +70,7 @@ export const faqs: FaqItem[] = [
       + 'great in your phone\'s browser, so you can use every app from your phone today.',
   },
   {
-    id: 'why',
+    id: 'why-built',
     question: 'Why did you do this?',
     answer:
       'These apps solve problems I had day to day, and the solutions that exist are usually paid, '
@@ -81,6 +88,22 @@ export const faqs: FaqItem[] = [
       + 'license, at https://github.com/ziptrigo/ziptrigo-apps and anyone is welcome to look at it.',
   },
 ]
+
+/**
+ * Section ids of the home page (`pages/index.vue`, `NavBar.vue`, `FooterSection.vue`), which an FAQ
+ * id must not reuse: an id is unique within a page, and a clash would make the FAQ item impossible
+ * to link to. The build fails if one does.
+ */
+const RESERVED_IDS = ['main', 'apps', 'how', 'why', 'faq', 'mobile-nav', 'footer-apps', 'footer-account']
+
+for (const [index, { id }] of faqs.entries()) {
+  if (RESERVED_IDS.includes(id) || id.endsWith('-title')) {
+    throw new Error(`FAQ id "${id}" is already used by a section of the home page`)
+  }
+  if (faqs.findIndex((item) => item.id === id) !== index) {
+    throw new Error(`FAQ id "${id}" is used twice`)
+  }
+}
 
 /** The FAQ as schema.org `FAQPage` structured data, with the same text the page shows. */
 export function faqPageJsonLd(items: FaqItem[] = faqs) {
