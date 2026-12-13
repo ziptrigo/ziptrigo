@@ -40,6 +40,7 @@ __all__ = [
     'ObjectInfo',
     'S3Storage',
     'get_storage',
+    'is_configured',
     'reset_storage_cache',
     'storage_key',
     'transfer_prefix',
@@ -96,6 +97,12 @@ def get_storage() -> S3Storage:
             ),
         )
     return _storage
+
+
+def is_configured() -> bool:
+    """Whether there is a bucket to talk to: the setting is filled in (or a storage was installed,
+    as tests and the e2e server do). The account data export (issue #416) is off without it."""
+    return _storage is not None or bool(settings.FILE_TRANSFER_S3_BUCKET)
 
 
 def reset_storage_cache() -> None:

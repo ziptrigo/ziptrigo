@@ -9,7 +9,7 @@ falls back to tracking its own offset -- see `S3MultipartWriter`'s docstring), w
 writing directly into that upload possible: the finished zip's total size is never needed up front.
 """
 
-from typing import IO
+from typing import IO, Protocol
 
 from .storage import S3Storage
 
@@ -115,7 +115,13 @@ class S3MultipartWriter:
         self._storage.abort_multipart_upload(self._key, self._upload_id)
 
 
-def copy_stream(src: IO[bytes], dest: IO[bytes]) -> None:
+class BytesSink(Protocol):
+    """Anything bytes can be written to: a zip entry, or a wrapper that hashes what goes in."""
+
+    def write(self, data: bytes, /) -> object: ...
+
+
+def copy_stream(src: IO[bytes], dest: BytesSink) -> None:
     """Copy `src` into `dest` a chunk at a time, closing `src` when done (or on failure)."""
     try:
         while True:

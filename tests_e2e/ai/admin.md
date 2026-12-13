@@ -1274,6 +1274,23 @@ ADM-40, or ones made in the shell).
 | 9 | `/admin/core/scheduledjob/` after they ran (run them from a shell as in ADM-49). | `notes.meter_storage`, `notes.cleanup_uploads`, `notes.purge_kept_originals` and `notes.resume_shrinks`, each with a plain-words description. |
 | 10 | Take down the note (ADM-61) and open its share link and an image address as a visitor. | The neutral page for both; the images are still listed in the admin. |
 
+### ADM-82 Data exports in the admin
+
+**Purpose:** staff can see who asked for an export and in what state, never the zips or their keys, and a superuser can delete one early (issue #416).
+**Preconditions:** Session A (`qa.admin`); at least one export of `qa.user` (ACC-57), one of them ready.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/admin/`, **Core** group. | **Account exports** (View only, no Add). |
+| 2 | `/admin/core/accountexport/`. | Columns id, user, status, file count, total bytes, part count, charged and refunded credits, created and expires. Filters status and created; search by user email. No **Add**. |
+| 3 | Open the ready export. | Everything read-only, no Save, no Delete; the options and charges as data; the **Last error (type only)** field; a table of its zips (number, size, files, built) with **no storage key** (nothing starting `transfers/account-exports/`) and no download link for staff. |
+| 4 | Select it in the list, choose the action **Delete selected exports** and Go. | "Deleted 1 export(s)." The export's status is **Deleted**; its History shows "Deleted the export early: its zip files were removed." The owner's page for it is now a 404 and the zips are gone from the bucket (shell step: the prefix `transfers/account-exports/<user id>/` is empty). |
+| 5 | Select an export that is still being prepared (ACC-60 step 1) and run the action. | "Deleted 0 export(s). 1 could not be deleted (still being prepared, or already deleted)." and it is untouched. |
+| 6 | Sign in as a staff user who is not a superuser (add one in **Users**, giving the view permission of Account exports) and open the list. | The list shows, but there is no **Delete selected exports** action. |
+| 7 | `/admin/core/scheduledjob/`. | `core.purge_account_exports` (daily) and `core.retry_account_exports` (every 5 minutes), each with a plain-words description. |
+| 8 | `/admin/core/coresettings/`. | **Data export: zip size (bytes)** (1073741824, between 10 MB and 1 GB) and **Data export: keep for (days)** (7, between 1 and 30). Enter `5` bytes and Save: a validation error under the field, nothing saved. Restore the values. |
+| 9 | Delete the user `qa.user` from the admin when they have a ready export (note the user's id first). | The delete confirmation lists the user's exports and does not refuse for permissions (they go with the user). The zips under `transfers/account-exports/<user id>/` are deleted too, by a queued task: (shell step) the prefix is empty a moment later (on this server tasks run at once); a task that fails is tried again 5 minutes, 30 minutes, 2 hours and 6 hours later and then logged. |
+
 ## Out of scope
 
 - The JWT API endpoints the admin uses or mirrors (`POST /api/billing/users/{id}/credits` and its `billing.add_credittransaction`

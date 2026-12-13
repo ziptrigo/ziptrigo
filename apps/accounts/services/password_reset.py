@@ -40,6 +40,7 @@ from django.urls import reverse
 from ninja_jwt.exceptions import TokenError
 from ninja_jwt.settings import api_settings
 
+from apps.core.services.account_export import code as export_code
 from apps.core.services.email import EmailBackendClass, get_email_backend, send_email
 from apps.core.services.queue import enqueue_after_commit
 
@@ -137,6 +138,7 @@ class PasswordResetService:
                 user.password = current.password
                 # Pending sign-in codes and links predate the reset: retire them.
                 login_otp.invalidate_pending(current.email)
+                export_code.invalidate_pending(current)
                 if sent_to == current.email and not current.email_confirmed:
                     # Conditional on the address still being the one the link went to, so an
                     # email change that lands between the page load and this write can't be

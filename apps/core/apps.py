@@ -27,6 +27,25 @@ class CoreConfig(AppConfig):
             _forget_push_subscription, weak=False, dispatch_uid='core.push.logout'
         )
 
+        # What `core` adds to the account-wide data export (issue #416).
+        from . import account_export, account_export_exporter
+
+        account_export.register(account_export_exporter.EXPORTER)
+
+        # Deleting a user deletes their `AccountExport` rows by cascade, so the daily purge could
+        # never find their zips again: they are deleted by a queued task, once the deletion has
+        # committed. The sender is the lazy `AUTH_USER_MODEL` string (`core` can't import
+        # `accounts`), and `weak=False` as for the other products' receivers.
+        from django.conf import settings
+        from django.db.models.signals import pre_delete
+
+        pre_delete.connect(
+            _delete_account_export_zips,
+            sender=settings.AUTH_USER_MODEL,
+            weak=False,
+            dispatch_uid='core.account_export.delete_zips_on_user_delete',
+        )
+
         self._register_jobs()
 
     def _register_jobs(self):
@@ -84,6 +103,32 @@ class CoreConfig(AppConfig):
         )
         register_job(
             JobSpec(
+                name='core.purge_account_exports',
+                func=jobs.purge_account_exports,
+                description=(
+                    'Marks the "Download your data" exports that are past their retention '
+                    'expired and deletes their zip files, and finishes deleting the files of '
+                    'exports that ended earlier.'
+                ),
+                interval=timedelta(hours=24),
+                lease=timedelta(hours=1),
+            )
+        )
+        register_job(
+            JobSpec(
+                name='core.retry_account_exports',
+                func=jobs.retry_account_exports,
+                description=(
+                    'Resumes the "Download your data" builds nobody is working on (a worker '
+                    'that died, a part whose retry is due), and fails and refunds one whose '
+                    'attempts are spent or whose storage is gone.'
+                ),
+                interval=timedelta(minutes=5),
+                lease=timedelta(minutes=10),
+            )
+        )
+        register_job(
+            JobSpec(
                 name='core.clear_expired_sessions',
                 func=jobs.clear_expired_sessions,
                 description=(
@@ -93,6 +138,23 @@ class CoreConfig(AppConfig):
                 interval=timedelta(hours=24),
                 lease=timedelta(hours=1),
             )
+        )
+
+
+def _delete_account_export_zips(sender, instance, **kwargs):
+    """`pre_delete(User)` receiver: queue the deletion of the user's data export zips on commit
+    (`services.account_export.lifecycle.delete_user_exports`, retried with a backoff). Never
+    raises: deleting a user must not fail over it."""
+    import logging
+
+    from .services.account_export import lifecycle
+    from .services.queue import enqueue_after_commit
+
+    try:
+        enqueue_after_commit(lifecycle.delete_user_exports, str(instance.pk))
+    except Exception:
+        logging.getLogger(__name__).exception(
+            'Could not queue deletion of the data export zips of user %s', instance.pk
         )
 
 

@@ -1,0 +1,14 @@
+{% autoescape off %}Hi {{ greeting_name }},
+
+Your data export is ready: {{ part_count }} zip file{{ part_count|pluralize }}{% if file_count %}, with {{ file_count }} stored file{{ file_count|pluralize }}{% endif %}.
+
+It is available to download until {{ expires }} UTC. Then it is deleted.
+
+Download it from your exports page (you need to be signed in):
+{{ export_url }}
+
+The export holds everything the site keeps about your account, including the addresses of links you shared. Keep it safe and delete it when you are done.
+
+--
+The ZipTrigo Team
+{% endautoescape %}

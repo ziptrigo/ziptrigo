@@ -684,6 +684,19 @@ owner's session in another context; the bell empty of `Shared note` notices.
 | 2 | Add credits (admin: 100 credits to `qa.user`), open the bell again. | The notice is gone. |
 | 3 | Run NOTES-39 step 6. | No new notice. |
 
+### NOTIF-43 Your data export is ready
+
+**Purpose:** one in-app notice per export, to its page, never to a file (issue #416).
+**Preconditions:** `qa.user`; ACC-57 has run.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the bell. | **Your data export is ready**, body "Your data is in 1 zip file. Available until `<date>`." (`<date>` 7 days ahead, in the account's date format). |
+| 2 | Click it. | `/account/export/<id>/`, the notice marked opened and gone from the dropdown. |
+| 3 | Start a second export. | Still one notice per export (the first stays: they have different keys). |
+| 4 | (shell step) Fail an export: mark one building, then `python tests_e2e/ai/manage.py shell -c "from apps.core.models import AccountExport; from apps.core.services.account_export import lifecycle; e = AccountExport.objects.latest('created_at'); AccountExport.objects.filter(pk=e.pk).update(status='building'); lifecycle.fail_export(e.pk, 'test')"`. | **Your data export could not be prepared**, body "Something went wrong, so we couldn't make your zip files." (no refund line: a data-only export is free). Its page says "We couldn't prepare your data." |
+| 5 | Dismiss and mark read as for any notice. | As NOTIF-02. |
+
 ## Out of scope
 
 - Real inbound email to `todo+` addresses through SES (NOTIF-18 runs the same ingest on a local

@@ -1,0 +1,13 @@
+{% autoescape off %}Hi {{ greeting_name }},
+
+Use this code to download your ZipTrigo data:
+
+{{ code }}
+
+It works once and expires in {{ expiry_text }}.
+
+If you did not ask to download your data, you can ignore this email: nothing is prepared without the code. Someone may be using your signed-in session, so consider changing your password.
+
+--
+The ZipTrigo Team
+{% endautoescape %}

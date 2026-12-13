@@ -10,9 +10,12 @@ from urllib.parse import urlsplit
 from django import forms
 from django.contrib import admin, messages
 
+from .admin_log import log_change
 from .admin_singleton import SingletonSettingsAdmin
 from .admin_site import custom_admin_site
 from .models import (
+    AccountExport,
+    AccountExportPart,
     CoreSettings,
     EmailVerification,
     Notification,
@@ -382,7 +385,116 @@ class PushActionAdmin(admin.ModelAdmin):
         return False
 
 
+class AccountExportPartInline(admin.TabularInline):
+    """The zips of an export, read-only and without their object keys."""
+
+    model = AccountExportPart
+    extra = 0
+    can_delete = False
+    fields = ['number', 'size_bytes', 'file_count', 'built_at']
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+
+class AccountExportAdmin(admin.ModelAdmin):
+    """ "Download your data" exports (issue #416): who asked, with which options, the credits
+    charged and refunded and where a build is. Read-only: an export's zips and rows go through
+    `services.account_export.lifecycle`. **No download for staff, and no object keys**: the zips hold
+    everything about an account. A failed build shows only the type of its error (the text can
+    name keys). The one action, **Delete selected exports** (superusers: it ends an export early,
+    deleting its zips now; no refund), logs to the History of each."""
+
+    list_display = [
+        'id',
+        'user',
+        'status',
+        'file_count',
+        'total_bytes',
+        'part_count',
+        'charged_credits',
+        'refunded_credits',
+        'created_at',
+        'expires_at',
+    ]
+    list_filter = ['status', 'created_at']
+    search_fields = ['id', 'user__email']
+    list_select_related = ['user']
+    date_hierarchy = 'created_at'
+    inlines = [AccountExportPartInline]
+    actions = ['delete_selected_exports']
+    fields = [
+        'id',
+        'user',
+        'status',
+        'options',
+        'charges',
+        'file_count',
+        'total_bytes',
+        'part_count',
+        'skipped_count',
+        'charged_credits',
+        'refunded_credits',
+        'attempts',
+        'error_type',
+        'created_at',
+        'ready_at',
+        'expires_at',
+    ]
+    readonly_fields = fields
+
+    @admin.display(description='Last error (type only)')
+    def error_type(self, obj: AccountExport) -> str:
+        return obj.last_error.partition(':')[0] if obj.last_error else ''
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_export_permission(self, request) -> bool:
+        return bool(request.user.is_superuser)
+
+    @admin.action(description='Delete selected exports', permissions=['delete_export'])
+    def delete_selected_exports(self, request, queryset):
+        from .services.account_export import lifecycle
+
+        deleted: list[AccountExport] = []
+        skipped = 0
+        for export in queryset.select_related('user'):
+            try:
+                if lifecycle.delete_export(export):
+                    deleted.append(export)
+                else:
+                    skipped += 1
+            except Exception:  # still being prepared (or storage trouble): left alone
+                skipped += 1
+        log_change(request, deleted, 'Deleted the export early: its zip files were removed.')
+        self.message_user(
+            request,
+            f'Deleted {len(deleted)} export(s).'
+            + (
+                f' {skipped} could not be deleted (still being prepared, or already deleted).'
+                if skipped
+                else ''
+            ),
+            level=messages.SUCCESS if deleted else messages.WARNING,
+        )
+
+
 custom_admin_site.register(ScheduledJob, ScheduledJobAdmin)
+custom_admin_site.register(AccountExport, AccountExportAdmin)
 custom_admin_site.register(CoreSettings, CoreSettingsAdmin)
 custom_admin_site.register(EmailVerification, EmailVerificationAdmin)
 custom_admin_site.register(RateLimitCounter, RateLimitCounterAdmin)

@@ -1,0 +1,32 @@
+{% comment %}
+The account page's "Your data" section (issue #416), `{% account_export_section %}`: core's, included by
+`accounts/account.html` (a template tag, not an import: `core` knows no accounts). The button fetches the dialog into
+#account-export-modal (the `fragmentModal` component, loaded here as a classic script unless the App actions blocks above already did, so its `alpine:init` listener
+exists before the deferred Alpine starts). While the feature is off (no storage registered, or the bucket is not set up) the
+section says so. The "Delete account" section of #417 goes below this one.
+{% endcomment %}
+{% load static %}
+{% if load_modal_script %}<script src="{% static 'core/js/fragment_modal.js' %}"></script>{% endif %}
+<section class="mb-8" id="your-data">
+  <h2 class="text-xl font-semibold mb-4 pb-2 border-b border-gray-200 dark:border-gray-700">Your data</h2>
+  <p class="text-sm text-gray-600 dark:text-gray-300">
+    Download everything the site holds about your account (your profile, credits, notifications, feedback and each app's data) as a zip, in JSON, a spreadsheet or both. You can add the files you stored too.
+  </p>
+  {% if enabled %}
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    <button type="button" id="account-export-open"
+            hx-get="{% url 'core:account-export-new' %}" hx-target="#account-export-modal" hx-swap="innerHTML" hx-disabled-elt="this"
+            class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
+      <i class="fas fa-file-zipper mr-2" aria-hidden="true"></i>Download your data
+    </button>
+    <a href="{% url 'core:account-exports' %}" class="text-sm text-sage-600 dark:text-sage-300 hover:underline">Your exports</a>
+  </div>
+  {% else %}
+  <p class="mt-3 text-sm text-gray-600 dark:text-gray-300" data-export-off>
+    Downloading your data isn't available on this site right now. You can still ask for a copy by writing to {{ contact_email }} from your account's email address.
+  </p>
+  {% if has_exports %}<p class="mt-2 text-sm"><a href="{% url 'core:account-exports' %}" class="text-sage-600 dark:text-sage-300 hover:underline">Your exports</a></p>{% endif %}
+  {% endif %}
+  {# Where the "Download your data" dialog is loaded. #}
+  <div id="account-export-modal"></div>
+</section>

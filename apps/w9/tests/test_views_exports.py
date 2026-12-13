@@ -91,7 +91,8 @@ class TestAccountActions:
         assert reverse('w9:exports') in block and 'Your exports' in block
 
     def test_it_sits_next_to_receipts_and_todo_without_colliding(self, web, three):
-        content = web.get(reverse('accounts:account')).content.decode()
+        # The apps' blocks only: the page's next section ("Your data", core's) comes after them.
+        content = web.get(reverse('accounts:account')).content.decode().split('id="your-data"')[0]
         blocks = {
             label: content.split(f'data-app-actions="{label}"')[1].split('data-app-actions="')[0]
             for label in ('receipts', 'todo', 'w9')

@@ -19,6 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.datetime_format import utc_date_time
+from apps.core.services.account_export import code as export_code
 from apps.core.services.email import send_email
 from apps.core.services.queue import enqueue_after_commit
 
@@ -40,6 +41,8 @@ def change_password(user: User, new_password: str) -> None:
     user.save(update_fields=['password'])
     # A sign-in code or link emailed before the change is access the owner just secured against.
     login_otp.invalidate_pending(user.email)
+    # ... and an emailed code to download the account's data (issue #416).
+    export_code.invalidate_pending(user)
     enqueue_after_commit(send_password_changed_email, str(user.pk), timezone.now().isoformat())
 
 

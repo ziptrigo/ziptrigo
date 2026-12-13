@@ -12,7 +12,7 @@ One file per area, plus the preflight that runs before any of them:
 |---|---|
 | [`preflight.md`](preflight.md) | **Run first.** The database, S3 (Floci) and SMTP/IMAP checks, and the mailbox page |
 | [`core.md`](core.md) | Site shell: landing page, navigation, footer, error pages, theming, mobile layout |
-| [`accounts.md`](accounts.md) | Register, email confirmation, login/logout, forgot/reset/change password, account settings, deletion |
+| [`accounts.md`](accounts.md) | Register, email confirmation, login/logout, forgot/reset/change password, account settings, "Your data" (download everything the account holds), deletion |
 | [`billing.md`](billing.md) | Credit balance, the credits history page, promo codes, welcome credits |
 | [`notifications.md`](notifications.md) | The header bell, its dropdown, the notifications page, every event that creates one, and Web Push |
 | [`emails.md`](emails.md) | Every email the site sends: delivery, subject, body, escaping and every link in it |

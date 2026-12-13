@@ -15,7 +15,7 @@ class AccountsConfig(AppConfig):
         from django.contrib.auth import get_user_model
         from django.db.models.signals import post_save
 
-        from . import checks  # noqa: F401
+        from . import account_export, checks  # noqa: F401
 
         post_save.connect(
             _announce_new_account,
@@ -23,6 +23,9 @@ class AccountsConfig(AppConfig):
             dispatch_uid='accounts.announce_new_account',
             weak=False,
         )
+        # "Download your data" (issue #416): the profile, and how a correct emailed code confirms
+        # an address (`core` can't import this app).
+        account_export.register()
         self._register_jobs()
 
     def _register_jobs(self):
