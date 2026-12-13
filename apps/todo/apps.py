@@ -36,6 +36,11 @@ class TodoConfig(AppConfig):
 
         kept_originals.register(KEPT_ORIGINALS)
 
+        # "Download your data" (issue #416): the tasks, their files and the settings.
+        from . import account_export
+
+        account_export.register()
+
         self._register_jobs()
         self._connect_signals()
         self._register_push_answers()
