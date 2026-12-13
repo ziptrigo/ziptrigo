@@ -57,6 +57,40 @@
       </ul>
     </section>
 
+    <!-- Below the first screen, so every picture can load lazily. An app without screenshots skips this. -->
+    <section v-if="app.screenshots?.length" class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="screenshots">
+      <h2 id="screenshots" class="text-2xl font-semibold tracking-tight">See it in action</h2>
+      <ul class="mt-8 space-y-12">
+        <li v-for="shot in app.screenshots" :key="shot.src">
+          <figure class="mx-auto w-fit max-w-full">
+            <!-- The link opens the full-size file; for an animation, its still. -->
+            <a
+              :href="shot.stillSrc ?? shot.src"
+              target="_blank"
+              rel="noopener"
+              class="card block overflow-hidden p-2 transition hover:shadow-lg focus-ring"
+            >
+              <picture>
+                <!-- Visitors who ask for reduced motion get the still instead of the animation. -->
+                <source v-if="shot.stillSrc" media="(prefers-reduced-motion: reduce)" :srcset="shot.stillSrc" type="image/webp" />
+                <img
+                  :src="shot.src"
+                  :alt="shot.alt"
+                  :width="shot.width"
+                  :height="shot.height"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-auto max-w-full rounded-2xl bg-white"
+                />
+              </picture>
+              <span class="sr-only">(opens the full-size picture in a new tab)</span>
+            </a>
+            <figcaption v-if="shot.caption" class="mt-3 text-center text-sm opacity-85">{{ shot.caption }}</figcaption>
+          </figure>
+        </li>
+      </ul>
+    </section>
+
     <section class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="cost">
       <h2 id="cost" class="text-2xl font-semibold tracking-tight">What it costs</h2>
       <div class="card mt-8 grid gap-6 p-6" :class="app.paid.length ? 'md:grid-cols-2' : ''">

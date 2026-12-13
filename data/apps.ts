@@ -27,6 +27,27 @@ export interface Feature {
   text: string
 }
 
+/**
+ * A real screenshot of the app (light theme, made-up sample data, no personal details) shown on
+ * the app's page. Files live in `public/screenshots/<slug>/` as WebP; `width` and `height` are
+ * the file's own size, so the browser reserves the space before it loads.
+ */
+export interface Screenshot {
+  /** Path of the image, `/screenshots/<slug>/<name>.webp`. */
+  src: string
+  /** What the picture shows, for people who can't see it. */
+  alt: string
+  width: number
+  height: number
+  /** One short line under the picture. */
+  caption?: string
+  /**
+   * Set when `src` is an animation: a still of the same size, shown instead to visitors who
+   * ask for reduced motion (`prefers-reduced-motion: reduce`) and opened as the full-size image.
+   */
+  stillSrc?: string
+}
+
 export interface ZipTrigoApp {
   slug: string
   name: string
@@ -41,6 +62,8 @@ export interface ZipTrigoApp {
   useCases: string[]
   free: string[]
   paid: string[]
+  /** Optional: an app without screenshots simply has no "See it in action" section. */
+  screenshots?: Screenshot[]
 }
 
 export const apps: ZipTrigoApp[] = [
@@ -87,6 +110,22 @@ export const apps: ZipTrigoApp[] = [
     ],
     free: ['Sending a transfer', 'Requesting files from others', '"Download all" as a zip'],
     paid: ['Keeping files available: a small daily storage charge, by size, while a transfer is active'],
+    screenshots: [
+      {
+        src: '/screenshots/file-transfer/send.webp',
+        alt: 'The Send files page with three files uploaded, a title, a recipient and a message, and the expiry, download limit and password fields filled in.',
+        width: 780,
+        height: 1230,
+        caption: 'Choose how long the link lives, how many downloads it allows and whether it needs a password.',
+      },
+      {
+        src: '/screenshots/file-transfer/download.webp',
+        alt: 'A download page titled Weekend trip photos, listing four files with Preview and Download buttons and a Download all (.zip) button.',
+        width: 680,
+        height: 644,
+        caption: 'What the recipient sees: previews, one-click downloads and a single zip of everything.',
+      },
+    ],
   },
   {
     slug: 'notes',
@@ -131,6 +170,22 @@ export const apps: ZipTrigoApp[] = [
     ],
     free: ['Your first notes, for as long as they live', 'Tags, history, sharing, search and saved filters'],
     paid: ['Notes beyond the free ones, with a yearly renewal', 'Storing images, by size'],
+    screenshots: [
+      {
+        src: '/screenshots/notes/editor.webp',
+        alt: 'The note editor with the Markdown text on the left and the formatted preview on the right: a heading, a numbered list, a table and a checklist.',
+        width: 1280,
+        height: 1062,
+        caption: 'Write in Markdown and see the result as you type.',
+      },
+      {
+        src: '/screenshots/notes/note.webp',
+        alt: 'A saved note with a tag, buttons for Share, History, Duplicate, Download, Copy and Archive, and the formatted meeting notes below.',
+        width: 1280,
+        height: 968,
+        caption: 'Sharing, history, tags and the archive are one click away.',
+      },
+    ],
   },
   {
     slug: 'todo',
@@ -175,6 +230,22 @@ export const apps: ZipTrigoApp[] = [
     ],
     free: ['A monthly allowance of tasks', 'Projects, reminders, comments, search and the activity log'],
     paid: ['Tasks beyond the monthly allowance', 'Storing attached files, by size'],
+    screenshots: [
+      {
+        src: '/screenshots/todo/tasks.webp',
+        alt: 'The All tasks list with nine tasks, showing due dates, a monthly repeat, priorities, labels, projects and states such as In progress, Blocked and On hold.',
+        width: 1280,
+        height: 1120,
+        caption: 'Due dates, repeats, priorities, labels and states at a glance.',
+      },
+      {
+        src: '/screenshots/todo/project.webp',
+        alt: 'A project called Website redesign split into the sections Design, Build and Launch, each with its tasks.',
+        width: 1280,
+        height: 1160,
+        caption: 'Projects with sections keep bigger jobs together, and a task waiting on another shows as Blocked.',
+      },
+    ],
   },
   {
     slug: 'receipts',
@@ -223,6 +294,22 @@ export const apps: ZipTrigoApp[] = [
       'Auto-crop, and zip exports of every file',
       'Storing files, by size',
     ],
+    screenshots: [
+      {
+        src: '/screenshots/receipts/receipt.webp',
+        alt: 'A receipt\'s page: the picture of the receipt on the left, and its vendor, date, amount, currency, category and payment method on the right.',
+        width: 1080,
+        height: 1005,
+        caption: 'The picture next to the vendor, date, amount and category, all of them editable.',
+      },
+      {
+        src: '/screenshots/receipts/reports.webp',
+        alt: 'The Reports page: the total and the number of receipts for this year, and a table of totals by vendor with a share bar for each, with buttons to download XLSX, CSV or PDF.',
+        width: 940,
+        height: 780,
+        caption: 'Totals by vendor or category for any period, as XLSX, CSV or PDF.',
+      },
+    ],
   },
   {
     slug: 'short-urls',
@@ -266,6 +353,22 @@ export const apps: ZipTrigoApp[] = [
       'Extras, once per link: a custom alias, a password, detailed statistics',
       'Active links beyond the free number',
     ],
+    screenshots: [
+      {
+        src: '/screenshots/short-urls/links.webp',
+        alt: 'The list of short links with each one\'s destination, title, tags, status and number of clicks.',
+        width: 920,
+        height: 730,
+        caption: 'Every link with its destination, tags and click count.',
+      },
+      {
+        src: '/screenshots/short-urls/stats.webp',
+        alt: 'The statistics page of a link: clicks and unique visitors, a bar chart of clicks over time, and the top referrers and countries.',
+        width: 920,
+        height: 940,
+        caption: 'Clicks and unique visitors over time, with the top referrers and countries.',
+      },
+    ],
   },
   {
     slug: 'qr-codes',
@@ -298,6 +401,22 @@ export const apps: ZipTrigoApp[] = [
     useCases: ['A restaurant menu', 'Business cards and posters', 'Wi-Fi details or a contact card'],
     free: ['Creating, editing and downloading QR codes', 'Scan counts', 'Sharing by link or email'],
     paid: [],
+    screenshots: [
+      {
+        src: '/screenshots/qr-codes/codes.webp',
+        alt: 'The QR codes list: four codes, each with a small picture of the code, its name and what it encodes.',
+        width: 920,
+        height: 580,
+        caption: 'All your codes in one list, from web addresses to Wi-Fi details and contact cards.',
+      },
+      {
+        src: '/screenshots/qr-codes/share.webp',
+        alt: 'A shared QR code page: a large QR code for a restaurant menu, a Download PNG button and the address the code leads to.',
+        width: 700,
+        height: 750,
+        caption: 'A share link shows anyone the code, with a download button and no account needed.',
+      },
+    ],
   },
   {
     slug: 'world-time',
@@ -330,6 +449,23 @@ export const apps: ZipTrigoApp[] = [
     useCases: ['Scheduling a call across continents', 'Keeping family abroad in view', 'Planning travel'],
     free: ['Everything: World Time is free'],
     paid: [],
+    screenshots: [
+      {
+        src: '/screenshots/world-time/grid-select.webp',
+        stillSrc: '/screenshots/world-time/grid.webp',
+        alt: 'The hours of one day for six cities side by side. A two-hour range is picked on New York\'s row and highlighted in every city, and the local times of that range are listed below.',
+        width: 1160,
+        height: 1145,
+        caption: 'Click or drag across the hours to pick a time and see it in every city.',
+      },
+      {
+        src: '/screenshots/world-time/event.webp',
+        alt: 'A shared event page: the start and end in the visitor\'s own time zone, then the same time range in New York, São Paulo, London, Berlin, Mumbai and Tokyo.',
+        width: 800,
+        height: 810,
+        caption: 'Anyone with the link sees the event in their own time zone.',
+      },
+    ],
   },
   {
     slug: 'w9-tracker',
@@ -377,6 +513,22 @@ export const apps: ZipTrigoApp[] = [
       'The CSV export',
     ],
     paid: ['Reading a W-9 with AI', 'Zip exports of every form', 'Storing files, by size'],
+    screenshots: [
+      {
+        src: '/screenshots/w9-tracker/w9s.webp',
+        alt: 'The W-9 Tracker list with three W-9s, each with its signing date, the total of that vendor\'s receipts this year and its status: two waiting to be sent and one already sent to accounting.',
+        width: 1040,
+        height: 530,
+        caption: 'Every W-9 with its vendor, its signing date and what you paid that vendor this year.',
+      },
+      {
+        src: '/screenshots/w9-tracker/missing.webp',
+        alt: 'The Missing W-9 tab: three vendors with receipts this year and no W-9 on file, each with Request W-9, Upload W-9 and Not needed buttons.',
+        width: 1040,
+        height: 630,
+        caption: 'Vendors you paid but have no W-9 for yet, with one click to request or upload it.',
+      },
+    ],
   },
 ]
 
