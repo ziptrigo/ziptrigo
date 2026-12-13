@@ -4,7 +4,7 @@ schema and the streams that produce it. See the package docstring for the rule t
 from collections.abc import Iterator
 
 from django.conf import settings
-from django.db.models import Prefetch
+from django.db.models import F, Prefetch
 from django.urls import reverse
 
 from apps.core import account_export as registry
@@ -28,6 +28,8 @@ from ..models import (
     W9NotNeeded,
     W9Request,
     W9Share,
+    W9ShareDownload,
+    W9ShareRecipient,
     W9VendorEmail,
 )
 from ..models.decision import Decision
@@ -163,8 +165,19 @@ def _shares(context: registry.ExportContext) -> Iterator[registry.Record]:
     queryset = (
         W9Share.objects.filter(user=context.user)
         .prefetch_related(
-            'recipients',
-            'downloads',
+            # Only the exported columns: a download's IP is never even read.
+            Prefetch(
+                'recipients',
+                queryset=W9ShareRecipient.objects.only(
+                    'id', 'share', 'email', 'last_sent_at', 'created_at'
+                ),
+            ),
+            Prefetch(
+                'downloads',
+                queryset=W9ShareDownload.objects.only(
+                    'id', 'share', 'form', 'is_zip', 'label', 'email', 'created_at'
+                ),
+            ),
             Prefetch('forms', queryset=W9Form.objects.only('id').order_by('created_at', 'pk')),
         )
         .order_by('created_at', 'pk')
@@ -207,7 +220,13 @@ def _shares(context: registry.ExportContext) -> Iterator[registry.Record]:
 
 
 def _requests(context: registry.ExportContext) -> Iterator[registry.Record]:
-    for request in W9Request.objects.filter(user=context.user).order_by('created_at', 'pk'):
+    queryset = (
+        W9Request.objects.filter(user=context.user)
+        # Whether the W-9 it names is in `forms.json` (an upload still in flight is not).
+        .annotate(form_uploaded=F('form__uploaded'))
+        .order_by('created_at', 'pk')
+    )
+    for request in queryset:
         yield {
             'id': str(request.pk),
             'url': _request_url(request),
@@ -220,7 +239,7 @@ def _requests(context: registry.ExportContext) -> Iterator[registry.Record]:
             'expires_at': iso(request.expires_at),
             'revoked_at': iso(request.revoked_at),
             'fulfilled_at': iso(request.fulfilled_at),
-            'form_id': text(request.form_id),
+            'form_id': text(request.form_id) if request.form_uploaded else None,
             'last_sent_at': iso(request.last_sent_at),
             'created_at': iso(request.created_at),
         }
@@ -298,7 +317,12 @@ FORM_SCHEMA = s.obj(
             'files were not downloaded.',
         ),
         'vendor_id': s.integer(nullable=True, description='See vendors/vendors.json.'),
-        'vendor': s.string(nullable=True),
+        'vendor': s.string(
+            nullable=True,
+            description='The vendor name as the site shows it in W-9 Tracker: text shaped like a '
+            'taxpayer ID is masked, so it can read differently from vendors/vendors.json, which '
+            'has the name as stored.',
+        ),
         'vendor_vetted': s.boolean(),
         'legal_name': s.string(),
         'business_name': s.string(),
@@ -416,7 +440,11 @@ REQUEST_SCHEMA = s.obj(
         'expires_at': s.datetime(),
         'revoked_at': s.datetime(nullable=True),
         'fulfilled_at': s.datetime(nullable=True),
-        'form_id': s.uuid(nullable=True, description='The W-9 the vendor uploaded.'),
+        'form_id': s.uuid(
+            nullable=True,
+            description='The W-9 the vendor uploaded, when it is in forms.json (null for an '
+            'upload that was never finished).',
+        ),
         'last_sent_at': s.datetime(nullable=True),
         'created_at': s.datetime(),
     }

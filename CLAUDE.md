@@ -1851,15 +1851,15 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     its raw AI answer or confidence**), `categories`, `inbox` (a single record: the address, accepted senders, default currency,
     auto-crop and shrink choices; `null` for an account that never used Receipts), `inbound_emails` (from, envelope sender,
     subject, outcome, the receipts it made; **no** Gmail forwarding code or link and no stripped `.eml`) and `exports`. Files:
-    every page of every receipt, an emailed body (`email.html`), the Trash's (`Trash/`), at `<vendor>/<date> - <name>` (`Page 2 of
-    3 - ` in front for a merged receipt's pages), kept originals under `Originals/`; refs `receipt:<id>:<page>[:original]`.
+    every page of every receipt, an emailed body (`email.html`), the Trash's (`_Trash/`), at `<vendor>/<date> - <name>` (`Page 2 of
+    3 - ` in front for a merged receipt's pages), kept originals under `_Originals/`; refs `receipt:<id>:<page>[:original]`.
   - **Vendors** (`vendors`, no files): `vendors` with their other names (`aliases[]`, the one for the vendor's own name left
     out, as the API does).
   - **W-9 Tracker** (`w9`; `W9Settings.export_price_per_file`, 3): `forms` (every field, **only `tin_last4`**, and every piece of
     free text through `tin.redact_full_tin`, the file name through `redact_filename`), `decisions`, `not_needed`, `contacts`, `shares`
-    (the link and code in full, the people it went to, who downloaded what **without IP addresses**), `requests` (link in full),
+    (the link and code in full, the people it went to, who downloaded what **without IP addresses**: the children are prefetched with `.only(<exported columns>)`, so an IP is never read), `requests` (link in full; `form_id` is `null` unless that W-9 is in `forms.json`: an upload in flight is not), a vendor's name in `forms` is masked as the site shows it, so it can differ from `vendors.json`,
     `vendor_emails`, `inbox`, `inbound_emails`, `exports`. Files: the paths of the site's own export (`export_plan.plan_export`,
-    `<vendor>/<name> - <signed date>.<ext>`, safe against a taxpayer ID in a name), `Trash/` for the Trash, no kept originals. The
+    `<vendor>/<name> - <signed date>.<ext>`, safe against a taxpayer ID in a name; a live vendor named like a special folder gets ` (1)`), `_Trash/` for the Trash, no kept originals. The
     exporter's `warning` (shown in the dialog when W-9s are ticked and in the README) says the files hold full taxpayer IDs of
     third parties and the zip is not encrypted. Its storage is optional: while `W9_S3_*` is unset `storage()` answers `None` and
     the files are "not available". Held back: abuse reports about requests, the IPs of downloaders, the emailed codes.
@@ -1869,15 +1869,24 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     (+ kept original and where the files are), `labels`, `projects` (with `sections`), `reminders`, `reminder_history`, `activity`
     (the whole log: kind, data, automatic, channel), `references`, `saved_filters` (`include_closed` is the API's name for the stored
     `include_completed`), `settings` (single: also the inbox address), `inbound_emails`, `exports`. Files: every uploaded attachment
-    (a comment's under `comments/`), `<number> - <title>/<name>`, `Trash/`, `Originals/`; refs `attachment:<id>[:original]`.
+    (a comment's under `comments/`), `<number> - <title>/<name>`, `_Trash/`, `_Originals/`; refs `attachment:<id>[:original]`.
   - **Notes** (`notes`; **new** `NotesSettings.export_price_per_file`, 3, migration `0005_export_price`, on the Costs page as
     "Download your data: files"): `notes` (Markdown as stored; the takedown **reason** the owner sees, never the internal note),
     `versions` (the whole history; `editor_name` is the account's name or "Someone", `via_link`), `tags`, `links` (**code and url in
     full**), `saved_filters`, `images`, `settings`. **`extra_files`: every note is a Markdown file `notes/markdown/<title>.md`
-    (`Trash/` for a trashed note), always, whatever formats were ticked**, in which an image the export holds is linked by its
+    (`_Trash/` for a trashed note; a `/` or `\` in the title is `_`, so a note is always one file), always, whatever formats were ticked**, in which an image the export holds is linked by its
     relative path (`![x](../files/<note title>/<name>)`, percent-encoded) and one it does not keeps `image:<id>`; the JSON keeps the
-    Markdown exactly as stored. Files: the images (`<note title>/<name>`, `Trash/`, `Originals/`; refs `image:<id>[:original]`).
+    Markdown exactly as stored. A link is rewritten only as a Markdown image target (`](image:<id>)`, with or without a `"title"`) and falls back to the kept original's path when only originals were ticked. Files: the images (`<note title>/<name>`, `_Trash/`, `_Originals/`; refs `image:<id>[:original]`).
     The images' storage is optional (`NOTES_S3_*`): while unset `storage()` is `None`.
+  - **Query counts** are constant *per chunk*, not per row: a stream using `.iterator(chunk_size=N)` plus `prefetch_related` runs
+    the prefetches once for every chunk, so it adds that many queries per `N` rows (`test_account_export.py::TestRecords::
+    test_the_prefetches_run_once_per_chunk_not_once_per_row` in W-9 pins it past one chunk); the "constant" tests pin that there is no
+    query per row.
+  - **Special folders** (`registry.TRASH_FOLDER` `_Trash`, `ORIGINALS_FOLDER` `_Originals`, `special_folders`, `folder_text`,
+    `unreserved` in `apps/core/account_export.py`): free text (a vendor, a note or task title) is **one** folder, `/` and `\` as
+    `_`, and **can never be the name of those two** (a name equal to either, ignoring case, becomes `name (1)`), so a live vendor or
+    note called `_Trash` is never mistaken for the Trash. Every app builds its paths with these helpers (W-9's `plan_export` paths
+    through `unreserved` on the first, vendor, folder). `Trash` and `Originals` without the underscore are ordinary names.
   - **Common to the files**: the plan is read with `ReceiptsSettings` / `TodoSettings` / `W9Settings` / `NotesSettings` `.load()`
     live, a **frozen (unpaid) account still plans and exports its files** (the data is the user's), storage whose bucket is not
     set up has no files (core records it in `options['unavailable']`, the manifest says `files: {status: unavailable}` and the
@@ -1887,7 +1896,7 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
 - **Revealing "Also download files"** (a fix that came with PR 2, when the first apps with files registered): the "Which files"
   part of the dialog is only rendered while the box is ticked, so a form that ticks it for the first time posts none of its
   boxes. `options.FILES_POSTED_FIELD` (`files_posted`, a hidden input in that part, carried by the code step) says the part was on
-  the page: **without it, a ticked `files` means the defaults** (current files, every app with files, no originals); with it an
+  the page: **without it, a ticked `files` means the defaults** (current files, every app with files **except one with a `warning`**: W-9 Tracker's files hold taxpayer IDs, so the user ticks it on purpose and sees the warning, and no request that never showed the choices can select it; no originals); with it an
   unticked box is off. Tests: `test_registry.py::TestOptions`, `test_views.py`, `tests_e2e/test_account_export.py`.
 - **Tests of the exporters of PR 2:** `apps/<app>/tests/test_account_export.py` for `receipts`, `vendors`, `w9`, `todo` and
   `notes` (the exact fields of each record type; that nothing secret, no IP and no other user's data is in the zip; the trash
@@ -11071,7 +11080,7 @@ Receipts: `models/`, `services/`, `views/`, `forms/`, `templates/w9/`, `static/w
 - **Download your data** (issue #416, PR 2; `account_export/`): W-9 Tracker's exporter holds the forms (only `tin_last4`, free
   text and file names through `tin.redact_full_tin` / `redact_filename`), decisions, "not needed" marks, accounting contacts, shares
   (link and code in full, recipients, downloads **without IPs**), requests (link in full), vendors' request addresses, the inbox,
-  inbound emails and past exports' metadata, and offers every stored W-9 file (its paths are `export_plan.plan_export`'s, `Trash/`
+  inbound emails and past exports' metadata, and offers every stored W-9 file (its paths are `export_plan.plan_export`'s, `_Trash/`
   for the Trash) at `W9Settings.export_price_per_file`, with a `warning` that the files hold full taxpayer IDs and the zip is not
   encrypted. Its optional storage not being set up means no files. See "Download your data" > "The exporters of PR 2". Tests:
   `tests/test_account_export.py`, AI cases W9-85 to W9-87.

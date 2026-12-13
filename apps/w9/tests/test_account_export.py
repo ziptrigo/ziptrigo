@@ -210,6 +210,49 @@ class TestRecords:
         assert download['email'] == 'pat@books.example' and download['form_id'] == str(ready.pk)
         assert set(download) == {'form_id', 'is_zip', 'label', 'email', 'created_at'}
 
+    def test_share_children_are_loaded_without_the_columns_that_are_never_exported(
+        self, funded_user, stocked
+    ):
+        # Structural, not by omission: the IP of a download is not even read from the database.
+        (exporter,) = [e for e in registry.get_exporters() if e.label == 'w9']
+        (record_type,) = [r for r in exporter.record_types if r.name == 'shares']
+        context = registry.ExportContext(
+            user=funded_user, export_id='x', as_of=timezone.now(), paths={}
+        )
+        with CaptureQueriesContext(connection) as captured:
+            assert len(list(record_type.records(context))) == 1
+        downloads = [q['sql'] for q in captured if 'w9_w9sharedownload' in q['sql']]
+        assert downloads and not any('"ip"' in sql for sql in downloads)
+
+    def test_a_requests_form_is_named_only_when_it_is_in_forms_json(
+        self, funded_user, bucket, fake_storage, stocked, northwind
+    ):
+        ready, trashed, share, request = stocked
+        in_flight = create_w9(funded_user, fake_storage, uploaded=False)
+        pending = W9Request.objects.create(
+            user=funded_user,
+            vendor=northwind,
+            vendor_name='Northwind',
+            form=in_flight,
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        done = W9Request.objects.create(
+            user=funded_user,
+            vendor=northwind,
+            vendor_name='Northwind',
+            form=ready,
+            fulfilled_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        zipped = built(funded_user, bucket, 'w9')
+        forms = {row['id'] for row in zipped.json('w9/forms.json')}
+        by_id = {row['id']: row for row in zipped.json('w9/requests.json')}
+        assert str(in_flight.pk) not in forms
+        assert by_id[str(pending.pk)]['form_id'] is None
+        assert str(ready.pk) in forms
+        assert by_id[str(done.pk)]['form_id'] == str(ready.pk)
+        assert by_id[str(request.pk)]['form_id'] is None
+
     def test_a_request_has_its_link_in_full_and_its_state(self, funded_user, bucket, stocked):
         ready, trashed, share, request = stocked
         (row,) = built(funded_user, bucket, 'w9').json('w9/requests.json')
@@ -298,6 +341,29 @@ class TestRecords:
             W9ShareDownload.objects.create(share=share, form=form, email='p@x.example')
         assert count() == few
 
+    def test_the_prefetches_run_once_per_chunk_not_once_per_row(
+        self, funded_user, stocked, northwind
+    ):
+        # `shares` reads in chunks of 200: past one chunk the count grows by exactly the
+        # prefetches (recipients, downloads, forms), never by a query per share.
+        (exporter,) = [e for e in registry.get_exporters() if e.label == 'w9']
+        (shares,) = [r for r in exporter.record_types if r.name == 'shares']
+        context = registry.ExportContext(
+            user=funded_user, export_id='x', as_of=timezone.now(), paths={}
+        )
+
+        def count() -> int:
+            with CaptureQueriesContext(connection) as captured:
+                list(shares.records(context))
+            return len(captured)
+
+        one_chunk = count()
+        expires = timezone.now() + timedelta(days=1)
+        W9Share.objects.bulk_create(
+            [W9Share(user=funded_user, expires_at=expires) for _ in range(200)]
+        )  # 201 shares: a second chunk
+        assert count() == one_chunk + 3
+
 
 class TestFiles:
     def test_every_file_is_offered_with_the_price_and_a_safe_path(
@@ -309,8 +375,38 @@ class TestFiles:
         paths = {entry.ref: entry.path for entry in offer.entries}
         assert set(paths) == {f'w9:{ready.pk}', f'w9:{trashed.pk}'}
         assert paths[f'w9:{ready.pk}'] == 'Northwind/Northwind LLC - 2026-03-04.pdf'
-        assert paths[f'w9:{trashed.pk}'].startswith('Trash/No vendor/')
+        assert paths[f'w9:{trashed.pk}'].startswith('_Trash/No vendor/')
         assert WHOLE_EIN not in ' '.join(paths.values())
+
+    def test_a_vendor_named_like_the_special_folders_is_never_taken_for_them(
+        self, funded_user, fake_storage
+    ):
+        names = ['_Trash', '_originals', 'Trash', 'a/b']
+        forms = {
+            name: create_w9(
+                funded_user,
+                fake_storage,
+                vendor=Vendor.objects.create(user=funded_user, name=name),
+                legal_name='Acme',
+            )
+            for name in names
+        }
+        trashed = create_w9(
+            funded_user,
+            fake_storage,
+            vendor=Vendor.objects.create(user=funded_user, name='Gone'),
+            legal_name='Acme',
+            deleted_at=timezone.now(),
+        )
+        paths = {entry.ref: entry.path for entry in plan(funded_user, 'w9').entries}
+        for name in ('_Trash', '_originals'):
+            first = paths[f'w9:{forms[name].pk}'].split('/')[0]
+            assert first == f'{name} (1)'
+        assert paths[f'w9:{forms["Trash"].pk}'].startswith('Trash/')  # only `_Trash` is special
+        assert paths[f'w9:{forms["a/b"].pk}'].startswith('a_b/')
+        live = [path for ref, path in paths.items() if ref != f'w9:{trashed.pk}']
+        assert not any(path.casefold().startswith(('_trash/', '_originals/')) for path in live)
+        assert paths[f'w9:{trashed.pk}'].startswith('_Trash/Gone/')
 
     def test_there_are_no_originals(self, funded_user, stocked):
         assert plan(funded_user, 'w9', current=False, originals=True).entries == []
@@ -350,7 +446,7 @@ class TestFiles:
         assert path == 'files/Northwind/Northwind LLC - 2026-03-04.pdf'
         assert zipped.names[f'w9/{path}'] == b'%PDF-1.4 NORTHWIND FILE'
         assert zipped.names[f'w9/{rows[str(trashed.pk)]["file"]}'] == b'%PDF-1.4 TRASHED FILE'
-        assert rows[str(trashed.pk)]['file'].startswith('files/Trash/')
+        assert rows[str(trashed.pk)]['file'].startswith('files/_Trash/')
 
     def test_the_warning_is_in_the_readme_when_the_files_are_ticked(
         self, funded_user, bucket, stocked
