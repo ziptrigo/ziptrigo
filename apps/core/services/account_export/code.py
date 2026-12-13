@@ -19,8 +19,12 @@ and one user's code is never looked up for another account.
 - **It confirms an unconfirmed address**, as a password reset does: the code went to that address.
   `core` can't import `accounts`, so the confirmation is the hook accounts registers
   (`apps.core.account_export.set_email_confirmer`, which calls the function the emailed
-  confirmation link uses), so the ready email can go there. An address someone else typed into an
-  account never reaches here with a session: an unconfirmed account can't sign in.
+  confirmation link uses), so the ready email can go there. **An unconfirmed account can have a
+  session** (a web session survives an email change made through `PUT /api/account`, and an
+  account linked to Google or Microsoft signs in by its identity whatever `email_confirmed`
+  says), so the code is the proof: it is sent to `user.email` (never to an address typed into the
+  dialog) and entering it shows the person controls that address, exactly what the confirmation
+  link does. Someone using a session but not the mailbox gets nothing.
 - **Pending codes die with a security change** the same way the sign-in codes do
   (`invalidate_pending`).
 """

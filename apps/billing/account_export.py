@@ -23,7 +23,19 @@ from .models import (
     WelcomeCredit,
 )
 from .models.welcome import WelcomeCreditStatus, WelcomeRefusal
-from .services import InsufficientCreditsError, get_balance
+from .services import InsufficientCreditsError, add_credits, get_balance
+
+
+def _refund(user, credits: int, description: str, source: str) -> None:
+    """Give credits back for an export whose own app's exporter is gone (the fallback of
+    `core`'s lifecycle): the same ledger line the app's own `refund` writes."""
+    add_credits(
+        user,
+        credits,
+        tx_type=CreditTransactionType.REFUND,
+        description=description,
+        source=source,
+    )
 
 
 def _iso(value) -> str | None:
@@ -170,5 +182,5 @@ def register() -> None:
         )
     )
     registry.register_credits(
-        registry.Credits(balance=get_balance, insufficient=InsufficientCreditsError)
+        registry.Credits(balance=get_balance, insufficient=InsufficientCreditsError, refund=_refund)
     )

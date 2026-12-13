@@ -1289,7 +1289,7 @@ ADM-40, or ones made in the shell).
 | 6 | Sign in as a staff user who is not a superuser (add one in **Users**, giving the view permission of Account exports) and open the list. | The list shows, but there is no **Delete selected exports** action. |
 | 7 | `/admin/core/scheduledjob/`. | `core.purge_account_exports` (daily) and `core.retry_account_exports` (every 5 minutes), each with a plain-words description. |
 | 8 | `/admin/core/coresettings/`. | **Data export: zip size (bytes)** (1073741824, between 10 MB and 1 GB) and **Data export: keep for (days)** (7, between 1 and 30). Enter `5` bytes and Save: a validation error under the field, nothing saved. Restore the values. |
-| 9 | Delete the user `qa.user` from the admin when they have an export. | The delete confirmation lists the user's exports and does not refuse for permissions (they go with the user; their zips under `transfers/account-exports/<user id>/` are not removed by this and need the account deletion work of #417). |
+| 9 | Delete the user `qa.user` from the admin when they have a ready export (note the user's id first). | The delete confirmation lists the user's exports and does not refuse for permissions (they go with the user). The zips under `transfers/account-exports/<user id>/` are deleted too, by a queued task: (shell step) the prefix is empty a moment later (on this server tasks run at once); a task that fails is tried again 5 minutes, 30 minutes, 2 hours and 6 hours later and then logged. |
 
 ## Out of scope
 

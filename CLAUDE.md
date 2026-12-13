@@ -1735,10 +1735,12 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   XLSX sheet's columns are its `properties`); `ExportContext(user, export_id, as_of, paths)` where `paths` maps a
   `FileEntry.ref` to its final path **inside the app's folder** for every file that was written (absent: not ticked, skipped, gone).
   `extra_files(ctx) -> Iterable[ExtraFile(path, chunks)]` generated files for the app's folder (Notes' `.md`; always written,
-  whatever the formats). `plan_files(user, choices: FileChoices(current, originals)) -> FilesPlan(entries, price_per_file)`
+  whatever the formats; a name already taken in the zip, ignoring case, is numbered `name (1).md`: `content.py` runs each
+  through `unique_path` against every stored and generated file, so no two entries of one name can exist). `plan_files(user, choices: FileChoices(current, originals)) -> FilesPlan(entries, price_per_file)`
   with `FileEntry(ref, key, path, size_bytes, kind='current'|'original')` (only the wanted kinds; **every entry costs
-  `price_per_file`**; `path` is relative to the app's folder, core cleans each component, keeps paths unique ignoring case and
-  prefixes `<label>/`; **paused storage must still plan**), `storage() -> S3Storage | None` (where the files are read; `None` =
+  `price_per_file`**; `path` is relative to the app's **`files/` folder** (`Acme/x.pdf`): **core puts every stored file under
+  `<label>/files/` itself** (`planning.STORED_FILES_FOLDER`), so it can't collide with a generated file, cleans each component and
+  keeps paths unique ignoring case; `ExportContext.paths` gives `files/Acme/x.pdf`, relative to the app's folder; **paused storage must still plan**), `storage() -> S3Storage | None` (where the files are read; `None` =
   not set up: the app's files are left out and the README says so), `charge(user, credits, description)` and `refund(user,
   credits, description)` (`billing.spend_credits` / `add_credits(tx_type=REFUND)` with `source=<label>`; **they run inside the
   one transaction core opens, so they must not call S3, commit separately or queue anything irreversible**; `charge` raises the
@@ -1746,6 +1748,8 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   files hold full taxpayer IDs) and `held_back` (README lines: what the app keeps and does not export, and why). `plan_files`
   requires `storage`, `charge` and `refund`; a label and record names match `[a-z][a-z0-9_]*`. A hook that raises is logged and
   that record type (or app's files) is reported "not available" in `manifest.json` and the README; the others still export.
+  **Notifications** (core's own exporter) hold the in-app list the bell and the page show: a **dismissed** notification (hidden in the
+  site, kept up to the 90-day retention) is **not exported**, which its description and the README's held-back list say.
   Helpers: `register_credits`, `set_email_confirmer`, `confirm_email`, `get_balance`, `exporters_with_files`.
 - **The dialog** (`#account-export-modal`, core's `fragmentModal`, fetched by the section's button): step 1 *options* (JSON ticked
   by default and/or XLSX, at least one; "Also download files" **only when an app with files is registered**, revealing "Current
@@ -1760,16 +1764,23 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   after the options are chosen and validated (every refusal that needs no write comes first: off, one being built, quota, a
   changed cost, a balance that can't pay, so a refused request sends no code and spends no code budget); one code starts exactly
   one export, nothing is kept in the session; a correct code **confirms an unconfirmed address** through the hook accounts
-  registered (the one the emailed link uses). A password change, a reset and an email change retire pending codes
+  registered (the one the emailed link uses; an unconfirmed account can have a session, so the code to `user.email` is the proof). A password change, a reset and an email change retire pending codes
   (`code.invalidate_pending`). Wrong codes cost the row's own attempts; `ACCOUNT_EXPORT_VERIFY_USER` is charged for each.
-  Order in `POST /account/export/new/`: parse, **refuse without writing** (`planning.check_export`, quota peek), verify the
-  code (the one write that consumes it), **hit** `ACCOUNT_EXPORT_USER`, `create_export` (which decides again).
+  Order in `POST /account/export/new/`: parse, **refuse without writing** (`planning.check_export`, which includes the quota),
+  verify the code (the one write that consumes it), `create_export` (which decides again, the quota included).
 - **Planning, charging, creating** (`planning.py`, its docstring): `prepare_export` reads each app's `plan_files` for the ticked
   apps (and for every app with files, for the dialog), packs the entries into zips of about
-  `CoreSettings.account_export_part_bytes` (default and maximum 1 GB, minimum 10 MB) under `<label>/<path>`, and stores the plan as
+  `CoreSettings.account_export_part_bytes` (default and maximum 1 GB, minimum 10 MB) under `<label>/files/<path>`, and stores the plan as
   `AccountExportItem` rows (`app`, `kind`, `ref`, `file_key`, `path`, `sha256`); `create_export` re-reads it inside **one
   transaction opened by core** in which every app charges its own files at its own price (all-or-nothing; the per-app amounts are
-  in `AccountExport.charges`), then queues the first part. One export being built per user (partial unique constraint). Which files
+  in `AccountExport.charges`), then queues the first part. One export being built per user (partial unique constraint). **Abuse limit** (`limits.py`): at most 3 exports started in any
+  **rolling** 30 days, **a count of the user's `AccountExport` rows** (every status counts: a failed or deleted export keeps its place,
+  so retrying or deleting dodges nothing), not a rate-limit rule, so it truly rolls, never fails open (`RATELIMIT_ENABLE` and a Redis
+  error don't touch it) and gives the exact date the next one is allowed (the oldest counted row's `created_at` + 30 days, in the
+  user's date format). A refused or failed request writes no row, so it spends none of it. It is checked with the other
+  refusals that need no write (`check_export`, the dialog's blocked reason) and **again in `create_export`'s transaction after
+  taking the user's row lock** (`planning._lock_user`, `FOR NO KEY UPDATE`; lock order user, then credits), so two concurrent
+  starts can't both count two; the one-building constraint is the backstop. Which files
   go in is fixed (by key) when it is requested; each app's records are read when part 1 is built and `manifest.json` gives each
   app's own `as_of`.
 - **Building** reuses the shared engine (`apps.core.services.exports`, "Receipts" > "Exports" > "Shared engine"): the `ExportKind`
@@ -1786,14 +1797,22 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   password hash, sessions and API tokens, push addresses, background-task rows, hashed counters, the `KnownEmail` fingerprints, other
   people's IPs, abuse reports and staff notes, plus each app's `held_back`). A record type is streamed into a temporary file and
   copied into the zip only when complete, so a failure leaves nothing of it. A vanished object is skipped and its app's price
-  refunded; a failed build refunds everything, each app its share, and notifies; both refunds are the status change's
+  refunded (through the app's own `refund` hook, or, when its exporter is no longer registered, through billing's registered
+  `Credits.refund` with `source=<label>`, so credits are never swallowed; an app's storage factory is asked once per zip, not per
+  file); a failed build refunds everything, each app its share, and notifies; both refunds are the status change's
   compare-and-swap.
 - **Storage** (`services/account_export/storage.py`): whichever storage an app registers with `set_storage(factory, prefix=...)`;
   file transfer's `FileTransferConfig.ready()` registers its bucket with the prefix `transfers/account-exports`, so the keys are
   `transfers/account-exports/<user id>/<export id>/part-NN.zip`; without a storage (or with a factory that answers `None`: the
   bucket is not set up) the feature is off everywhere (the section says so, starting is refused, the daily job does nothing and
-  `core.retry_account_exports` fails and refunds a build still waiting). **That prefix is not under the user's own prefix:
-  deleting an account (#417) must delete `storage.user_prefix(user_id)`** (`lifecycle.delete_all_for_user`). Not billed, in no
+  `core.retry_account_exports` fails and refunds a build still waiting (`lifecycle.fail_without_storage`), and
+  `core.purge_account_exports` only marks ready exports past `expires_at` expired (`lifecycle.expire_without_storage`, W-9
+  Tracker's twin; the zips and rows go once storage is back)). **That prefix is not under the user's own prefix**, and deleting a
+  user cascades the `AccountExport` rows the daily job would find the zips by, so a `pre_delete(User)` receiver
+  (`CoreConfig.ready()`, sender the lazy `settings.AUTH_USER_MODEL`, `weak=False`, `dispatch_uid`) queues
+  `lifecycle.delete_user_exports(user_id)` on commit (`default` queue; `delete_all_for_user`, one `delete_prefix` of
+  `storage.user_prefix`; retried after 5 min, 30 min, 2 h and 6 h like Receipts' and To-do's `delete_user_storage`, then logged and
+  given up; a no-op while no storage is registered). #417 needs nothing more for the zips. Not billed, in no
   `stored_bytes`; kept `CoreSettings.account_export_retention_days` (7, 1 to 30), then deleted by the daily
   `core.purge_account_exports`; `core.retry_account_exports` (every 5 minutes) is `todo.retry_exports`' twin.
 - **Pages** (`/account/export/`: the list, `new/` the dialog and "Start", `code/` ask for the code, `<uuid>/` one export with a
@@ -1805,15 +1824,15 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
 - **Admin** (`core.AccountExportAdmin`): read-only (status, options and charges as data, the type of the last error only, the zips
   with no storage key; no download for staff); the superuser action **Delete selected exports** (an export still being prepared
   is left alone; each is logged in its History). `core.accountexport` is in `accounts.admin.CASCADE_WITH_USER_MODELS`.
-- **Privacy Policy:** section 1.1 (the record of an export), 5 (7 days) and 8 ("Your rights": the self-service export instead of
+- **Privacy Policy:** section 1.1 (the record of an export), 5 ("7 days unless stated otherwise": staff can change `account_export_retention_days` from 1 to 30, so the policy names the default and points at the period shown in the Service) and 8 ("Your rights": the self-service export instead of
   emailing us) describe it; **`TERMS_VERSION` was not bumped** (the owner decides).
-- **Tests:** `apps/core/tests/account_export/` (`test_build.py`, `test_planning.py`, `test_views.py`, `test_code.py`,
+- **Tests:** `apps/core/tests/account_export/` (`test_build.py`, `test_planning.py`, `test_limits.py` (the rolling quota), `test_views.py`, `test_code.py`,
   `test_code_invalidation.py`, `test_exporters.py`, `test_registry.py`, `test_admin_and_jobs.py`; `support.py` has an in-memory bucket, a
   fake app with files and prices, readers of a built zip; `schema_check.py` a small JSON Schema checker for the subset the builders
   make, so no new dependency), the Playwright `tests_e2e/test_account_export.py`, AI cases ACC-56 to ACC-60, MAIL-38, MAIL-39,
   NOTIF-43, ADM-82, CORE-27.
-- **Not done / follow-ups:** the other apps' exporters (PR 2 and PR 3), importing an export, the JWT API and CLI, a separate
-  `exports` queue, a rolling (not fixed) 30-day window for the quota, and deleting an account's zips (#417).
+- **Not done / follow-ups:** the other apps' exporters (PR 2 and PR 3), importing an export, the JWT API and CLI and a separate
+  `exports` queue.
 
 ### Markdown
 
@@ -2153,8 +2172,8 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   queued**, peeked first), and the per-IP `W9_REQUEST_VIEW_IP` (120/min, before the lookup, on the vendor's page and both its
   endpoints) and `W9_REQUEST_UPLOAD_IP` (20/hour, on starting an upload, after the lookup and the file checks); see "W-9 Tracker" >
   "Requesting a W-9 from a vendor".
-  "Download your data" (issue #416) has `ACCOUNT_EXPORT_USER` (3 started in one fixed window of 30 days, the abuse limit:
-  *peeked* while the dialog is answered and *hit* only right before the export is created), `ACCOUNT_EXPORT_DIALOG_USER`
+  "Download your data" (issue #416) has no rule for its abuse limit (3 started in a rolling 30 days: a count of the user's export
+  rows, see "Download your data"), and has `ACCOUNT_EXPORT_DIALOG_USER`
   (30/min: the dialog, a change of its options, asking for the code and the confirm all read every app's files),
   `ACCOUNT_EXPORT_CODE_USER` (5/hour: emailed codes), `ACCOUNT_EXPORT_VERIFY_USER` (20/hour: every code typed) and
   `ACCOUNT_EXPORT_DOWNLOAD_USER` (60/min); see "Download your data".
