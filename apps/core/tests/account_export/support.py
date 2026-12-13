@@ -243,3 +243,23 @@ def start(user, **options):
     from apps.core.services.account_export.planning import create_export
 
     return create_export(user, ExportOptions(**options))
+
+
+_users = iter(range(1, 10**6))
+
+
+def make_user(email: str | None = None, *, confirmed: bool = True, **fields):
+    """A user (a real `User`, with a password), by default with a confirmed address."""
+    from datetime import UTC
+    from datetime import datetime as _datetime
+
+    from apps.accounts.models import User
+
+    fields.setdefault('name', 'Some One')
+    return User.objects.create_user(
+        email=email or f'person{next(_users)}@example.com',
+        password='testpass123',
+        email_confirmed=confirmed,
+        email_confirmed_at=_datetime.now(UTC) if confirmed else None,
+        **fields,
+    )

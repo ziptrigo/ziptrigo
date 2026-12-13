@@ -122,5 +122,5 @@ class TestCopyStream:
                 raise OSError('disk full')
 
         with pytest.raises(OSError):
-            copy_stream(src, Broken())  # ty: ignore[invalid-argument-type]
+            copy_stream(src, Broken())
         assert src.closed

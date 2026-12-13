@@ -51,6 +51,8 @@ def test_settings_can_be_edited_from_the_admin(client, admin_user):
             'email_verification_max_attempts': 3,
             'email_verification_resend_cooldown_seconds': 30,
             'original_retention_days': 30,
+            'account_export_part_bytes': 1024**3,
+            'account_export_retention_days': 7,
             '_save': 'Save',
         },
     )
