@@ -10,6 +10,10 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   home page's links). Unknown paths: `pages/[...missing].vue`, prerendered at `/not-found` without
   scripts (`routeRules`), which nginx serves with a 404 status; `error.vue` covers other errors.
   Both use `components/NotFound.vue`.
+- `data/faq.ts`: the home page's FAQ, the one source for both `components/FaqSection.vue` (native
+  `<details>`, works without scripts) and the `FAQPage` JSON-LD that `pages/index.vue` adds with
+  `composables/useJsonLd.ts`. Answers are plain text, and the data ones follow the Privacy Policy
+  and Terms in the app. Describe costs in words there too.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
   fsevents no); npm skips any other.
 - `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);

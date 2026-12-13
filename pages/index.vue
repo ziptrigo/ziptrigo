@@ -69,6 +69,8 @@
       </ul>
     </section>
 
+    <FaqSection />
+
     <section class="mx-auto max-w-6xl px-6 py-16 sm:py-20" aria-label="Get started">
       <CTASection />
     </section>
@@ -78,6 +80,7 @@
 <script setup lang="ts">
 import { Check, Coins, Download, Layers, Mail, ShieldCheck, Terminal, Wallet } from '@lucide/vue'
 import { apps } from '~/data/apps'
+import { faqPageJsonLd } from '~/data/faq'
 
 usePageSeo({
   description:
@@ -85,6 +88,9 @@ usePageSeo({
     + 'Free to start, no subscriptions.',
   path: '/',
 })
+
+// The same questions and answers as the FAQ section, for search engines.
+useJsonLd(faqPageJsonLd())
 
 const steps = [
   {
