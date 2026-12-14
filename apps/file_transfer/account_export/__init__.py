@@ -15,7 +15,10 @@ when, the address `/t/<slug>` **in full**: anyone who has it can download, and t
 gave when one was taken down), `requests` (the file requests you made: the audience, limits,
 whether it is open or done and by whom, the invited people, and the files people uploaded with the
 name and email each uploader gave, as the dashboard shows them) and `downloads` (the download log
-of every transfer and request: when, which file or the zip; **never the visitor's IP address**).
+of every transfer and request: when and which file, or no file (`kind: zip_or_removed_file`: "Download
+all", or a file removed since, which the log cannot tell apart); **never the visitor's IP address**).
+
+A draft that was abandoned and cleaned up (never sent) is not a transfer you sent and is left out.
 
 *Held back* (README): reports about your transfers, who made them and what staff wrote, the block
 list (staff only), the IP addresses of the people who downloaded or uploaded, password hashes,

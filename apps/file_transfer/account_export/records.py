@@ -3,7 +3,7 @@ schema and the streams that produce it. See the package docstring for the rule t
 
 from collections.abc import Iterator
 
-from django.db.models import Count, F, Prefetch
+from django.db.models import Count, F, Prefetch, Q
 
 from apps.core import account_export as registry
 from apps.core import account_export_schema as s
@@ -24,6 +24,16 @@ from ..models import (
 #: A draft or an unconfirmed transfer is not a "sent" transfer: the dashboard never lists it.
 _UNLISTED = (TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION)
 
+#: A draft that `cleanup_drafts` abandoned: `abort_draft` moves it to `deleted`, but it was never
+#: sent (`completed_at` is only set when a send is finalised). The dashboard still lists it in
+#: its Ended tab; the export leaves it out, since "what you sent" would not be true of it. A
+#: request is made `active` with `completed_at` set, so this never matches one.
+_ABANDONED = Q(status=TransferStatus.DELETED, completed_at__isnull=True)
+
+#: `DownloadEvent.kind`: a download with a file, or one with none (see `DOWNLOAD_SCHEMA`).
+DOWNLOAD_FILE = 'file'
+DOWNLOAD_ZIP_OR_REMOVED = 'zip_or_removed_file'
+
 
 def _choices(enum) -> list[str]:
     return [value for value, _label in enum.choices]
@@ -35,6 +45,7 @@ def _owned(user, kind: str):
     return (
         Transfer.objects.filter(owner=user, kind=kind)
         .exclude(status__in=_UNLISTED)
+        .exclude(_ABANDONED)
         .annotate(download_events_count=Count('download_events', distinct=True))
         .order_by('created_at', 'pk')
     )
@@ -141,7 +152,9 @@ def _requests(context: registry.ExportContext) -> Iterator[registry.Record]:
             Prefetch(
                 'files',
                 queryset=TransferFile.objects.filter(uploaded=True).only(
-                    # The uploader's IP and browser token are never read for the record.
+                    # Never `uploader_ip`. `uploader_token_hash` is loaded only because
+                    # `uploader_key` counts distinct uploaders from it; it is never written to
+                    # the record.
                     'id',
                     'transfer',
                     'name',
@@ -222,6 +235,7 @@ def _downloads(context: registry.ExportContext) -> Iterator[registry.Record]:
     queryset = (
         DownloadEvent.objects.filter(transfer__owner=context.user)
         .exclude(transfer__status__in=_UNLISTED)
+        .exclude(Q(transfer__status=TransferStatus.DELETED, transfer__completed_at__isnull=True))
         .select_related('file')
         # Never the `ip` column: nothing here reads it.
         .only('transfer', 'created_at', 'file', 'file__name')
@@ -232,7 +246,9 @@ def _downloads(context: registry.ExportContext) -> Iterator[registry.Record]:
             'transfer_id': str(event.transfer_id),
             'file_id': str(event.file_id) if event.file_id else None,
             'file_name': event.file.name if event.file_id and event.file else None,
-            'is_zip': event.file_id is None,
+            # The log keeps a null file for "Download all" and also for a file removed since
+            # (`SET_NULL`), and the row can't tell them apart: say only what is known.
+            'kind': DOWNLOAD_FILE if event.file_id else DOWNLOAD_ZIP_OR_REMOVED,
             'created_at': iso(event.created_at),
         }
 
@@ -341,9 +357,17 @@ DOWNLOAD_SCHEMA = s.obj(
         'transfer_id': s.uuid(
             description='A transfer or a request (transfers.json, requests.json).'
         ),
-        'file_id': s.uuid(nullable=True),
-        'file_name': s.string(nullable=True),
-        'is_zip': s.boolean(description='"Download all": every file as one zip.'),
+        'file_id': s.uuid(nullable=True, description='Null when kind is zip_or_removed_file.'),
+        'file_name': s.string(
+            nullable=True,
+            description='The name of the file; null when kind is zip_or_removed_file.',
+        ),
+        'kind': s.string(
+            enum=[DOWNLOAD_FILE, DOWNLOAD_ZIP_OR_REMOVED],
+            description='"file": one file was downloaded. "zip_or_removed_file": the log has no '
+            'file for it, which is either "Download all" (every file as one zip) or a file the '
+            'owner removed from a request afterwards: the log cannot tell them apart.',
+        ),
         'created_at': s.datetime(),
     }
 )

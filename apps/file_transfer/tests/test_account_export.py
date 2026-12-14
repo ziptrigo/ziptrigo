@@ -174,6 +174,18 @@ class TestTransfers:
         assert recipient['email'] == 'ann@example.com' and recipient['last_sent_at']
         assert row['deleted_at'] is None and row['taken_down'] is False
 
+    def test_an_abandoned_draft_is_not_a_transfer_you_sent(self, user, bucket, stocked):
+        # What `cleanup_drafts` leaves: a draft moved to `deleted` that was never sent.
+        abandoned = Transfer.objects.create(
+            owner=user, status=TransferStatus.DELETED, deleted_at=timezone.now()
+        )
+        assert abandoned.completed_at is None
+        add_file(abandoned, 'never-sent.txt', 3)
+        zipped = built(user, bucket, 'file_transfer')
+        ids = {row['id'] for row in zipped.json('file_transfer/transfers.json')}
+        assert str(abandoned.pk) not in ids and str(stocked['ended'].pk) in ids
+        assert 'never-sent.txt' not in all_text(zipped, 'file_transfer')
+
     def test_an_unnamed_transfer_is_called_by_its_first_file(self, user, bucket, stocked):
         rows = {
             r['id']: r
@@ -234,12 +246,36 @@ class TestTransfers:
         by_transfer = {}
         for row in rows:
             by_transfer.setdefault(row['transfer_id'], []).append(row)
-            assert set(row) == {'transfer_id', 'file_id', 'file_name', 'is_zip', 'created_at'}
+            assert set(row) == {'transfer_id', 'file_id', 'file_name', 'kind', 'created_at'}
         sent = by_transfer[str(stocked['sent'].pk)]
-        assert sorted(r['is_zip'] for r in sent) == [False, True]
-        file_row = next(r for r in sent if not r['is_zip'])
+        assert sorted(r['kind'] for r in sent) == ['file', 'zip_or_removed_file']
+        file_row = next(r for r in sent if r['kind'] == 'file')
         assert file_row['file_name'] == 'report.pdf' and file_row['file_id']
-        assert next(r for r in sent if r['is_zip'])['file_name'] is None
+        assert next(r for r in sent if r['kind'] != 'file')['file_name'] is None
+        assert 'is_zip' not in file_row
+
+    def test_a_download_of_a_file_removed_since_is_not_called_the_zip(self, user, bucket, stocked):
+        gone = add_file(stocked['request'], 'gone.jpg')
+        DownloadEvent.objects.create(transfer=stocked['request'], file=gone, ip='203.0.113.77')
+        gone.delete()  # DownloadEvent.file is SET_NULL
+        rows = built(user, bucket, 'file_transfer').json('file_transfer/downloads.json')
+        mine = [r for r in rows if r['transfer_id'] == str(stocked['request'].pk)]
+        assert len(mine) == 2
+        removed = next(r for r in mine if r['file_id'] is None)
+        assert removed['kind'] == 'zip_or_removed_file' and removed['file_name'] is None
+        assert all(
+            set(row) == {'transfer_id', 'file_id', 'file_name', 'kind', 'created_at'}
+            for row in rows
+        )
+        schema = next(
+            r.schema
+            for e in registry.get_exporters()
+            if e.label == 'file_transfer'
+            for r in e.record_types
+            if r.name == 'downloads'
+        )
+        description = schema['properties']['kind']['description']
+        assert 'removed' in description and 'cannot tell them apart' in description
 
     def test_nothing_secret_or_staff_is_in_the_export(self, user, bucket, stocked):
         zipped = built(user, bucket, 'file_transfer', json=True, xlsx=True)

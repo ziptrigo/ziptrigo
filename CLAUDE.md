@@ -1921,11 +1921,11 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
   - **File transfer** (`file_transfer`; **metadata only**, decided on the issue): records `transfers` (what was sent: the API's fields, the
     Markdown message as typed, status, expiry, download limit, `has_password` (never the password or a hash), files as `{id, name, size,
     uploaded_at}` (never a key, a checksum or an upload id, and not one still in flight), recipients, the address `/t/<slug>/` and `slug` in
-    full, `held_for_review`, `taken_down` with the owner-visible reason, `ended_at`, `deleted_at`; a draft or an unconfirmed transfer is never
+    full, `held_for_review`, `taken_down` with the owner-visible reason, `ended_at`, `deleted_at`; a draft, an unconfirmed transfer or an abandoned draft that `cleanup_drafts` moved to `deleted` without it ever being sent (`completed_at` null) is never
     listed, as on the dashboard), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
     invitees, and the uploaded files with `uploader_name` and `uploader_email` as the dashboard row shows them, **never `uploader_ip` or the
     browser token**) and `downloads` (the download log of every transfer and request, **all of it**, not the 20 the row shows: `transfer_id`,
-    `file_id`, `file_name`, `is_zip`, `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
+    `file_id`, `file_name`, `kind` (`file`, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed (`SET_NULL`), which the row can't tell apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
     the dialog never lists this app under "Also download files", and the README's held-back list says the files are deleted when a transfer ends
     and to use the dashboard while it is available. Held back: abuse reports and reporters, the sender block list (staff only), IPs, password
     hashes, storage keys and checksums, the anonymous-sending bookkeeping (draft token, sender IP, cookie id, manage token). **The account
