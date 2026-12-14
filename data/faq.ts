@@ -1,8 +1,8 @@
 /**
- * The questions visitors ask before signing up, as the home page answers them.
+ * The questions visitors ask before signing up, as the FAQ page answers them.
  *
  * This file is the single source of the FAQ: `components/FaqSection.vue` shows it and
- * `pages/index.vue` publishes the same text as `FAQPage` structured data, so the two can never
+ * `pages/faq.vue` publishes the same text as `FAQPage` structured data, so the two can never
  * disagree. Answers are plain text (a URL in one is made a link when shown), because the structured
  * data must carry exactly what the visitor reads.
  *
@@ -12,7 +12,7 @@
  */
 
 export interface FaqItem {
-  /** Anchor of the question inside the page (`/#phone-app`). */
+  /** Anchor of the question inside the page (`/faq#phone-app`). */
   id: string
   question: string
   answer: string
@@ -90,7 +90,7 @@ export const faqs: FaqItem[] = [
 ]
 
 /**
- * Section ids of the home page (`pages/index.vue`, `NavBar.vue`, `FooterSection.vue`), which an FAQ
+ * Ids used elsewhere on the page (`NavBar.vue`, `FooterSection.vue`, and the sections of `FaqSection.vue`), which an FAQ
  * id must not reuse: an id is unique within a page, and a clash would make the FAQ item impossible
  * to link to. The build fails if one does.
  */
@@ -98,7 +98,7 @@ const RESERVED_IDS = ['main', 'apps', 'how', 'why', 'faq', 'mobile-nav', 'footer
 
 for (const [index, { id }] of faqs.entries()) {
   if (RESERVED_IDS.includes(id) || id.endsWith('-title')) {
-    throw new Error(`FAQ id "${id}" is already used by a section of the home page`)
+    throw new Error(`FAQ id "${id}" is already used by the page layout`)
   }
   if (faqs.findIndex((item) => item.id === id) !== index) {
     throw new Error(`FAQ id "${id}" is used twice`)
