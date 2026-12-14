@@ -41,6 +41,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
   the owner, reopen, the dashboard's **Sent | Requests** tabs and a request row (files with their
   uploaders, download, remove, download all, settings, invitees, the log), expiry, metering and
   suspension (FT-54 to FT-63);
+- the transfers, requests and download log in "Download your data" (metadata only, no files: FT-74);
 - access control (logged out, another user's transfer), phone width and dark mode.
 
 Out of scope here (see the end of the file): rate limits, the admin moderation tools (takedown,
@@ -1410,6 +1411,22 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 11 | Dashboard > Requests tab > the request > **Manage** > Settings: the **Message** box has the same Write / Preview switch; change it to `*updated*`, **Preview**, **Save**. | The preview shows *updated* in italics; after saving, the upload page in the Visitor window shows it in italics. |
 | 12 | Open the invite email of a request for "Only these people" with Message `**Bold** & <b>x</b>` (MAIL-27). | Neither part is formatted: the HTML part shows `**Bold** & <b>x</b>` as escaped text (no `<strong>`, `&lt;b&gt;`), the text part is the source as typed. |
 | 13 | Request Message `# Big` and `[Upload files](https://evil.example)`; open the upload page in the Visitor window. | "Big" is a smaller heading than the page title and is not an `<h1>`; the link reads `Upload files (evil.example)`. |
+
+### FT-74 Download your data: transfers, requests and the download log, with no files and no IPs
+
+**Purpose:** the export lists what was sent and requested, who it went to and the download log, without a single file, IP address, password hash or storage key (issue #416, PR 3; metadata only, as decided on the issue).
+**Preconditions:** FT-07 and FT-09 (a send with a password, a download limit and recipients), FT-20 to FT-22 (opened and downloaded at least twice by a visitor, once with **Download all**, so the download log has entries with IPs), FT-55 to FT-58 (a request, "Only these people", with an invitee, uploads by a signed-in person and by an anonymous one, one marked done), a transfer you deleted (FT-26), and, if ADM-21 was run, a taken-down one; a balance of at least 100 credits. Start an export with JSON and XLSX (ACC-57) and read entries with the shell step of ACC-61.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open the dialog, tick **Also download files**. | **File Transfer** is **not** in the list of apps ("From which apps"): it has no files, only its data. |
+| 2 | Read `file_transfer/transfers.json`. | One object per send you made, the deleted and ended ones included (flagged by `status` and `deleted_at` / `ended_at`), never a draft (nor one `cleanup_drafts` abandoned: `deleted` and never sent) or another user's. `id`, `status`, `title`, `display_name`, `message` (Markdown **as typed**), `recipients` (`id`, `email`, `last_sent_at`), `files` (`id`, `name`, `size`, `uploaded_at`: **names and sizes only**), `expires_at`, `max_downloads`, `downloads_remaining`, `download_count` (the dashboard's number), `has_password: true` (**never the password or a hash**), `notify_on_download`, `size_bytes`, `credits_charged`, `download_url` (`<site>/t/<slug>/`, the whole address) and `slug`, `held_for_review`, `taken_down` and `takedown_reason` (the reason the row on the dashboard shows; nothing else staff wrote), `created_at`, `sent_at`, `ended_at`, `deleted_at`. |
+| 3 | Read `file_transfer/requests.json`. | One object per file request: the settings of FT-54 (`upload_audience`, `max_files`, `max_total_size_bytes`, the effective limits), `is_open`, `done_at` and `done_by` (the name of the person who marked it done), `invites` (`id`, `email`, `last_sent_at`), `url` and `slug`, and `files`: the **uploaded** files only (not one still in progress) with `uploader_name` and `uploader_email` as the dashboard row shows them (the signed-in uploader's account name and email, an anonymous one's typed name and an empty email). `file_count`, `uploader_count` and `download_count` match the row. |
+| 4 | Read `file_transfer/downloads.json`. | One object per entry of the dashboard's download logs (and the older ones, beyond the 20 the page shows): `transfer_id`, `file_id`, `file_name` (`null` when there is no file), `kind` (`file`, or `zip_or_removed_file` for "Download all" **and** for a file the owner removed from a request afterwards: the log can't tell them apart) and `created_at`. **No `ip`, no visitor identity.** |
+| 5 | Search the three files for the visitor's IP address (the `Download log` of the dashboard shows it), for the password you set, for `pbkdf2`, for the storage bucket's key (`transfers/<id>/`) and for a checksum. | Nowhere. |
+| 6 | Look at the zip's entries. | `file_transfer/` has the three `.json` files, `schemas/` and (XLSX ticked) `file_transfer.xlsx` with the sheets `transfers`, `requests` and `downloads`; no `files/` folder, no stored file. `manifest.json`'s `apps.file_transfer` has no `files` entry and the `files` list has none of kind `current` or `original` for it. |
+| 7 | Read `README.txt`. | Under "HELD BUT NOT EXPORTED": `- File Transfer: the files themselves: File transfer deletes them when a transfer ends, ... Download live files from the dashboard while the transfer is available.`, `- File Transfer: reports other people made ...`, `- File Transfer: the IP addresses of the people who downloaded your transfers or uploaded to your requests ...` and the line about password hashes and storage locations. |
+| 8 | As a user who never used file transfer, start an export and read the three files. | `[]` each; no `Transfer` row was made for them. |
 
 ## Out of scope
 

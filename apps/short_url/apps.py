@@ -16,7 +16,7 @@ class ShortUrlConfig(AppConfig):
 
         from apps.core.products import ProductApp, register
 
-        from . import checks  # noqa: F401
+        from . import account_export, checks  # noqa: F401
         from .services.costs import cost_section
 
         # `weak=False`, as for receipts' receiver: a local closure would otherwise be garbage
@@ -43,6 +43,7 @@ class ShortUrlConfig(AppConfig):
             )
         )
 
+        account_export.register()
         self._register_jobs()
 
     def _register_jobs(self):
