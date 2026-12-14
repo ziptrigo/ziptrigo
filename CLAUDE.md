@@ -1922,7 +1922,7 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     Markdown message as typed, status, expiry, download limit, `has_password` (never the password or a hash), files as `{id, name, size,
     uploaded_at}` (never a key, a checksum or an upload id, and not one still in flight), recipients, the address `/t/<slug>/` and `slug` in
     full, `held_for_review`, `taken_down` with the owner-visible reason, `ended_at`, `deleted_at`; a draft, an unconfirmed transfer or an abandoned draft that `cleanup_drafts` moved to `deleted` without it ever being sent (`completed_at` null) is never
-    listed, as on the dashboard), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
+    listed: the dashboard lists none of the first two, and shows the last in its Ended tab, which the export leaves out as never sent), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
     invitees, and the uploaded files with `uploader_name` and `uploader_email` as the dashboard row shows them, **never `uploader_ip` or the
     browser token**) and `downloads` (the download log of every transfer and request, **all of it**, not the 20 the row shows: `transfer_id`,
     `file_id`, `file_name`, `kind` (`file`, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed (`SET_NULL`), which the row can't tell apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:

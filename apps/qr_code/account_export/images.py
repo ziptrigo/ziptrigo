@@ -21,6 +21,7 @@ has its picture under `_Trash/`."""
 import io
 import logging
 from collections.abc import Iterator
+from typing import cast
 
 import segno
 
@@ -47,7 +48,8 @@ def drawable(qrcode: QRCode) -> bool:
     bounds, or damaged, can fail any of these; never raises."""
     try:
         symbol = segno.make(qrcode.content, error=qrcode.error_correction, micro=False)
-        width, height = symbol.symbol_size(scale=qrcode.size, border=qrcode.border)
+        scale, border = cast(int, qrcode.size), cast(int, qrcode.border)  # the field's value
+        width, height = symbol.symbol_size(scale=scale, border=border)
         if max(width, height) > MAX_SIDE_PX:
             return False
         symbol.save(
