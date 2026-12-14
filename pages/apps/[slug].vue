@@ -63,28 +63,14 @@
       <ul class="mt-8 space-y-12">
         <li v-for="shot in app.screenshots" :key="shot.src">
           <figure class="mx-auto w-fit max-w-full">
-            <!-- The link opens the full-size file; for an animation, the animation itself, but only after a click. -->
-            <a
-              :href="shot.src"
-              target="_blank"
-              rel="noopener"
-              class="card block overflow-hidden p-2 transition hover:shadow-lg focus-ring"
-            >
-              <picture>
-                <!-- Visitors who ask for reduced motion get the still instead of the animation. -->
-                <source v-if="shot.stillSrc" media="(prefers-reduced-motion: reduce)" :srcset="shot.stillSrc" type="image/webp" />
-                <img
-                  :src="shot.src"
-                  :alt="shot.alt"
-                  :width="shot.width"
-                  :height="shot.height"
-                  loading="lazy"
-                  decoding="async"
-                  class="h-auto max-w-full rounded-2xl bg-white"
-                />
-              </picture>
-              <span class="sr-only">(opens the full-size picture in a new tab)</span>
-            </a>
+            <!-- A click opens it larger in a lightbox; without scripts, the full-size file opens in a new tab. -->
+            <LightboxImage
+              :src="shot.src"
+              :still-src="shot.stillSrc"
+              :alt="shot.alt"
+              :width="shot.width"
+              :height="shot.height"
+            />
             <figcaption v-if="shot.caption" class="mt-3 text-center text-sm opacity-85">{{ shot.caption }}</figcaption>
           </figure>
         </li>
