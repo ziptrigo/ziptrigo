@@ -54,9 +54,11 @@ export default defineNuxtConfig({
         { name: 'twitter:card', content: 'summary' },
       ],
       link: [
-        // The PNG has its own name so browsers that cached the old icon fetch the new one.
+        // Both icons have names that were never served with the old (Nuxt) logo: Cloudflare caches
+        // /favicon.ico for hours and browsers that choose it would keep showing the old one.
+        // favicon.ico stays only for clients that ask for it without reading the page.
         { rel: 'icon', type: 'image/png', href: '/icon-32.png', sizes: '32x32' },
-        { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
+        { rel: 'icon', type: 'image/x-icon', href: '/icon.ico', sizes: '16x16 32x32 48x48' },
         { rel: 'apple-touch-icon', href: '/ziptrigo_logo.png' },
       ],
     },
