@@ -1908,10 +1908,15 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     to with `last_sent_at`; the message is not stored). **The pictures are generated files** (`extra_files`, `images.py`): a PNG of every code
     drawn from the row by `QRCodeGenerator.render_png` (what the dashboard and the shared page show: always PNG, the code's colours, size and
     border, even for a code created as SVG or PDF), made one at a time when part 1 is built, at `images/<name> - <first 8 of the id>.png`
-    (`_Trash/` for a deleted code; the name cut to 60 characters before the id so the id survives, and the record's `image` is the very same
-    path through `images.image_path`, so the JSON says where each picture is). They come **whatever the formats and whatever "Also download
-    files" says** (cheap, not stored, not priced, which the exporter's description says); a code that can't be drawn, or a picture over 10 MB (the
-    real ones are a few KB: the content, scale and border are bounded), is logged and left out, never the export. Held back: reports and their
+    (`_Trash/` for a deleted code; the name cut to 60 characters before the id so the id survives). **The record's `image` is what the zip holds**:
+    whether a code can be drawn is decided up front and deterministically (`images.drawable`: the content fits, the colours are accepted by a
+    tiny dry render, and the picture is at most `MAX_SIDE_PX` (12,000) a side, which every code the site accepts is under; checked before
+    anything is drawn), and a code that can't be drawn has `image: null` and no file (the exporter's README line says so). The paths come from
+    `images.PicturePaths`, which the record stream and the picture stream each walk in the same order (`created_at`, `pk`) and which makes
+    them unique ignoring case itself, so core's `unique_path` never renames one. Only a failure nothing could foresee loses a picture the record
+    names: the generator draws the rest, then raises, so the app is `partial` in the manifest and the README says some generated files could
+    not be written. They come **whatever the formats and whatever "Also download files" says** (cheap, not stored, not priced, which the
+    exporter's description says). Held back: reports and their
     reporters, staff notes. Tests: `apps/qr_code/tests/test_account_export.py`, AI case QR-44.
   - **File transfer** (`file_transfer`; **metadata only**, decided on the issue): records `transfers` (what was sent: the API's fields, the
     Markdown message as typed, status, expiry, download limit, `has_password` (never the password or a hash), files as `{id, name, size,
@@ -3175,7 +3180,7 @@ email: `services/share_emails.py`, templates `qr_code/emails/share.{txt,html}`, 
     budget, the 409s, revoke never limited, the new fields, query counts) and `admin/tests/test_qrcode.py`.
 - **Download your data** (issue #416, PR 3; `account_export/`): QR Codes' exporter holds the codes (the deleted ones flagged by `deleted_at`;
   the owner-visible takedown reason, never the internal note), their share links with code and address in full and the people emailed, and
-  generates a PNG of every code at `qr_code/images/` (`extra_files`: always, no price, from `QRCodeGenerator.render_png`). Reports and who
+  generates a PNG of every code at `qr_code/images/` (`extra_files`: always, no price, from `QRCodeGenerator.render_png`; a code that can't be drawn has `image: null`). Reports and who
   made them are never exported. See "Download your data" > "The exporters of PR 3". Tests: `tests/test_account_export.py`, AI case QR-44.
 - **Not done**: a "save a copy" for a signed-in visitor.
 - **Tests**: `apps/qr_code/tests/test_share_links.py` (rules, expiry in the owner's zone, the cap, availability, query counts),

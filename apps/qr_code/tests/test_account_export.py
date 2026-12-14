@@ -2,6 +2,7 @@
 what is held back, built through the real engine against the fake bucket."""
 
 import io
+import struct
 from datetime import timedelta
 
 import pytest
@@ -19,7 +20,7 @@ from apps.core.tests.account_export.app_support import (  # noqa: F401
     export_bucket,
 )
 
-from ..account_export.images import MAX_IMAGE_BYTES, image_path
+from ..account_export.images import MAX_SIDE_PX, PicturePaths, drawable, image_path
 from ..models import QRCode, QRShareRecipient, QRShareReport
 from .share_support import make_link, make_qrcode, make_report, make_user
 
@@ -163,7 +164,7 @@ class TestPictures:
         for row in rows:
             path = f'qr_code/{row["image"]}'
             data = zipped.names[path]
-            assert data.startswith(PNG_MAGIC) and 0 < len(data) < MAX_IMAGE_BYTES
+            assert data.startswith(PNG_MAGIC) and len(data) > 0
             with Image.open(io.BytesIO(data)) as picture:
                 picture.verify()
             assert row['id'][:8] in path
@@ -210,7 +211,7 @@ class TestPictures:
     def test_the_path_is_what_the_record_computes(self, user, stocked):
         assert image_path(stocked['tracked']).startswith('images/Shop door - ')
 
-    def test_a_code_that_cannot_be_drawn_is_left_out_without_failing_the_export(
+    def test_a_picture_that_fails_unexpectedly_is_reported_partial_and_the_rest_written(
         self, user, bucket, stocked, monkeypatch
     ):
         from ..services import QRCodeGenerator
@@ -226,14 +227,90 @@ class TestPictures:
         export, zipped = _build(user, bucket)
         assert export.status == 'ready'
         assert len([n for n in zipped.paths() if n.startswith('qr_code/images/')]) == 3
+        assert zipped.manifest['apps']['qr_code']['status'] == 'partial'
+        assert 'generated files could not be written' in zipped.text('README.txt')
+
+    def test_a_code_too_big_to_draw_has_a_null_image_and_is_never_drawn(
+        self, user, bucket, stocked, monkeypatch
+    ):
+        from ..services import QRCodeGenerator
+
+        make_qrcode(user, name='Huge', size=MAX_SIDE_PX, border=20)
+        drawn = []
+        real = QRCodeGenerator.render_png
+
+        def spy(qrcode):
+            drawn.append(qrcode.name)
+            return real(qrcode)
+
+        monkeypatch.setattr(QRCodeGenerator, 'render_png', staticmethod(spy))
+        export, zipped = _build(user, bucket)
+        rows = {r['name']: r for r in zipped.json('qr_code/qr_codes.json')}
+        assert export.status == 'ready' and rows['Huge']['image'] is None
+        assert 'Huge' not in drawn and drawn  # skipped before drawing; the others were drawn
+        images = [n for n in zipped.paths() if n.startswith('qr_code/images/')]
+        assert len(images) == 4 and all(
+            f'qr_code/{r["image"]}' in zipped.names for r in rows.values() if r['image']
+        )
         assert zipped.manifest['apps']['qr_code']['status'] == 'ok'
 
-    def test_a_picture_over_the_cap_is_left_out(self, user, bucket, stocked, monkeypatch):
-        from ..account_export import images
-
-        monkeypatch.setattr(images, 'MAX_IMAGE_BYTES', 10)
+    def test_colours_the_site_would_not_accept_make_the_code_undrawable(self, user, bucket):
+        make_qrcode(user, name='Bad colour', foreground_color='not-a-colour')
+        make_qrcode(user, name='Fine')
         zipped = built(user, bucket, 'qr_code')
-        assert not [n for n in zipped.paths() if n.startswith('qr_code/images/')]
+        rows = {r['name']: r for r in zipped.json('qr_code/qr_codes.json')}
+        assert rows['Bad colour']['image'] is None and rows['Fine']['image']
+        assert len([n for n in zipped.paths() if n.startswith('qr_code/images/')]) == 1
+
+    def test_the_biggest_code_the_site_accepts_is_drawn(self, user, bucket):
+        import random
+        import time
+
+        random.seed(3)
+        content = ''.join(
+            random.choice('abcdefghijklmnopqrstuvwxyz0123456789') for _ in range(1000)
+        )
+        biggest = make_qrcode(
+            user, name='Biggest', content=content, error_correction='H', size=50, border=20
+        )
+        assert drawable(biggest)
+        started = time.monotonic()
+        zipped = built(user, bucket, 'qr_code')
+        assert time.monotonic() - started < 30
+        (row,) = zipped.json('qr_code/qr_codes.json')
+        data = zipped.names[f'qr_code/{row["image"]}']
+        assert data.startswith(PNG_MAGIC)
+        width, height = struct.unpack('>II', data[16:24])  # the PNG header
+        assert width == height > 10_000
+
+    def test_names_that_differ_only_in_case_never_get_the_same_path(self, user, bucket):
+        import uuid
+
+        make_qrcode(user, pk=uuid.UUID('abcdef01-0000-4000-8000-000000000001'), name='Same')
+        make_qrcode(user, pk=uuid.UUID('abcdef01-0000-4000-8000-000000000002'), name='SAME')
+        zipped = built(user, bucket, 'qr_code')
+        rows = zipped.json('qr_code/qr_codes.json')
+        paths = [r['image'] for r in rows]
+        assert len({p.casefold() for p in paths}) == 2
+        assert all(f'qr_code/{p}' in zipped.names for p in paths)
+        assert len([n for n in zipped.paths() if n.startswith('qr_code/images/')]) == 2
+
+    def test_the_paths_depend_only_on_the_codes_so_both_streams_agree(self, user):
+        import uuid
+
+        codes = [
+            make_qrcode(user, pk=uuid.UUID(f'abcdef01-0000-4000-8000-00000000000{n}'), name=name)
+            for n, name in enumerate(('X', 'x', 'Y'), start=1)
+        ]
+
+        def walk():
+            paths = PicturePaths()
+            return [paths.assign(code) for code in codes]
+
+        first = walk()
+        assert first == walk()
+        assert first[0] == image_path(codes[0]) and first[1] != first[0]
+        assert len({p.casefold() for p in first if p}) == 3
 
     def test_the_picture_is_generated_lazily_one_at_a_time(self, user, stocked):
         (exporter,) = [e for e in registry.get_exporters() if e.label == 'qr_code']

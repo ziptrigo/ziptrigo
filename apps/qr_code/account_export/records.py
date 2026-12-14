@@ -19,7 +19,7 @@ from ..models import (
     QRShareRecipient,
 )
 from ..services import share
-from .images import image_path
+from .images import PicturePaths
 
 
 def _choices(enum) -> list[str]:
@@ -28,6 +28,7 @@ def _choices(enum) -> list[str]:
 
 def _qr_codes(context: registry.ExportContext) -> Iterator[registry.Record]:
     queryset = share.with_active_link_flag(QRCode.objects.filter(created_by=context.user))
+    paths = PicturePaths()  # walks the codes in the order the picture stream does
     for qrcode in queryset.order_by('created_at', 'pk').iterator(chunk_size=500):
         taken_down = qrcode.is_taken_down
         yield {
@@ -45,7 +46,7 @@ def _qr_codes(context: registry.ExportContext) -> Iterator[registry.Record]:
             'border': qrcode.border,
             'background_color': qrcode.background_color,
             'foreground_color': qrcode.foreground_color,
-            'image': image_path(qrcode),
+            'image': paths.assign(qrcode),
             'scan_count': qrcode.scan_count,
             'last_scanned_at': iso(qrcode.last_scanned_at),
             'has_active_link': bool(getattr(qrcode, 'has_active_link', False)),
@@ -120,7 +121,10 @@ QR_CODE_SCHEMA = s.obj(
         'image': s.string(
             nullable=True,
             description="Where the code's picture is in this export (relative to this folder): "
-            'a PNG drawn from these settings. Missing when the code could not be drawn.',
+            'a PNG drawn from these settings. Null when the code can not be drawn at all (its '
+            'content or colours are not accepted, or the picture would be too large): then '
+            'there is no picture. If a picture fails while being drawn, the README says that '
+            'some generated files could not be written.',
         ),
         'scan_count': s.integer(),
         'last_scanned_at': s.datetime(nullable=True),
