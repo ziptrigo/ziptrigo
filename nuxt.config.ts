@@ -54,7 +54,9 @@ export default defineNuxtConfig({
         { name: 'twitter:card', content: 'summary' },
       ],
       link: [
-        { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+        // The PNG has its own name so browsers that cached the old icon fetch the new one.
+        { rel: 'icon', type: 'image/png', href: '/icon-32.png', sizes: '32x32' },
+        { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
         { rel: 'apple-touch-icon', href: '/ziptrigo_logo.png' },
       ],
     },
