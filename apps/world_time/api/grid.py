@@ -100,8 +100,7 @@ def _moment(at: str, home_zone, now: datetime) -> datetime:
     naive = timezone.is_naive(parsed)
     reference = now.astimezone(home_zone).replace(tzinfo=None) if naive else now
     try:
-        # Both naive or both aware, as `reference` follows `parsed`; `ty` can't see that.
-        distance = abs(parsed - reference)  # ty: ignore[unsupported-operator]
+        distance = abs(parsed - reference)
     except OverflowError:
         raise HttpError(400, AT_RANGE_MESSAGE) from None
     if distance > timedelta(days=MAX_DATE_DISTANCE_DAYS):
