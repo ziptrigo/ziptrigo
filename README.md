@@ -56,7 +56,7 @@ sample data), listed per app in the `screenshots` field of `data/apps.ts` with t
 new name (a `-2` suffix or the date) and update its `src` in `data/apps.ts`: nginx caches
 `/screenshots/` for a week, so the old name would keep showing the old picture.
 
-The home page's FAQ is in `data/faq.ts`; the same text is shown on the page and published as
+The FAQ page's content is in `data/faq.ts`; the same text is shown on the page and published as
 `FAQPage` structured data.
 
 ## Docker (static via Nginx)

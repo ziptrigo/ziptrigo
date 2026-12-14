@@ -1,6 +1,11 @@
 <template>
-  <section id="faq" class="mx-auto max-w-6xl scroll-mt-24 px-6 py-16 sm:py-20" aria-labelledby="faq-title">
-    <h2 id="faq-title" class="text-3xl font-semibold tracking-tight">Questions, answered</h2>
+  <section id="faq" class="mx-auto max-w-6xl scroll-mt-24 px-6 pt-10 pb-16 sm:pt-14 sm:pb-20" aria-labelledby="faq-title">
+    <div class="flex items-center gap-4">
+      <span class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-ziptrigo-ink text-ziptrigo-mist shadow-soft">
+        <CircleQuestionMark class="h-7 w-7" aria-hidden="true" />
+      </span>
+      <h1 id="faq-title" class="text-4xl font-semibold tracking-tight sm:text-5xl">Questions, answered</h1>
+    </div>
     <p class="mt-3 max-w-3xl text-base opacity-85">
       What people ask before they sign up. Anything else? The
       <a :href="privacyUrl" class="rounded-sm font-semibold underline underline-offset-2 focus-ring">Privacy Policy</a>
@@ -39,13 +44,13 @@
 </template>
 
 <script setup lang="ts">
-import { ChevronDown } from '@lucide/vue'
+import { ChevronDown, CircleQuestionMark } from '@lucide/vue'
 import { faqs } from '~/data/faq'
 
 const { privacyUrl, termsUrl } = useSite()
 
 /**
- * A link to an item (`/#phone-app`) opens it, on arrival and when the address changes. Without
+ * A link to an item (`/faq#phone-app`) opens it, on arrival and when the address changes. Without
  * scripts the browser still scrolls to the question, which is then closed.
  */
 function openTarget() {

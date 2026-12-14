@@ -20,8 +20,9 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   Retake them when an app's look changes, and give a retaken file a new name (a `-2` suffix or the
   date) and update its `src` (and `stillSrc`) in `data/apps.ts`: nginx caches `/screenshots/` for
   a week, so a file with the same name would keep serving the old picture.
-- `data/faq.ts`: the home page's FAQ, the one source for both `components/FaqSection.vue` (native
-  `<details>`, works without scripts) and the `FAQPage` JSON-LD that `pages/index.vue` adds with
+- `data/faq.ts`: the FAQ, shown on its own page `pages/faq.vue` (linked from the header, listed in
+  the sitemap). The one source for both `components/FaqSection.vue` (native `<details>`, works
+  without scripts) and the `FAQPage` JSON-LD that `pages/faq.vue` adds with
   `composables/useJsonLd.ts`. Answers are plain text, and the data ones follow the Privacy Policy
   and Terms in the app. Describe costs in words there too.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
