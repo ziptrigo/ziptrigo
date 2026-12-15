@@ -1,5 +1,5 @@
 <template>
-  <div class="card bg-ziptrigo-ink p-8 text-ziptrigo-mist">
+  <div class="card on-dark bg-ziptrigo-ink p-8 text-ziptrigo-mist">
     <div class="grid gap-8 lg:grid-cols-2 lg:items-center">
       <div>
         <h2 class="text-3xl font-semibold tracking-tight">{{ title }}</h2>

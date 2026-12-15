@@ -56,6 +56,10 @@ sample data), listed per app in the `screenshots` field of `data/apps.ts` with t
 new name (a `-2` suffix or the date) and update its `src` in `data/apps.ts`: nginx caches
 `/screenshots/` for a week, so the old name would keep showing the old picture.
 
+The look follows the apps' design system (`ziptrigo-apps`, `docs/ui-design/README.md`): Figtree for
+text and IBM Plex Mono for codes, both self-hosted from `assets/fonts` (the site loads nothing from
+a font CDN), and the same sage colour scale, set in the `@theme` block of `assets/css/tailwind.css`.
+
 The FAQ page's content is in `data/faq.ts`; the same text is shown on the page and published as
 `FAQPage` structured data.
 

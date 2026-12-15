@@ -1,6 +1,6 @@
 <template>
   <main id="main" class="mx-auto max-w-3xl px-6 py-24 text-center">
-    <p class="text-sm font-semibold opacity-75">{{ statusCode }}</p>
+    <p class="text-sm font-semibold opacity-85">{{ statusCode }}</p>
     <h1 class="mt-3 text-4xl font-semibold tracking-tight">
       {{ statusCode === 404 ? 'This page doesn’t exist' : 'Something went wrong' }}
     </h1>
