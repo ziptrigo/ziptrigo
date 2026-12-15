@@ -61,7 +61,7 @@ def resolve_acting(request: HttpRequest, user: User) -> tuple[User, core_acting.
         raise HttpError(403, NO_GRANT_MESSAGE)
     label = grant.grantor.name.strip() or grant.grantor.email
     apps = frozenset(grant.apps)
-    if not delegation.api_allows(request.path, apps):
+    if not delegation.api_allows(request.path_info, apps):
         raise HttpError(403, refused_message(label))
     delegation.record_api_use(grant)
     acting = core_acting.Acting(grant_id=str(grant.pk), label=label, apps=apps)

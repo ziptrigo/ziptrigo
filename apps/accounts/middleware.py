@@ -257,7 +257,7 @@ class ActingMiddleware:
         req.real_user = req.user
         req.acting = None
         req.acting_probe = None
-        if req.path.startswith(API_PREFIX):
+        if req.path_info.startswith(API_PREFIX):
             # The JWT API decides acting in its own authentication (`apps.accounts.auth`), which
             # sets `apps.core.acting` with no block to reset it in: a copy of the context keeps the
             # value to this request.

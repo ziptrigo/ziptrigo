@@ -464,15 +464,26 @@ def _under(path: str, prefix: str) -> bool:
     return bool(prefix) and (path == prefix or path.startswith(prefix + '/'))
 
 
+def api_prefixes(apps: Iterable[str]) -> list[str]:
+    """The API paths a grant of `apps` opens, in registry order: the granted products' API
+    prefixes (`ProductApp.api_prefix`), then the vendors' API while a product that uses vendors is
+    granted. What `GET /api/delegations/received` tells a client, and what `api_allows` holds it to."""
+    wanted = set(apps)
+    found = [
+        product.api_prefix
+        for product in get_products()
+        if product.label in wanted and product.api_prefix
+    ]
+    if wanted & VENDOR_APPS:
+        found.append(VENDORS_API_PREFIX)
+    return found
+
+
 def api_allows(path: str, apps: frozenset[str]) -> bool:
-    """Whether an API client acting under a grant of `apps` may call `path`: only the paths under
-    the granted products' API prefixes (`ProductApp.api_prefix`), and the vendors' API while a
-    product that uses vendors is granted. Everything else -- the account, credits, staff and
+    """Whether an API client acting under a grant of `apps` may call `path` (a `path_info`):
+    only the paths under `api_prefixes(apps)`. Everything else -- the account, credits, staff and
     delegation endpoints, the apps that were not granted -- is refused."""
-    for product in get_products():
-        if product.label in apps and _under(path, product.api_prefix):
-            return True
-    return bool(apps & VENDOR_APPS) and _under(path, VENDORS_API_PREFIX)
+    return any(_under(path, prefix) for prefix in api_prefixes(apps))
 
 
 def record_api_use(grant: AccountDelegation, *, now: datetime | None = None) -> DelegationSession:

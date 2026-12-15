@@ -18,6 +18,7 @@ from apps.accounts.tokens import CustomAccessToken
 from apps.billing.services import add_credits, get_balance
 from apps.core import acting as core_acting
 from apps.core import legal
+from apps.core.account_export import ExportContext
 from apps.core.products import get_products
 from apps.qr_code.models import QRCode, QRCodeType
 from apps.todo.models import Task, TodoSettings
@@ -143,6 +144,18 @@ class TestAnsweredAsTheGrantor:
         response = post_json(client, '/api/qr/', payload, bearer(al, grant))
         assert response.status_code == 201, response.content
         assert QRCode.objects.get(name='Hers').created_by == bea
+
+    def test_an_async_endpoint_refuses_a_grant_that_no_longer_works(self, client, al, bea):
+        grant = accepted_grant(bea, al, apps=('qr_code',))
+        service.revoke(grant)
+        response = client.get('/api/qr/', **bearer(al, grant))
+        assert response.status_code == 403
+        assert response.json() == {'detail': api_auth.NO_GRANT_MESSAGE}
+
+    def test_an_async_endpoint_refuses_an_app_that_was_not_granted(self, client, al, grant):
+        response = client.get('/api/qr/', **bearer(al, grant))
+        assert response.status_code == 403
+        assert response.json() == {'detail': api_auth.refused_message('Bea Grantor')}
 
     def test_the_acting_context_is_set_for_the_endpoint_and_ends_with_it(
         self, client, al, bea, monkeypatch
@@ -306,6 +319,14 @@ class TestPaths:
         assert not service.api_allows('/api/todo/tasks', apps)
         assert not service.api_allows('/api/vendors/', apps)
 
+    def test_api_prefixes_lists_what_api_allows_opens(self):
+        assert service.api_prefixes(['todo', 'w9']) == ['/api/todo', '/api/w9', '/api/vendors']
+        assert service.api_prefixes(['notes']) == ['/api/notes']
+
+    def test_a_path_prefix_in_front_of_the_site_does_not_matter(self, client, al, grant):
+        response = client.get('/api/todo/tasks', SCRIPT_NAME='/apps', **bearer(al, grant))
+        assert response.status_code == 200
+
     def test_every_products_api_prefix_is_a_mounted_router(self):
         from config.api import api
 
@@ -398,10 +419,8 @@ class TestLog:
     def test_the_export_carries_the_channel(self, client, al, bea, grant):
         client.get('/api/todo/tasks', **bearer(al, grant))
 
-        class Context:
-            user = bea
-
-        records = list(_delegation_log(Context()))  # ty: ignore[invalid-argument-type]
+        context = ExportContext(user=bea, export_id='test', as_of=timezone.now())
+        records = list(_delegation_log(context))
         assert [record['channel'] for record in records] == ['api']
 
 

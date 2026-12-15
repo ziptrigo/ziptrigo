@@ -18,8 +18,6 @@ from uuid import UUID
 from ninja import Router
 from ninja.errors import HttpError
 
-from apps.core.products import get_products
-
 from ..auth import JWTAuth
 from ..models import AccountDelegation, User
 from ..schemas import DelegationReceivedSchema
@@ -27,18 +25,6 @@ from ..services import delegation
 
 router = Router()
 jwt_auth = JWTAuth()
-
-
-def _prefixes(apps: list[str]) -> list[str]:
-    wanted = set(apps)
-    found = [
-        product.api_prefix
-        for product in get_products()
-        if product.label in wanted and product.api_prefix
-    ]
-    if wanted & delegation.VENDOR_APPS:
-        found.append(delegation.VENDORS_API_PREFIX)
-    return found
 
 
 @router.get('/received', response=list[DelegationReceivedSchema], auth=jwt_auth)
@@ -57,7 +43,7 @@ def received(request):
             'id': str(grant.pk),
             'grantor': grant.grantor.name.strip() or grant.grantor.email,
             'apps': [{'label': label, 'name': names.get(label, label)} for label in grant.apps],
-            'api_prefixes': _prefixes(grant.apps),
+            'api_prefixes': delegation.api_prefixes(grant.apps),
             'accepted_at': grant.accepted_at,
         }
         for grant in delegation.accepted_for(user)

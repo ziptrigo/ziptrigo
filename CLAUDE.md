@@ -1332,8 +1332,8 @@ the same user when nobody acts). Public pages are untouched; the JWT API has its
 - **The JWT API** (`apps/accounts/auth.py`, `services.delegation`'s API section, `routers/delegations.py`, `schemas/delegation.py`;
   OpenAPI 3.3.0, tag `Acting as`). An API client signed in as A sends **`X-Act-As: <grant id>`** (`delegation.ACT_AS_HEADER`) with
   any request and is answered as B: `JWTAuth` / `AsyncJWTAuth` `resolve` the grant on **every** request (the middleware's rule:
-  accepted, not revoked, the token's user its delegate, both accounts able to take part), check the path (`delegation.api_allows`:
-  only the paths under the granted products' **`ProductApp.api_prefix`** -- `/api/qr`, `/api/ft`, `/api/receipts`, `/api/s`,
+  accepted, not revoked, the token's user its delegate, both accounts able to take part), check the path (`request.path_info` against `delegation.api_allows`, built on
+  `delegation.api_prefixes`, which the `received` endpoint also reports: only the paths under the granted products' **`ProductApp.api_prefix`** -- `/api/qr`, `/api/ft`, `/api/receipts`, `/api/s`,
   `/api/todo`, `/api/notes`, `/api/time`, `/api/w9`, whole path segments only -- and `/api/vendors` while Receipts or W-9 Tracker is
   granted), and return **B as `request.auth`**, which every endpoint reads, so data, credits, rate limits and settings are B's with no
   change to any app; `request.real_user` is A. They set `apps.core.acting` with `acting.enter` (no block to reset it in: the acting

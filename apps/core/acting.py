@@ -56,7 +56,9 @@ def enter(acting: Acting | None) -> None:
     inside Django Ninja's pipeline, before the endpoint runs, and has no block to wrap it in: the
     acting middleware runs every `/api/` request in a copy of the context
     (`contextvars.copy_context`), so the value never outlives the request, and the auth sets it
-    (to `None` too) on every authenticated request."""
+    (to `None` too) on every authenticated request. That copy ends when the response is returned:
+    the body of a `StreamingHttpResponse` is read after it, so a streamed endpoint must not rely
+    on this value while it yields."""
     _current.set(acting)
 
 
