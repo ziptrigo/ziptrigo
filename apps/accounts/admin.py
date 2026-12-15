@@ -289,7 +289,7 @@ class DelegationSessionInline(admin.TabularInline):
     model = DelegationSession
     extra = 0
     can_delete = False
-    fields = ['started_at', 'last_seen_at', 'ended_at', 'apps']
+    fields = ['started_at', 'last_seen_at', 'ended_at', 'channel', 'apps']
     readonly_fields = fields
 
     def has_add_permission(self, request, obj=None) -> bool:

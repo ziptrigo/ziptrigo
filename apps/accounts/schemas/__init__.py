@@ -9,11 +9,14 @@ from .auth import (
     ResendConfirmationRequest,
     TokenResponse,
 )
+from .delegation import DelegationAppSchema, DelegationReceivedSchema
 
 __all__ = [
     'AccountSchema',
     'AccountUpdateRequest',
     'AccountUpdateResponse',
+    'DelegationAppSchema',
+    'DelegationReceivedSchema',
     'EmailConfirmRequest',
     'GoogleTokenRequest',
     'LoginRequest',

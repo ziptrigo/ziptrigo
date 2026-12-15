@@ -25,6 +25,7 @@ class W9Config(AppConfig):
                 icon='fas fa-file-signature',
                 costs=cost_section,
                 actions=account_actions,
+                api_prefix='/api/w9',
             )
         )
 

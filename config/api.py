@@ -29,6 +29,17 @@ TAGS = [
         'description': 'The signed-in user: name, email, time zone, date and time format.',
     },
     {
+        'name': 'Acting as',
+        'description': (
+            'Use the apps someone shared with you as them (they invite you on the website). Send '
+            "`X-Act-As: <grant id>` with any request to a shared app's API and it is answered as "
+            'that account: their data, credits, settings and rate limits. Only the paths of the '
+            'shared apps open (`api_prefixes`); anything else, and a grant that no longer works, '
+            'answers 403 `{"detail": ...}`. The endpoints here are your own: call them without '
+            'the header.'
+        ),
+    },
+    {
         'name': 'Credits',
         'description': (
             "A user's own credit usage per app and period, and (staff only) a user's credit "
@@ -100,7 +111,10 @@ TAGS = [
 api = NinjaAPI(
     title='ZipTrigo API',
     version=API_VERSION,
-    description='API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`.',
+    description=(
+        'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the '
+        "apps someone shared with you as them, add `X-Act-As: <grant id>` (see 'Acting as')."
+    ),
     openapi_extra={'tags': TAGS},
 )
 

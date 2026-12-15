@@ -13,6 +13,8 @@ granted apps, with no change to any of them.
 
 `Acting` is also set on the request (`request.acting`) for the templates (the banner, the account
 menu) by `apps.core.context_processors.acting`.
+
+The JWT API sets it too (`enter`), from `apps.accounts.auth`, when a client sends the act-as header.
 """
 
 from collections.abc import Generator, Iterable
@@ -46,6 +48,18 @@ def acting_as(acting: Acting | None) -> Generator[None]:
         yield
     finally:
         _current.reset(token)
+
+
+def enter(acting: Acting | None) -> None:
+    """Make the rest of the current context a request made while acting as `acting` (`None`: not
+    acting), with no reset. For the JWT API's authentication (`apps.accounts.auth`), which decides
+    inside Django Ninja's pipeline, before the endpoint runs, and has no block to wrap it in: the
+    acting middleware runs every `/api/` request in a copy of the context
+    (`contextvars.copy_context`), so the value never outlives the request, and the auth sets it
+    (to `None` too) on every authenticated request. That copy ends when the response is returned:
+    the body of a `StreamingHttpResponse` is read after it, so a streamed endpoint must not rely
+    on this value while it yields."""
+    _current.set(acting)
 
 
 def current() -> Acting | None:

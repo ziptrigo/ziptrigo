@@ -22,6 +22,7 @@ class FileTransferConfig(AppConfig):
                 url_name='file_transfer:dashboard',
                 icon='fas fa-paper-plane',
                 costs=cost_section,
+                api_prefix='/api/ft',
             )
         )
 

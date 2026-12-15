@@ -138,6 +138,7 @@ def _delegation_log(context: registry.ExportContext) -> Iterator[registry.Record
             'started_at': _iso(row.started_at),
             'last_seen_at': _iso(row.last_seen_at),
             'ended_at': _iso(row.ended_at),
+            'channel': row.channel,
         }
 
 
@@ -178,6 +179,9 @@ DELEGATION_LOG_SCHEMA = s.obj(
         'started_at': s.datetime(),
         'last_seen_at': s.datetime(),
         'ended_at': s.datetime(nullable=True, description='Empty when they never stopped.'),
+        'channel': s.string(
+            enum=['web', 'api'], description='Where they acted: the website, or an app (the API).'
+        ),
     }
 )
 

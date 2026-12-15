@@ -22,6 +22,7 @@ class WorldTimeConfig(AppConfig):
                 url_name='world_time:home',
                 icon='fas fa-earth-americas',
                 costs=cost_section,
+                api_prefix='/api/time',
             )
         )
         account_export.register()

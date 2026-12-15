@@ -40,6 +40,7 @@ class ShortUrlConfig(AppConfig):
                 url_name='short_url:dashboard',
                 icon='fas fa-link',
                 costs=cost_section,
+                api_prefix='/api/s',
             )
         )
 

@@ -26,7 +26,8 @@ The `apps/accounts` web UI, all under `/account/` unless noted:
 - **Letting someone use your apps and acting as an account that let you** (issue #422): the account page's
   "People who can use my apps" and "Apps you can use for others" sections, the invitation email (`emails.md`
   MAIL-40), the "Act as" switch, the banner, what is allowed and refused while acting, stopping, revoking, stale
-  tabs and logging out (ACC-63 to ACC-68; the admin side is `admin.md` ADM-83).
+  tabs and logging out (ACC-63 to ACC-69; the admin side is `admin.md` ADM-83), and acting through the JWT API with
+  the `X-Act-As` header (ACC-70).
 - **Account page** (`/account/`): profile name (the header menu follows a rename at once), the
   time zone select (`Not set (UTC)`, the browser's detection, the "Use it" hint), theme
   (Appearance, applied without a reload), the date and time format (Appearance: `mm/dd/yyyy` or
@@ -1171,7 +1172,7 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 |---|---|---|
 | 1 | Context A: `/account/`, **People who can use my apps**, B's row. | **Recent use** lists one line per time B acted: "Notes: <date>, <time>, about N min" (or "less than a minute"); the one still running (or never stopped) ends "(not stopped)". The time is in the viewer's own zone and date format. |
 | 2 | Act as QA User in Context B for a few minutes, open pages, stop. Reload Context A's page. | The newest line's duration is roughly what you did; the log never shows more than the 20 latest per person. |
-| 3 | `/account/export/` (Download your data) for QA User, JSON ticked. Read `account/delegations_given.json` and `account/delegation_log.json` in the zip. | A record per grant (`invited_email`, `delegate` as a name or address, `apps`, `state`, dates, revoked ones too) and a record per switch (`who`, `apps`, `started_at`, `last_seen_at`, `ended_at`), nothing about B's account id. B's own export has `account/delegations_received.json` with QA User's name, the apps and the state. |
+| 3 | `/account/export/` (Download your data) for QA User, JSON ticked. Read `account/delegations_given.json` and `account/delegation_log.json` in the zip. | A record per grant (`invited_email`, `delegate` as a name or address, `apps`, `state`, dates, revoked ones too) and a record per switch (`who`, `apps`, `started_at`, `last_seen_at`, `ended_at`, `channel` `web`, or `api` for ACC-70's), nothing about B's account id. B's own export has `account/delegations_received.json` with QA User's name, the apps and the state. |
 
 ### ACC-68 Logging out while acting
 
@@ -1183,6 +1184,24 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 1 | Account menu, **Logout**. | The home page, signed out: the header shows **Login** (not QA User's, not B's). |
 | 2 | Sign in as B again; open the account menu. | No banner; B's own menu with **Act as** (the grant is still there); the last "Recent use" line (ACC-67) of QA User's page has an end time. |
 | 3 | Act as QA User and open `/api/account` in the same browser. | The JWT API answers 401 (it has no session and was never swapped). |
+
+### ACC-70 Acting through the JWT API (curl)
+
+**Purpose:** an API client signed in as the delegate sends `X-Act-As: <grant id>` and is answered as the account that shared its apps, only for those apps; the grantor's log records it (issue #422, the API side).
+**Preconditions:** ACC-64 step 3 reached: `qa.broke@example.com` (B) has accepted QA User's grant for **Notes** only (re-invite and accept if ACC-66 removed it). `curl` and a shell; write `$BASE` for `http://localhost:8765`. Log in as B (`POST /api/auth/login`, ACC-47 step 1) and write `$T` for the access token; log in as QA User too and write `$Q`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `curl -s -H "Authorization: Bearer $T" $BASE/api/delegations/received`. | 200, a list with one entry: `id` (record it as `$G`), `grantor` `QA User`, `apps` `[{"label": "notes", "name": "Notes"}]`, `api_prefixes` `["/api/notes"]`, `accepted_at`. |
+| 2 | `curl -s -H "Authorization: Bearer $T" -H "X-Act-As: $G" "$BASE/api/notes/notes"`. | 200: **QA User's** notes (the "From the delegate" note of ACC-64 is there), not B's. |
+| 3 | `curl -s -X POST -H "Authorization: Bearer $T" -H "X-Act-As: $G" -H 'Content-Type: application/json' -d '{"title":"Via the API","content":"x"}' $BASE/api/notes/notes`. | 201. In Context A (QA User) the note **Via the API** is in Notes; if it cost credits they came off **QA User's** balance (B's is unchanged). |
+| 4 | With the header, `GET $BASE/api/todo/tasks`, `GET $BASE/api/account`, `GET $BASE/api/billing/usage`, `GET $BASE/api/vendors/` and `GET $BASE/api/delegations/received`. | Each 403 `{"detail": "That isn't available while you act as QA User."}` (To-do isn't granted; the account, credits and the delegation endpoints never open while acting; Vendors needs Receipts or W-9 Tracker). |
+| 5 | With the header set to `00000000-0000-0000-0000-000000000000`, then to `nonsense`, `GET $BASE/api/notes/notes`. | Both 403 `{"detail": "You can no longer act as this account."}`. With QA User's token (`$Q`) and `X-Act-As: $G`: the same 403 (a grant works only for its delegate). |
+| 6 | With `$T` and the header, `GET $BASE/api/billing/users/<any user id>/credits`. | 403 `{"detail": "Staff endpoints can't be used while acting as another account."}` (B isn't staff either way; the header is refused before anything else). |
+| 7 | Without the header, `GET $BASE/api/account` with `$T`. | 200, B's own account: nothing stuck from the acting requests. |
+| 8 | Context A: `/account/`, B's row under **People who can use my apps**. | **Recent use** has a line for the API use: "Notes: <date>, <time>, ..., from the app (not stopped)". |
+| 9 | `curl -s -X POST -H "Authorization: Bearer $T" $BASE/api/delegations/$G/stop` (no header); reload Context A's page. | 204; the line no longer says "(not stopped)". Sending it again is 204 too; with `$Q` (QA User is not the delegate) it is 404; with the header it is 403. |
+| 10 | Context A removes B's access; repeat step 2. | 403 `{"detail": "You can no longer act as this account."}`; step 1 now answers `[]`. |
 
 ## Out of scope
 

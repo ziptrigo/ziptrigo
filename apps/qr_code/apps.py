@@ -22,6 +22,7 @@ class QrCodeConfig(AppConfig):
                 url_name='qr_code:dashboard',
                 icon='fas fa-qrcode',
                 costs=cost_section,
+                api_prefix='/api/qr',
             )
         )
         account_export.register()

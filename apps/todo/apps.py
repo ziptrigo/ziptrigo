@@ -25,6 +25,7 @@ class TodoConfig(AppConfig):
                 icon='fas fa-check-square',
                 costs=cost_section,
                 actions=account_actions,
+                api_prefix='/api/todo',
             )
         )
 

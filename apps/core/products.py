@@ -37,6 +37,11 @@ class ProductApp:
     actions: ActionsProvider | None = None
     """Actions for the account page's "Apps" section (`apps.core.app_actions`): called with the user."""
 
+    api_prefix: str = ''
+    """Where the product's JWT API is mounted (`config/api.py`), without a trailing slash, e.g.
+    ``'/api/qr'``. A client acting as another account (issue #422) may call only the paths under
+    the prefixes of the apps its grant allows; a product with none can't be used that way."""
+
 
 _registry: dict[str, ProductApp] = {}
 

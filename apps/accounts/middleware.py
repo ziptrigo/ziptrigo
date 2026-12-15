@@ -2,6 +2,7 @@
 signed-in user's (issues #177 and #245), the one that asks a signed-in user to accept the current
 terms (issue #96) and the one that lets a user act as another account (issue #422)."""
 
+import contextvars
 from collections.abc import Callable
 from functools import cache
 from typing import cast
@@ -78,7 +79,10 @@ ACTING_ENDS_ON_NAMESPACES = frozenset({'google_auth', 'microsoft_auth'})
 UNSAFE_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
 FORM_CONTENT_TYPES = frozenset({'application/x-www-form-urlencoded', 'multipart/form-data'})
 #: Apps that use the shared vendors: either one granted lets the vendors pages open.
-VENDOR_APPS = frozenset({'receipts', 'w9'})
+VENDOR_APPS = delegation.VENDOR_APPS
+#: Where the JWT API is mounted: acting there is the API's own (`apps.accounts.auth`, the act-as
+#: header), never the session's switch.
+API_PREFIX = '/api/'
 STALE_MESSAGE = 'This page was out of date, so nothing was changed.'
 
 
@@ -231,7 +235,10 @@ class ActingMiddleware:
     password reset, the terms page): the first run as the real user whatever the switch's state (their
     views end it), the second end the switch and run as the real user.
 
-    Public pages and the JWT API are not swapped: paths under
+    The JWT API (`/api/`) is never swapped by the session: an API client acts with the act-as
+    header, which `apps.accounts.auth` checks; its requests run in a copy of the context so what
+    that auth sets in `apps.core.acting` ends with the request. Public pages are not swapped
+    either: paths under
     `settings.TIMEZONE_MIDDLEWARE_SKIP_PREFIXES` (and the test helpers' and media's) are left
     alone, so they are served for the signed-in user as before. They still **show** the switch
     (`request.acting_probe`, which the context processors read lazily), so a page rendered there
@@ -250,6 +257,11 @@ class ActingMiddleware:
         req.real_user = req.user
         req.acting = None
         req.acting_probe = None
+        if req.path_info.startswith(API_PREFIX):
+            # The JWT API decides acting in its own authentication (`apps.accounts.auth`), which
+            # sets `apps.core.acting` with no block to reset it in: a copy of the context keeps the
+            # value to this request.
+            return contextvars.copy_context().run(self.get_response, req)
         if self._left_alone(req.path):
             req.acting_probe = self._probe_for(req)
             return self.get_response(req)

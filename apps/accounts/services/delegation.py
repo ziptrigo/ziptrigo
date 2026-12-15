@@ -28,6 +28,13 @@ in the database of the account: ending it is clearing those keys. `start_acting`
 moved at most once a minute (`SEEN_INTERVAL`) so no request writes. The grantor reads the latest
 `LOG_LIMIT` per grant.
 
+**The JWT API** (`apps.accounts.auth`): an app signed in as the delegate sends the act-as header
+(`ACT_AS_HEADER`, the grant's id) and is answered as the grantor. The grant is `resolve`d on every
+request, exactly as the middleware does; only the paths under the granted products' API prefixes
+open (`api_allows`); the log rows are the auth's own (`record_api_use`, channel `api`), opened on
+the first request, moved at most once a minute and closed after `API_IDLE` without a request, or by
+`stop_api`.
+
 **The email** (`send_delegation_invite_email`) is queued after commit, re-reads the row and sends
 nothing for a grant that is revoked or accepted, whose grantor can't sign in or has an unconfirmed
 address, or when `claimed_at` is no longer the row's `last_sent_at` (tasks run at least once). Fixed
@@ -42,7 +49,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.tasks import task
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -70,6 +77,14 @@ SEEN_INTERVAL = 60
 SESSION_KEY = 'acting_delegation_id'
 LOG_KEY = 'acting_log_id'
 SEEN_KEY = 'acting_seen_at'
+#: The header an API client sends to act as another account: the grant's id.
+ACT_AS_HEADER = 'X-Act-As'
+#: An API client's log row is closed once no request came for this long; the next one opens a new row.
+API_IDLE = timedelta(minutes=30)
+#: The vendors' API (not a product): open while Receipts or W-9 Tracker is granted, as its pages are.
+VENDORS_API_PREFIX = '/api/vendors'
+VENDOR_APPS = frozenset({'receipts', 'w9'})
+
 #: Whether the signed-in account has accepted grants (so the account menu offers "Act as" without a
 #: query on every page): set at sign-in and refreshed when the account page is shown.
 HAS_GRANTS_KEY = 'has_delegations'
@@ -439,6 +454,71 @@ def touch(session, *, now: datetime | None = None) -> None:
         return
     DelegationSession.objects.filter(pk=log_id, ended_at__isnull=True).update(last_seen_at=now)
     session[SEEN_KEY] = now.timestamp()
+
+
+# -- The JWT API -----------------------------------------------------------------------------
+
+
+def _under(path: str, prefix: str) -> bool:
+    prefix = prefix.rstrip('/')
+    return bool(prefix) and (path == prefix or path.startswith(prefix + '/'))
+
+
+def api_prefixes(apps: Iterable[str]) -> list[str]:
+    """The API paths a grant of `apps` opens, in registry order: the granted products' API
+    prefixes (`ProductApp.api_prefix`), then the vendors' API while a product that uses vendors is
+    granted. What `GET /api/delegations/received` tells a client, and what `api_allows` holds it to."""
+    wanted = set(apps)
+    found = [
+        product.api_prefix
+        for product in get_products()
+        if product.label in wanted and product.api_prefix
+    ]
+    if wanted & VENDOR_APPS:
+        found.append(VENDORS_API_PREFIX)
+    return found
+
+
+def api_allows(path: str, apps: frozenset[str]) -> bool:
+    """Whether an API client acting under a grant of `apps` may call `path` (a `path_info`):
+    only the paths under `api_prefixes(apps)`. Everything else -- the account, credits, staff and
+    delegation endpoints, the apps that were not granted -- is refused."""
+    return any(_under(path, prefix) for prefix in api_prefixes(apps))
+
+
+def record_api_use(grant: AccountDelegation, *, now: datetime | None = None) -> DelegationSession:
+    """Keep the grantor's log of an API client acting under `grant`: the open `api` row is moved
+    forward (at most once every `SEEN_INTERVAL` seconds, so most requests write nothing); when there
+    is none, or the last request was more than `API_IDLE` ago, the old rows are closed at their
+    last request and a new one is opened. Called by the API's authentication on every acting
+    request, so the record never depends on the client. Two requests racing on the first use can
+    open two rows (harmless: both are closed by the next idle gap)."""
+    now = now or timezone.now()
+    channel = DelegationSession.Channel.API
+    open_rows = DelegationSession.objects.filter(
+        delegation=grant, channel=channel, ended_at__isnull=True
+    )
+    row = open_rows.order_by('-last_seen_at', '-id').first()
+    if row is not None and row.last_seen_at >= now - API_IDLE:
+        if (now - row.last_seen_at).total_seconds() >= SEEN_INTERVAL:
+            DelegationSession.objects.filter(pk=row.pk, ended_at__isnull=True).update(
+                last_seen_at=now
+            )
+            row.last_seen_at = now
+        return row
+    if row is not None:
+        open_rows.update(ended_at=F('last_seen_at'))
+    return DelegationSession.objects.create(
+        delegation=grant, channel=channel, apps=list(grant.apps), started_at=now, last_seen_at=now
+    )
+
+
+def stop_api(grant: AccountDelegation) -> int:
+    """Close the grant's open `api` log rows (the app's "Stop acting"). Idempotent; returns how many
+    it closed. The next request with the act-as header opens a new row."""
+    return DelegationSession.objects.filter(
+        delegation=grant, channel=DelegationSession.Channel.API, ended_at__isnull=True
+    ).update(ended_at=timezone.now())
 
 
 # -- The email ---------------------------------------------------------------------------------

@@ -121,7 +121,7 @@ account page includes once around both sections (`<div x-data="confirmModal">`).
         <p class="text-xs font-medium text-gray-700 dark:text-gray-300">Recent use</p>
         <ul class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400" data-delegation-log>
           {% for entry in row.log %}
-          <li>{{ entry.apps_text }}: {% local_time entry.started_at 'long' %}, {{ entry.duration }}{% if entry.ongoing %} (not stopped){% endif %}</li>
+          <li>{{ entry.apps_text }}: {% local_time entry.started_at 'long' %}, {{ entry.duration }}{% if entry.from_app %}, from the app{% endif %}{% if entry.ongoing %} (not stopped){% endif %}</li>
           {% endfor %}
         </ul>
       </div>

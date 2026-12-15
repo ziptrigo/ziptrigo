@@ -104,8 +104,15 @@ class DelegationSession(models.Model):
     Written when the switch starts and closed when it ends (`ended_at`); `last_seen_at` is moved
     forward by the middleware at most once a minute (so no write per request), which is what the
     duration is read from when the person never stopped (closed the tab, signed out elsewhere).
-    `apps` is a snapshot of what the grant allowed at the start.
+    `apps` is a snapshot of what the grant allowed at the start. `channel` is where it happened:
+    the website (a switch in the browser session) or the JWT API (an app sending the act-as
+    header, rows opened and moved by the API's authentication itself: see
+    `services.delegation.record_api_use`).
     """
+
+    class Channel(models.TextChoices):
+        WEB = 'web', 'Website'
+        API = 'api', 'App'
 
     objects: ClassVar['models.Manager']
     DoesNotExist: ClassVar[type[ObjectDoesNotExist]]
@@ -119,6 +126,12 @@ class DelegationSession(models.Model):
     started_at = cast(datetime, models.DateTimeField(default=timezone.now))
     last_seen_at = cast(datetime, models.DateTimeField(default=timezone.now))
     ended_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
+    channel = cast(
+        str,
+        models.CharField(
+            max_length=8, choices=Channel.choices, default=Channel.WEB, db_default=Channel.WEB
+        ),
+    )
 
     class Meta:
         verbose_name = 'Delegation session'
