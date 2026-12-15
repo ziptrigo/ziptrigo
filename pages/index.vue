@@ -78,12 +78,16 @@
 <script setup lang="ts">
 import { Check, Coins, Download, Layers, Mail, ShieldCheck, Terminal, Wallet } from '@lucide/vue'
 import { apps } from '~/data/apps'
+import { homeJsonLd } from '~/data/jsonLd'
+
+const { siteUrl } = useSite()
 
 usePageSeo({
   description:
     'File transfer, notes, to-dos, receipts, W-9s, short links, QR codes and world time in one account. '
     + 'Free to start, no subscriptions.',
   path: '/',
+  jsonLd: homeJsonLd(siteUrl),
 })
 
 const steps = [

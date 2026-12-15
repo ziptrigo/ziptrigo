@@ -28,6 +28,15 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   without scripts) and the `FAQPage` JSON-LD that `pages/faq.vue` adds with
   `composables/useJsonLd.ts`. Answers are plain text, and the data ones follow the Privacy Policy
   and Terms in the app. Describe costs in words there too.
+- Structured data (JSON-LD): `data/jsonLd.ts` builds it from `data/apps.ts` and the site URL, and
+  pages pass it to `usePageSeo({ jsonLd })`, which adds it with `composables/useJsonLd.ts` (escapes
+  `<`, so no text can end the script early; the FAQ goes the same way). Home: `Organization` +
+  `WebSite` in one `@graph` (`/#organization`, `/#website`). Each app page: a `SoftwareApplication`
+  (`operatingSystem: Web`, a free `Offer`, screenshots as absolute URLs, `image` the first one's still
+  frame, `applicationCategory` from the app's optional `category`, default `UtilitiesApplication`,
+  `isPartOf` the WebSite `@id`, `publisher` the full Organization node inline, as validators read
+  one page at a time; the FAQ's JSON-LD is in `data/faq.ts`).
+  Check changes with Google's Rich Results test / the schema.org validator.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
   fsevents no); npm skips any other.
 - `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
