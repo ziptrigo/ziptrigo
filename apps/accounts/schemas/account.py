@@ -14,6 +14,12 @@ APP_LABEL_MAX_LENGTH = 64
 APP_LIST_MAX_ITEMS = 100
 AppLabel = Annotated[str, Field(max_length=APP_LABEL_MAX_LENGTH)]
 
+#: The colour themes and the colour schemes the site offers (`User.THEME_CHOICES`, the ids of
+#: `apps.core.color_schemes.CHOICES`), spelled out so the OpenAPI document lists them as an `enum`;
+#: a test compares both with their sources, so a new scheme can't be forgotten here.
+Theme = Literal['system', 'light', 'dark']
+ColorScheme = Literal['sage', 'honey', 'ember', 'sky', 'midnight', 'lagoon', 'plum', 'graphite']
+
 
 class AccountSchema(BaseModel):
     """The current user's account, as `GET /api/account` returns it."""
@@ -26,6 +32,20 @@ class AccountSchema(BaseModel):
     # How the site writes this user's dates and times (issue #245).
     date_format: Literal['mdy', 'dmy']
     time_format: Literal['12h', '24h']
+    # The appearance the user chose on the account page (issue #424). Always a valid value: one
+    # that is stored but no longer offered reads as the default.
+    theme: Theme = Field(
+        description='The colour theme: `system` (follow the device), `light` or `dark`.'
+    )
+    color_scheme: ColorScheme = Field(
+        description=(
+            'The colour scheme (accent and neutrals), independent of light and dark: `sage` (the '
+            'default), `honey`, `ember`, `sky`, `midnight`, `lagoon`, `plum` or `graphite`.'
+        )
+    )
+    high_contrast: bool = Field(
+        description='Whether high contrast is on: stronger text and borders in every scheme.'
+    )
     # The apps the user has chosen to see (issue #425; the account page's "Apps" section): the
     # product labels (`todo`, `notes`, `receipts`, ...) in the user's order, and the ones switched
     # off. Only registered products, each once. Both empty = never chosen: use the registry order
@@ -64,6 +84,18 @@ class AccountUpdateRequest(BaseModel):
     # in (issue #245). Not security-relevant, so no password; an unknown value is a 422.
     date_format: Literal['mdy', 'dmy'] | None = None
     time_format: Literal['12h', '24h'] | None = None
+    # The appearance settings (issue #424), as the account page's Appearance section saves them.
+    # Not security-relevant, so no password. Left out or `null` = unchanged (`high_contrast`
+    # `false` turns it off); an unknown theme or colour scheme is a 422.
+    theme: Theme | None = Field(
+        None, description='The colour theme. Left out or `null`: unchanged.'
+    )
+    color_scheme: ColorScheme | None = Field(
+        None, description='The colour scheme. Left out or `null`: unchanged.'
+    )
+    high_contrast: bool | None = Field(
+        None, description='High contrast on or off. Left out or `null`: unchanged.'
+    )
     # Which apps the user sees and in what order (issue #425), as `GET /api/account` shows them.
     # Not security-relevant, so no password. Left out or `null` = unchanged. A label that is not a
     # registered product is ignored (never an error) and a repeat counts once. `app_order` is the

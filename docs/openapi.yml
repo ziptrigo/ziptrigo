@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.4.1
+  version: 3.5.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -20,9 +20,11 @@ paths:
                 $ref: '#/components/schemas/AccountSchema'
       description: 'The current user''s account: id, name, email, time zone (`""` while none is set, which is
 
-        treated as UTC), date and time format, and the apps they chose to see and their order (`app_order` lists them
+        treated as UTC), date and time format, the appearance settings (`theme`, `color_scheme` and
 
-        in the user''s order, `hidden_apps` the ones switched off).'
+        `high_contrast`, the ones the web''s Appearance section saves), and the apps they chose to see and
+
+        their order (`app_order` lists them in the user''s order, `hidden_apps` the ones switched off).'
       tags:
       - Account
       security:
@@ -38,9 +40,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountUpdateResponse'
-      description: 'Update current user''s account information (name, email, time zone, date and time format
+      description: 'Update current user''s account information (name, email, time zone, date and time format,
 
-        and/or the apps they see and their order).
+        theme, color scheme, high contrast and/or the apps they see and their order).
 
 
         Requires JWT authentication; changing the email also requires `current_password`.'
@@ -9844,6 +9846,31 @@ components:
           - 24h
           title: Time Format
           type: string
+        theme:
+          description: 'The colour theme: `system` (follow the device), `light` or `dark`.'
+          enum:
+          - system
+          - light
+          - dark
+          title: Theme
+          type: string
+        color_scheme:
+          description: 'The colour scheme (accent and neutrals), independent of light and dark: `sage` (the default), `honey`, `ember`, `sky`, `midnight`, `lagoon`, `plum` or `graphite`.'
+          enum:
+          - sage
+          - honey
+          - ember
+          - sky
+          - midnight
+          - lagoon
+          - plum
+          - graphite
+          title: Color Scheme
+          type: string
+        high_contrast:
+          description: 'Whether high contrast is on: stronger text and borders in every scheme.'
+          title: High Contrast
+          type: boolean
         app_order:
           description: 'Product labels (`todo`, `notes`, `receipts`, ...) in the order the user wants their apps. Only registered products, each once. `[]` while the user never chose: use the registry order. A registered product missing from the list (added since the user saved) counts as last and on.'
           items:
@@ -9863,6 +9890,9 @@ components:
       - timezone
       - date_format
       - time_format
+      - theme
+      - color_scheme
+      - high_contrast
       - app_order
       - hidden_apps
       title: AccountSchema
@@ -9923,6 +9953,37 @@ components:
             type: string
           - type: 'null'
           title: Time Format
+        theme:
+          anyOf:
+          - enum:
+            - system
+            - light
+            - dark
+            type: string
+          - type: 'null'
+          description: 'The colour theme. Left out or `null`: unchanged.'
+          title: Theme
+        color_scheme:
+          anyOf:
+          - enum:
+            - sage
+            - honey
+            - ember
+            - sky
+            - midnight
+            - lagoon
+            - plum
+            - graphite
+            type: string
+          - type: 'null'
+          description: 'The colour scheme. Left out or `null`: unchanged.'
+          title: Color Scheme
+        high_contrast:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: 'High contrast on or off. Left out or `null`: unchanged.'
+          title: High Contrast
         app_order:
           anyOf:
           - items:

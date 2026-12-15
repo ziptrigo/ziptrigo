@@ -761,8 +761,8 @@ no usable password doesn't get the form (and a POST just redirects, `hx_redirect
 the header has no toggle) and stored on the account, `User.theme` (default `system`, with a
 `db_default` too: the #102 lesson), so it follows the user across devices instead of living in
 `localStorage` (the old key is simply ignored). It is a session form view like the two above
-(`POST /account/theme/`, `views/theme.py`, `forms.ThemeForm`, `services.theme.set_theme`; web only,
-no `/api/` endpoint, no rate limit: one column write per call; `save(update_fields=['theme',
+(`POST /account/theme/`, `views/theme.py`, `forms.ThemeForm`, `services.theme.set_theme`; no rate
+limit: one column write per call; the JWT API reads and writes it too, see "The JWT API" below; `save(update_fields=['theme',
 'updated_at'])`, like the Google/Microsoft linking saves). The three radios submit on `change` (htmx,
 `hx-sync="this:queue last"` so quick clicks save in order; a `<noscript>` Save button covers no JS);
 success answers 200 with the re-rendered partial but `HX-Reswap: none` (swapping the radios would
@@ -778,6 +778,17 @@ one `apply` that reads `data-theme` each time (`dark` for "dark", none for "ligh
 `prefers-color-scheme` for "system"), so its live follow of the OS setting only matters while the
 theme is `system`, and the `themeChanged` listener sets `data-theme` and calls it. `User.theme` is
 read-only in the user admin ("Personal info"). A visitor without a session is rendered as `system`. The admin's own toggle (`core/js/admin_theme_toggle.js`) is separate.
+**The JWT API** (issue #424, for the Android app's appearance settings; OpenAPI 3.5.0): `GET /api/account` returns `theme`
+(`system|light|dark`), `color_scheme` (the ids of `color_schemes.CHOICES`) and `high_contrast` (bool), and `PUT /api/account`
+takes any of them, optional (left out or `null` = unchanged; `high_contrast: false` turns it off), with no password and no rate
+limit (not security-relevant, one row write, like the web form), through the very services the form calls (`set_theme`,
+`set_color_scheme`, `set_high_contrast`: the web and the API read and write the same three `User` columns, so a change on one
+shows on the other), echoing all three in `user`. An unknown theme or scheme is the usual 422 (`schemas.account.Theme` and
+`ColorScheme` are `Literal`s, so the spec lists them as an `enum`; a test keeps them equal to `User.THEME_CHOICES` and
+`color_schemes.CHOICES`, so **a new scheme is added to `ColorScheme` too**); a value already stored writes nothing; a stored
+value that is no longer valid reads as the default (`routers.account._appearance`: Sage, `system`), as the web renders it, so
+a stale row never fails the response. Refused while acting as another account like all of `/api/account`. Tests:
+`apps/accounts/tests/unit/test_appearance_api.py`, AI case ACC-72.
 
 **Color scheme** is chosen in the same form, under the theme: one of the eight schemes of
 `apps.core.color_schemes` (Sage, the default, Honey, Ember, Sky, Midnight, Lagoon, Plum, Graphite),
@@ -793,7 +804,7 @@ migration `0011`), `services.theme.set_high_contrast`. An unticked checkbox post
 form also posts a hidden `contrast_posted`; without it (a post with only `theme`) the setting is
 left alone. The `themeChanged` event carries `high_contrast` and the listener sets or removes
 `<html data-contrast="high">`. It combines with every theme and scheme. Tests:
-`apps/accounts/tests/test_high_contrast.py`, AI case ACC-50. Read-only in the user admin. Web only, like the theme. See "Templates and static files" > "Colour schemes". Tests:
+`apps/accounts/tests/test_high_contrast.py`, AI case ACC-50. Read-only in the user admin. Also in the JWT API, like the theme (see its paragraph above). See "Templates and static files" > "Colour schemes". Tests:
 `apps/accounts/tests/test_color_scheme.py`, `apps/core/tests/test_color_schemes.py`, AI case ACC-49.
 
 **Apps** (issue #246) are chosen under "Apps" on the account page (after Appearance): one tile per
@@ -936,7 +947,7 @@ is off by a few hours" report to mean the saved zone differs from where the user
   zone."}`, or the JSON 429 of `ACCOUNT_TIMEZONE_USER` (10/hour per user, charged on every call).
 - *API:* `PUT /api/account` takes an optional `timezone` (`""` clears it; an unknown name is a 422
   from the schema validator; no password needed, it isn't security-relevant) applied through
-  `set_timezone`, and returns it in `user`; `GET /api/account` returns `{id, name, email, timezone}` (and the formats and apps below).
+  `set_timezone`, and returns it in `user`; `GET /api/account` returns `{id, name, email, timezone}` (and the formats, the appearance and the apps below).
 - *Admin:* a plain editable field in "Personal info" (not a list filter); `UserAdmin.save_model`
   writes a changed zone through `set_timezone` so the signal fires for staff edits too.
 
