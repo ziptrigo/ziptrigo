@@ -37,6 +37,7 @@ class ActingHttpRequest(HttpRequest):
     real_user: User | AnonymousUser
     session: SessionBase
     acting: Acting | None
+    acting_probe: Callable[[], Acting | None] | None
     auser: Callable[[], Any]
 
 

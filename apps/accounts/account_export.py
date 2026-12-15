@@ -25,6 +25,7 @@ from apps.core import account_export as registry
 from apps.core import account_export_schema as s
 
 from .models import AccountDelegation, DelegationSession, User
+from .services import delegation
 
 
 def _iso(value) -> str | None:
@@ -107,8 +108,12 @@ def _delegations_given(context: registry.ExportContext) -> Iterator[registry.Rec
 
 
 def _delegations_received(context: registry.ExportContext) -> Iterator[registry.Record]:
+    # What the account page shows: the grants this account is the delegate of (any state), and the
+    # invitations waiting for its confirmed address from a grantor who can still take part
+    # (`pending_for`). An address that merely matches while unconfirmed is not this person's yet.
+    waiting = delegation.pending_for(context.user).order_by().values('pk')
     grants = AccountDelegation.objects.filter(
-        Q(invited_email__iexact=context.user.email) | Q(delegate_id=context.user.pk)
+        Q(delegate_id=context.user.pk) | Q(pk__in=waiting)
     ).select_related('grantor')
     for grant in grants.order_by('created_at', 'pk').iterator(chunk_size=200):
         yield {

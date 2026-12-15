@@ -80,6 +80,7 @@ def given_context(user, **overrides: Any) -> dict[str, Any]:
         'delegation_can_invite': service.can_take_part(user),
         'delegation_limit': service.LIVE_LIMIT,
         'delegation_choices_all': service.product_choices(),
+        'delegation_choices_all_labels': [label for label, _name in service.product_choices()],
         'delegation_form': DelegationInviteForm(),
     }
     context.update(overrides)
@@ -90,7 +91,8 @@ def received_context(request: AuthenticatedHttpRequest, **overrides: Any) -> dic
     """The invitee's and delegate's section: invitations waiting and grants to act under."""
     user = request.user
     accepted = list(service.accepted_for(user))
-    service.remember_grants(request.session, user)
+    # The menu's hint, from the list just read: no second query.
+    service.remember_grants(request.session, user, known=bool(accepted))
     context: dict[str, Any] = {
         'received_can_take_part': service.can_take_part(user),
         'received_pending': [
@@ -132,14 +134,17 @@ def _respond(
     htmx a flash message and the account page (a redirect, or the whole page for a refusal)."""
     extra = extra or {}
     if is_htmx(request):
-        context = {
-            **given_context(request.user),
-            **received_context(request),
-            **extra,
-            'notice': notice,
-            'messages_list': errors or [],
-        }
+        # Only the section being answered is built (each is a few queries).
+        build = (
+            (lambda: given_context(request.user))
+            if section == GIVEN_SECTION
+            else (lambda: received_context(request))
+        )
+        context = {**build(), **extra, 'notice': notice, 'messages_list': errors or []}
         return render(request, section, context, status=status)
+    if section == RECEIVED_SECTION:
+        # The menu's "Act as" hint follows an accepted, declined or left grant.
+        service.remember_grants(request.session, request.user)
     if errors:
         for line in errors:
             messages.error(request, line)
@@ -276,7 +281,6 @@ def delegation_accept(request: AuthenticatedHttpRequest, grant_id: UUID) -> Http
         service.accept(grant, request.user)
     except ValidationError as exc:
         return _respond(request, RECEIVED_SECTION, errors=validation_lines(exc), status=422)
-    service.remember_grants(request.session, request.user)
     who = grant.grantor.name.strip() or grant.grantor.email
     return _respond(request, RECEIVED_SECTION, notice=f"You can now use {who}'s apps.")
 
@@ -296,7 +300,6 @@ def delegation_leave(request: AuthenticatedHttpRequest, grant_id: UUID) -> HttpR
     """Give up access the user was granted: it ends (the grantor can invite again)."""
     grant = _received(request, grant_id, pending=False)
     service.revoke(grant)
-    service.remember_grants(request.session, request.user)
     return _respond(request, RECEIVED_SECTION, notice='You no longer have access.')
 
 
@@ -318,6 +321,9 @@ def acting_start(request: AuthenticatedHttpRequest, grant_id: UUID) -> HttpRespo
         service.end_switch(request.session)
         messages.error(request, "You can't use those apps right now.")
         return hx_redirect(request, reverse('core:home'))
+    limited = ratelimit.hit_user(real, 'DELEGATION_SWITCH_USER')
+    if not limited.allowed:
+        return ratelimit.web_response(request, limited)
     service.start_acting(request.session, real, grant)
     return hx_redirect(request, reverse('core:home'))
 

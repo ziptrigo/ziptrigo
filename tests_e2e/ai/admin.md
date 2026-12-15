@@ -1304,6 +1304,7 @@ ADM-40, or ones made in the shell).
 | 4 | Make `qa.admin` a delegate of another account (ACC-64) and act as it, then open `/admin/`. | `/admin/` is refused while acting (the home page with the message); after **Stop** it opens again. |
 | 5 | `/admin/accounts/user/`, open the grantor's delete page (a throwaway grantor with a grant and a log). | The list of what will be deleted includes their delegations and sessions and does not say "Cannot delete" or ask for permissions; deleting removes them (and the delegate's grants of that account). |
 | 6 | On a delegate's user page tick off **Email confirmed** and save; in the delegate's session that is acting reload any page. | The switch ends with `The apps you were using are no longer shared with you.` (ACC-66 step 6). Tick it back on. |
+| 7 | `/admin/core/scheduledjob/`, open `accounts.purge_delegation_sessions`. | It is listed (daily) with its description at the top: it deletes the log of the times someone acted as another account once it is a year old. |
 
 ## Out of scope
 

@@ -72,3 +72,16 @@ def keep_allowed(labels: Iterable[str]) -> list[str]:
     """`labels` without the ones the acting user may not use (unchanged when nobody acts)."""
     apps = current_apps()
     return [label for label in labels if apps is None or label in apps]
+
+
+def for_request(request: object) -> Acting | None:
+    """Who the page being rendered is shown for: `request.acting` while the middleware swapped the
+    user, else, on a page it leaves alone (a public page, a shared link), what the session says
+    (`request.acting_probe`, read lazily and once) so the page still draws the banner and hides what
+    would act on the wrong account. `None` when nobody acts."""
+    acting = getattr(request, 'acting', None)
+    if acting is None:
+        probe = getattr(request, 'acting_probe', None)
+        if probe is not None:
+            acting = probe()
+    return acting

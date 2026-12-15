@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect
 from django.urls import Resolver404, ResolverMatch, resolve, reverse
 from django.utils import timezone
@@ -47,6 +47,36 @@ ACTING_ALLOWED_VIEWS = frozenset(
         'accounts:logout',
     }
 )
+#: Views that are never refused, stale or not, and never swapped: the way out. Signing out and
+#: stopping always work, whatever state the switch is in (a revoked grant, a page left open in
+#: another tab): the views end the switch themselves and run as the signed-in person.
+ACTING_NEVER_REFUSED = frozenset({'accounts:logout', 'accounts:acting-stop'})
+#: Pages reached from an emailed link, a token or a sign-in provider. They work from the token or the
+#: real session, never as the account being acted as, so they end the switch and run as the real
+#: user instead of being refused. (`accounts:terms-accept` does too, but see `ActingMiddleware`:
+#: while the real user still has to accept, it is left alone and the switch resumes after.)
+ACTING_ENDS_ON_VIEWS = frozenset(
+    {
+        'accounts:login',
+        'accounts:login-code',
+        'accounts:login-code-verify',
+        'accounts:login-link',
+        'accounts:register',
+        'accounts:created',
+        'accounts:forgot-password',
+        'accounts:reset-password',
+        'accounts:confirm-email',
+        'accounts:resend-confirmation',
+        'accounts:email-confirmation-expired',
+        'accounts:email-confirmed',
+        'accounts:terms-accept',
+    }
+)
+ACTING_ENDS_ON_NAMESPACES = frozenset({'google_auth', 'microsoft_auth'})
+#: Only these change anything, so only these are checked for a stale page (a GET with an old
+#: header would otherwise make htmx's background fetches, such as the bell's, refresh in a loop).
+UNSAFE_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
+FORM_CONTENT_TYPES = frozenset({'application/x-www-form-urlencoded', 'multipart/form-data'})
 #: Apps that use the shared vendors: either one granted lets the vendors pages open.
 VENDOR_APPS = frozenset({'receipts', 'w9'})
 STALE_MESSAGE = 'This page was out of date, so nothing was changed.'
@@ -111,6 +141,7 @@ def _terms_gate_open_paths() -> frozenset[str]:
         for name in (
             'accounts:terms-accept',
             'accounts:logout',
+            'accounts:acting-stop',
             'accounts:timezone',
             'core:privacy',
             'core:terms',
@@ -187,18 +218,27 @@ class ActingMiddleware:
     importing this app.
 
     Only the granted apps' pages open (`acting_allows`). A refused page is answered with a
-    redirect to the home page and a message for a plain GET, `HX-Redirect` for htmx and a 403 for
-    anything else (a POST, JSON). A request that names the grant its page was rendered under
-    (`X-Acting-As`, or the `acting_as` field of a form) and does not match the session -- the person
-    stopped acting, or switched, in another tab -- is refused the same way and changes nothing
-    (htmx is told to reload the page).
+    redirect to the home page and a message for a plain GET, `HX-Redirect` for htmx, a 303 to the
+    home page for a form post and a 403 (JSON) for a script's request. A **write** (POST, PUT,
+    PATCH, DELETE) that names the grant its page was rendered under (`X-Acting-As`, added by
+    `core/js/acting.js` to every same-origin htmx, `fetch` and XHR request, or the `acting_as` field
+    of a form) and does not match the session -- the person stopped acting, or switched, in another
+    tab -- is refused the same way and changes nothing (htmx is told to reload the page). A read
+    changes nothing, so it is never checked.
 
-    Public pages and the JWT API never see any of it: paths under
+    **Never refused: the way out** (`ACTING_NEVER_REFUSED`: signing out and stopping) and the pages
+    reached from a token or a provider (`ACTING_ENDS_ON_VIEWS`: sign-in, email confirmation,
+    password reset, the terms page): the first run as the real user whatever the switch's state (their
+    views end it), the second end the switch and run as the real user.
+
+    Public pages and the JWT API are not swapped: paths under
     `settings.TIMEZONE_MIDDLEWARE_SKIP_PREFIXES` (and the test helpers' and media's) are left
-    alone, so they are served for the signed-in user as before. A user who has yet to accept the
-    current terms is not swapped (the terms gate then asks *them*, never the grantor): they accept
-    on their own account and the switch resumes. Sits after `AuthenticationMiddleware` and
-    `MessageMiddleware` and before `TimezoneMiddleware`.
+    alone, so they are served for the signed-in user as before. They still **show** the switch
+    (`request.acting_probe`, which the context processors read lazily), so a page rendered there
+    draws the banner and no bell. A user who has yet to accept the current terms is not swapped
+    (the terms gate then asks *them*, never the grantor): they accept on their own account and the
+    switch resumes. Sits after `AuthenticationMiddleware` and `MessageMiddleware` and before
+    `TimezoneMiddleware`.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]):
@@ -209,18 +249,31 @@ class ActingMiddleware:
         # Lazy: nothing is read until a view or this middleware asks.
         req.real_user = req.user
         req.acting = None
+        req.acting_probe = None
         if self._left_alone(req.path):
+            req.acting_probe = self._probe_for(req)
             return self.get_response(req)
 
         grant_id = req.session.get(delegation.SESSION_KEY)
-        claimed = self._claimed(req)
+        unsafe = req.method in UNSAFE_METHODS
+        if grant_id is None and not unsafe:
+            return self.get_response(req)
+
+        match = self._match(req)
+        name = match.view_name if match is not None else ''
+        if name in ACTING_NEVER_REFUSED:
+            return self.get_response(req)
+        real = cast(User, req.real_user)
         if grant_id is None:
-            if claimed and req.user.is_authenticated:
+            # Nobody acts: a write from a page rendered while acting is stale.
+            if real.is_authenticated and self._claimed(req):
                 return self._stale(req)
             return self.get_response(req)
 
-        real = cast(User, req.real_user)
         if not real.is_authenticated:
+            delegation.end_switch(req.session)
+            return self.get_response(req)
+        if self._ends_switch(match, real):
             delegation.end_switch(req.session)
             return self.get_response(req)
         grant = delegation.resolve(real, grant_id)
@@ -231,12 +284,13 @@ class ActingMiddleware:
         if terms.needs_acceptance(real):
             # The terms gate (after this middleware) asks the real user, as themselves.
             return self.get_response(req)
-        if claimed is not None and claimed != str(grant.pk):
-            return self._stale(req)
+        if unsafe:
+            claimed = self._claimed(req)
+            if claimed is not None and claimed != str(grant.pk):
+                return self._stale(req)
 
         label = grant.grantor.name.strip() or grant.grantor.email
         apps = frozenset(grant.apps)
-        match = self._match(req)
         if match is not None and not acting_allows(match, apps):
             if match.app_name == 'billing':
                 messages.info(req, f'Only {label} can add credits.')
@@ -263,13 +317,54 @@ class ActingMiddleware:
         return path.startswith(prefixes)
 
     @staticmethod
+    def _ends_switch(match: ResolverMatch | None, real: User) -> bool:
+        """Whether this page ends the switch and runs as the real user (a landing page of a link,
+        a token or a provider). The terms page does too, except while the real user still has to
+        accept: they accept as themselves and the switch resumes."""
+        if match is None:
+            return False
+        if match.view_name == 'accounts:terms-accept':
+            return not terms.needs_acceptance(real)
+        return (
+            match.view_name in ACTING_ENDS_ON_VIEWS or match.app_name in ACTING_ENDS_ON_NAMESPACES
+        )
+
+    @staticmethod
+    def _probe_for(request: ActingHttpRequest) -> Callable[[], core_acting.Acting | None]:
+        """What a left-alone page (public, API) shows of the switch without swapping anything: the
+        session's grant, resolved once and only when a template asks (`apps.core.acting.
+        for_request`). `None` when nobody acts or the grant is no longer valid (the next page that
+        is not left alone ends the switch and says so)."""
+        cache: list[core_acting.Acting | None] = []
+
+        def probe() -> core_acting.Acting | None:
+            if cache:
+                return cache[0]
+            found: core_acting.Acting | None = None
+            grant_id = request.session.get(delegation.SESSION_KEY)
+            real = request.real_user
+            if grant_id is not None and real.is_authenticated:
+                grant = delegation.resolve(cast(User, real), grant_id)
+                if grant is not None:
+                    found = core_acting.Acting(
+                        grant_id=str(grant.pk),
+                        label=grant.grantor.name.strip() or grant.grantor.email,
+                        apps=frozenset(grant.apps),
+                    )
+            cache.append(found)
+            return found
+
+        return probe
+
+    @staticmethod
     def _claimed(request: ActingHttpRequest) -> str | None:
         """The grant the page said it was rendered under (`''` for none), or `None` when the request
-        does not say (no JavaScript, or a request that is not from a page)."""
+        does not say (no JavaScript, or a request that is not from a page). Only a write is asked,
+        and a body is read only for a form post of a signed-in user."""
         header = request.headers.get(ACTING_HEADER)
         if header is not None:
             return header.strip()
-        if request.method == 'POST':
+        if request.method == 'POST' and request.content_type in FORM_CONTENT_TYPES:
             field = request.POST.get(ACTING_FIELD)
             if field is not None:
                 return field.strip()
@@ -283,9 +378,28 @@ class ActingMiddleware:
             return None
 
     @staticmethod
-    def _refuse(request: ActingHttpRequest) -> HttpResponse:
+    def _is_navigation(request: ActingHttpRequest) -> bool:
+        """Whether the request is the browser itself loading a page or submitting a form (so a
+        redirect is the right answer), not a script's `fetch` (which wants a status and JSON)."""
+        mode = request.headers.get('Sec-Fetch-Mode')
+        if mode:
+            return mode == 'navigate'
+        if request.headers.get('X-Requested-With'):
+            return False
+        return request.content_type in FORM_CONTENT_TYPES and 'json' not in request.headers.get(
+            'Accept', ''
+        )
+
+    @staticmethod
+    def _see_other(url: str) -> HttpResponse:
+        answer = HttpResponseRedirect(url)
+        answer.status_code = 303
+        return answer
+
+    @classmethod
+    def _refuse(cls, request: ActingHttpRequest) -> HttpResponse:
         """A page that may not open: the home page with the message (GET), a redirect for htmx, a
-        403 for the rest."""
+        303 to the home page for a form post, a 403 for a script's request."""
         home = reverse('core:home')
         if is_htmx(request):
             answer = HttpResponse(status=204)
@@ -293,19 +407,23 @@ class ActingMiddleware:
             return answer
         if request.method in ('GET', 'HEAD'):
             return redirect(home)
-        return HttpResponse('Not available.', status=403, content_type='text/plain')
+        if cls._is_navigation(request):
+            return cls._see_other(home)
+        return JsonResponse({'error': 'Not available.'}, status=403)
 
-    @staticmethod
-    def _stale(request: ActingHttpRequest) -> HttpResponse:
+    @classmethod
+    def _stale(cls, request: ActingHttpRequest) -> HttpResponse:
         """The page was rendered under another switch than the session's now: nothing is done."""
         messages.error(request, STALE_MESSAGE)
         if is_htmx(request):
             answer = HttpResponse(status=204)
             answer['HX-Refresh'] = 'true'
             return answer
+        if not cls._is_navigation(request):
+            return JsonResponse({'error': STALE_MESSAGE}, status=403)
         referer = request.headers.get('Referer', '')
         if referer and url_has_allowed_host_and_scheme(
             referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
         ):
-            return redirect(referer)
-        return redirect(reverse('core:home'))
+            return cls._see_other(referer)
+        return cls._see_other(reverse('core:home'))

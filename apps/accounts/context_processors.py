@@ -1,6 +1,8 @@
 from django.http import HttpRequest
 from django.utils.functional import SimpleLazyObject
 
+from apps.core import acting as core_acting
+
 from .services import delegation as delegation_service
 
 
@@ -17,7 +19,7 @@ def delegation(request: HttpRequest) -> dict[str, object]:
     session = getattr(request, 'session', None)
     if real is None or session is None:
         return {'delegation_choices': []}
-    acting = getattr(request, 'acting', None)
+    acting = core_acting.for_request(request)
     if acting is None and not session.get(delegation_service.HAS_GRANTS_KEY):
         return {'delegation_choices': []}
     current = acting.grant_id if acting is not None else ''

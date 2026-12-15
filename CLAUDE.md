@@ -1247,9 +1247,9 @@ replaces `request.user` with B, so every view (~900 read `request.user`), every 
 date format, theme and app order is B's with no change to any app; `request.real_user` is who is signed in (set on every request,
 the same user when nobody acts). The web only: the JWT API (`/api/`) and every public page are untouched.
 
-- **The grant** (`AccountDelegation`: `grantor`, `invited_email` (domain lower-cased), `delegate` (null until accepted), `apps`
+- **The grant** (`AccountDelegation`: `grantor`, `invited_email` (**the whole address lower-cased**: `save()` and `services.delegation.normalize_email` do it, migration `0014` lower-cased existing rows, so every lookup is a plain equality on an index (`acc_deleg_invited_idx`) and the one-live-grant constraint is on the column itself), `delegate` (null until accepted), `apps`
   (product labels from `apps.core.products`, `db_default=[]`), `created_at`, `accepted_at`, `revoked_at`, `last_sent_at`; one live
-  (not revoked) grant per grantor and address ignoring case, a conditional unique constraint). **Any account may delegate to any
+  (not revoked) grant per grantor and address, a conditional unique constraint). **Any account may delegate to any
   address**; both accounts must be active (`is_active` and `status == ACTIVE`) with a **confirmed** email (`can_take_part`),
   and that is checked again on every request while acting. **By invitation only**: B invites an address, A accepts; A can't ask.
   **Per app, full access**: every feature of a granted app, no view-only level; W-9 Tracker like any app. **One level**: A
@@ -1272,18 +1272,31 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
 - **`ActingMiddleware`** sits **after `AuthenticationMiddleware` and `MessageMiddleware` (moved up for it: it adds messages) and
   before `TimezoneMiddleware`**, so the time zone, formats, terms gate and everything below see B. With the switch on it resolves
   the grant (one query), checks it is accepted, not revoked, A's, and both accounts can take part; **if not it ends the switch and
-  refuses the request** (a message says so), it never carries a request out half-switched. It leaves alone every path under
+  refuses the request** (a message says so), it never carries a request out half-switched. A plain GET with no switch in the
+  session costs it nothing (no URL resolve, no body read). It leaves **un-swapped** every path under
   `TIMEZONE_MIDDLEWARE_SKIP_PREFIXES` (public pages, static files, `/api/`, the service worker, the push answer), `/__e2e__/` and
-  `MEDIA_URL`: they run as the real user, as before. **Which pages open** (`acting_allows`, by the resolved URL's namespace): the
+  `MEDIA_URL`: they run as the real user, as before, **but still show the switch**: `request.acting_probe` (lazy, once per request:
+  the session's grant resolved with one query, only when a template asks; `apps.core.acting.for_request`) feeds the `acting` and
+  `delegation_choices` context processors and the header's `products`, so a shared note or event page opened while acting draws the
+  banner, `data-acting-as`, only the granted apps in the header, **no bell, no `push.js`, no `timezone.js`**. **Which pages open**
+  (`acting_allows`, by the resolved URL's namespace): the
   granted products' namespaces (a product's URL namespace is its label), `vendors` while Receipts or W-9 Tracker is granted,
   `feedback`, and the views `core:home`, `core:privacy`, `core:terms`, `billing:costs`, `accounts:acting-start`,
   `accounts:acting-stop` and `accounts:logout`. **Everything else is refused**: the account pages (settings, password, apps,
   appearance, delegation), notifications, push, "Download your data", the credits pages (the message says "Only <B> can add
   credits."), `/admin/` and the apps that were not granted. A refused plain GET redirects to the home page with a message
-  (`That page isn't available while you use <B>'s apps.`), an htmx request gets a 204 with `HX-Redirect`, anything else (a
-  POST, JSON) a 403. An unresolvable path passes through to its 404. A real user who has yet to accept the current terms is **not
+  (`That page isn't available while you use <B>'s apps.`), an htmx request gets a 204 with `HX-Redirect`, **a form post a 303 to the
+  home page** (the message is queued) and a script's request (`fetch`/XHR/JSON: told apart by `Sec-Fetch-Mode`, else by a
+  non-form content type, an `Accept` for JSON or `X-Requested-With`) a **403 `{"error": ...}`**. An unresolvable path passes
+  through to its 404. A real user who has yet to accept the current terms is **not
   swapped** (the terms gate then asks them, as themselves, and the switch resumes after); the gate reads `request.real_user`, so
   B's acceptance is ignored while A acts and A accepts nothing for B.
+  **The way out is never refused** (`ACTING_NEVER_REFUSED`: `accounts:logout` and `accounts:acting-stop`): they skip every check
+  below (stale page, revoked grant, refused page) and run as the real user, their views end the switch; the terms gate lets Stop
+  through too. **Landing pages that work from a link, a token or a provider** (`ACTING_ENDS_ON_VIEWS` and the `google_auth` /
+  `microsoft_auth` namespaces: sign-in and its code/link pages, register, forgot / reset password, email confirmation and its
+  resend and result pages, the terms page) **end the switch and run as the real user** instead of being refused (the terms page
+  keeps the switch while the real user still has to accept, so it resumes after).
 - **`apps.core.acting`** (the `request_channel` pattern: a context variable the middleware sets for the request and resets after):
   `Acting(grant_id, label, apps)`, `current_apps()` (`None` when nobody acts), `allows(label)`. `core` reads it so it needs no
   import of `accounts`: **`products_for` returns only the granted products (all visible) in B's order while acting**, which
@@ -1301,10 +1314,15 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
   **Logging out while acting** restores `request.user` to A before Django's `logout()` so `user_logged_out` receivers (core's push
   one) see A, ends the switch and signs A out entirely.
 - **Stale tabs.** `<html data-acting-as="<grant id>">` (empty when not acting); `core/js/acting.js` adds the header `X-Acting-As` to
-  every htmx request and a hidden `acting_as` field to every POST form on submit. A request that carries it and does not match the
-  session (the person stopped or switched in another tab) is refused and changes nothing: htmx gets a 204 `HX-Refresh` plus the
-  message `This page was out of date, so nothing was changed.`, a plain POST is redirected back. A request without it (no
-  JavaScript, a `fetch` upload) is allowed.
+  every **same-origin** request the page makes: htmx, `fetch` and `XMLHttpRequest` (it wraps `window.fetch` and the XHR prototype, so
+  the JSON calls of the upload, reorder and preview scripts carry it too; **never a cross-origin request** such as a presigned S3 PUT,
+  whose signature and CORS rules the header would break), and a hidden `acting_as` field to every POST form on submit. Only a **write**
+  (POST, PUT, PATCH, DELETE) is checked: one that carries the claim and does not match the session (the person stopped or switched in
+  another tab) is refused and changes nothing: htmx gets a 204 `HX-Refresh` plus the message `This page was out of date, so nothing
+  was changed.`, a form post a 303 back, a script's request a 403 JSON (`{"error": ...}`). **A read is never checked** (it changes
+  nothing, and a stale header on the bell's polling would otherwise refresh the page in a loop). A request without the claim (no
+  JavaScript) is allowed; the form field is read only for a signed-in user's form-encoded or multipart post, never for an anonymous
+  or JSON request.
 - **The log** (`DelegationSession`: `delegation`, `apps` at the start, `started_at`, `last_seen_at`, `ended_at`): a row when a
   switch starts, closed when it ends (stop, logout, a refused revoked grant, a revoke), `last_seen_at` moved by the middleware at most
   once a minute (`SEEN_INTERVAL`, remembered in the session: no write per request). B sees the latest `LOG_LIMIT` (20) per grant on
@@ -1316,16 +1334,28 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
   htmx views (`POST /account/delegation/invite/`, `<id>/edit|resend|revoke|accept|decline|leave/`) following the 422 convention (a
   refusal puts `Label: message` lines in `#delegation-msg` / `#acting-msg`, field errors under the fields); the confirmation-modal
   ones are plain POSTs that flash and redirect. An unconfirmed account sees "Confirm your email address ..." instead of the forms.
-- **Download your data**: the account exporter has `delegations_given` (revoked ones too), `delegations_received` and `delegation_log`
+- **Download your data**: the account exporter has `delegations_given` (revoked ones too), `delegations_received` (the grants this account is
+  the delegate of, any state, plus the invitations waiting for its **confirmed** address from a grantor who can still take part: what the account
+  page shows, no more; the grantor is named as the page names them) and `delegation_log`
   (what the grantor sees: who acted as them); never the other account's id.
 - **Admin**: read-only `AccountDelegationAdmin` (search by the addresses, filters accepted and revoked) with the log inline;
   `accounts.accountdelegation` and `accounts.delegationsession` are in `CASCADE_WITH_USER_MODELS`, so deleting a user still works.
 - **Privacy Policy** gained "People who can use your apps" (what is kept, that the grantor pays and can revoke, the log) in 1.1 and 5;
   **`TERMS_VERSION` / `EFFECTIVE_DATE` were bumped to `2026-12-14`**.
+- **Rate limits and housekeeping**: `DELEGATION_SWITCH_USER` (60/hour per real user, charged each time a switch starts) next to
+  `DELEGATION_INVITE_USER`; the daily `accounts.purge_delegation_sessions` job deletes log rows more than a year old (counted from the
+  end, or from `last_seen_at` for one never stopped; the Privacy Policy says so).
+- **W-9 Tracker's warning**: the invite and change-apps forms say, next to the app list, that sharing W-9 Tracker shows the full
+  taxpayer IDs in the W-9 files and lets the person send W-9s to accounting and request them from vendors (`data-w9-warning`).
+- **Vendors, accepted**: the shared Vendors pages stay open while Receipts or W-9 Tracker is granted, and rename, merge and delete stay
+  allowed there (they act on the vendor list as a whole). Only the **display** follows the grant: `registry.display_uses()` (used by
+  `annotate_usage`, `usage_by_vendor`, `usage_of` and `activity_of`) leaves out the apps the grant doesn't allow, so a W-9-only delegate
+  sees no Receipts counts or totals (W-9's Missing list, the vendor lists and dialogs). **Guards never weaken**: `in_use`, `is_in_use`,
+  `is_deletable` and the merge still ask every app.
 - **Not done**: expiry of a grant, view-only levels, asking for access, an email to B when A starts acting (the log is the
-  record), acting through the JWT API or the Android app, a purge of old log rows.
+  record), acting through the JWT API or the Android app, attributing each change to A (a follow-up).
 - **Tests**: `apps/accounts/tests/test_delegation.py` (invitations, answers, the switch, the middleware's allowed and refused pages, the
-  stale-tab checks, the grantor paying, settings, logout, the terms gate, the core filters, the log, the admin, the exporter); AI cases
+  stale-tab checks (`TestReviewFixes`: fetch/JSON writes, reads never stale, the way out, landing pages, public pages while acting, the vendors' display, the export, the rate limit, the purge job, a query pin), the grantor paying, settings, logout, the terms gate, the core filters, the log, the admin, the exporter); AI cases
   ACC-63 to ACC-68, MAIL-40, ADM-83.
 
 ### Email verification
@@ -2399,7 +2429,7 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   `ACCOUNT_EXPORT_CODE_USER` (5/hour: emailed codes), `ACCOUNT_EXPORT_VERIFY_USER` (20/hour: every code typed) and
   `ACCOUNT_EXPORT_DOWNLOAD_USER` (60/min); see "Download your data".
   Inviting someone to use your apps (issue #422) has `DELEGATION_INVITE_USER` (20/hour per user, **one hit per email queued**,
-  peeked first, so a refused request spends nothing; see "Auth" > "Acting as another account"). While a user acts as another
+  peeked first, so a refused request spends nothing; see "Auth" > "Acting as another account") and `DELEGATION_SWITCH_USER` (60/hour per real user, charged each time a switch starts). While a user acts as another
   account every other rule keys on the account being acted as (it is `request.user`), so the grantor's budgets are spent.
   The shared vendors API (phase 5e) has one rule, `VENDORS_LOOKUP_USER` (120/min per user), for `GET /api/vendors/lookup` and
   `GET /api/vendors/suggest`, charged once the text is valid (a `q` too short to search, or a `name` empty once cleaned, spends

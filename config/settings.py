@@ -465,6 +465,10 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # bounds how much one account emails strangers; the 10 minute cooldown per invitation and the
     # cap of 20 live grants per account bound the rest.
     'DELEGATION_INVITE_USER': (20, 3600),
+    # Starting to act as another account (issue #422): per **real** user, charged each time a switch
+    # starts (the account menu, the account page, the switch list). Loose: it is only there so a
+    # script can't write a log row per request; a person switching by hand never gets near 60 an hour.
+    'DELEGATION_SWITCH_USER': (60, 3600),
     # Emailing a share link, and resending it (issue #5): per user, **one hit per email queued**
     # (a request for 5 addresses is 5 hits; `services.share_emails.charge_share_emails`, called by
     # `send_link` / `resend` only after every other check, so a refused request spends nothing, and

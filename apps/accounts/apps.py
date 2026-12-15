@@ -53,6 +53,18 @@ class AccountsConfig(AppConfig):
                 lease=timedelta(hours=1),
             )
         )
+        register_job(
+            JobSpec(
+                name='accounts.purge_delegation_sessions',
+                func=jobs.purge_delegation_sessions,
+                description=(
+                    'Deletes the log of the times someone acted as another account (the '
+                    '"Recent use" lines on the account page) once it is more than a year old.'
+                ),
+                interval=timedelta(hours=24),
+                lease=timedelta(hours=1),
+            )
+        )
 
 
 def _remember_grants_on_login(sender, request=None, user=None, **kwargs):

@@ -98,11 +98,9 @@ def app_names(labels: Iterable[str]) -> list[str]:
 
 
 def normalize_email(email: str) -> str:
-    """An address as stored: surrounding space dropped, the domain lower-cased (the local part is
-    kept as typed)."""
-    email = (email or '').strip()
-    local, at, domain = email.rpartition('@')
-    return f'{local}@{domain.lower()}' if at else email
+    """An address as stored (`AccountDelegation.invited_email`): surrounding space dropped and the
+    whole address lower-cased, so a lookup by address is a plain equality an index serves."""
+    return (email or '').strip().lower()
 
 
 def clean_apps(labels: Iterable[str]) -> list[str]:
@@ -158,7 +156,7 @@ def pending_for(user: User) -> QuerySet:
         return AccountDelegation.objects.none()
     return (
         AccountDelegation.objects.filter(
-            invited_email__iexact=user.email,
+            invited_email=normalize_email(user.email),
             delegate__isnull=True,
             accepted_at__isnull=True,
             revoked_at__isnull=True,
@@ -191,9 +189,10 @@ def has_grants(user: User) -> bool:
     return can_take_part(user) and accepted_for(user).exists()
 
 
-def remember_grants(session, user: User) -> None:
-    """Keep in the session whether `user` has grants to act under (see `HAS_GRANTS_KEY`)."""
-    flag = has_grants(user)
+def remember_grants(session, user: User, *, known: bool | None = None) -> None:
+    """Keep in the session whether `user` has grants to act under (see `HAS_GRANTS_KEY`).
+    `known` is whether the caller already read some accepted grants (no query then)."""
+    flag = has_grants(user) if known is None else (known and can_take_part(user))
     if session.get(HAS_GRANTS_KEY) != flag:
         session[HAS_GRANTS_KEY] = flag
 
@@ -233,11 +232,11 @@ def check_invite(grantor: User, email: str, apps: Iterable[str]) -> tuple[str, l
         validate_email(cleaned)
     except ValidationError:
         raise _error('email', 'Enter a valid email address.') from None
-    if cleaned.lower() == grantor.email.lower():
+    if cleaned == grantor.email.lower():
         raise _error('email', "You can't invite your own address.")
     labels = clean_apps(apps)
     live = AccountDelegation.objects.filter(grantor=grantor, revoked_at__isnull=True)
-    if live.filter(invited_email__iexact=cleaned).exists():
+    if live.filter(invited_email=cleaned).exists():
         raise _error('email', 'You already invited this address.')
     if live.count() >= LIVE_LIMIT:
         raise ValidationError(
@@ -365,7 +364,7 @@ def accept(delegation: AccountDelegation, user: User) -> AccountDelegation:
     now = timezone.now()
     changed = AccountDelegation.objects.filter(
         pk=delegation.pk,
-        invited_email__iexact=user.email,
+        invited_email=normalize_email(user.email),
         delegate__isnull=True,
         accepted_at__isnull=True,
         revoked_at__isnull=True,

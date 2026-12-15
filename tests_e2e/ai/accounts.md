@@ -1096,6 +1096,8 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 7 | Click **Resend** on the first row. | `The invitation was emailed recently; you can send it again in N minutes.` (the 10 minute cooldown). |
 | 8 | Open **Change apps** on the first row, untick everything, **Save apps**. | `Apps: Choose at least one app.`; the row is unchanged. Tick only **Notes** and save: "The apps were updated." and the row reads "Apps: Notes". |
 | 9 | Click **Cancel** on the `nobody.acting@example.com` row. | The confirmation modal "Cancel the invitation?" (body names the address, button **Cancel invitation**); confirm: back on the page, "Access removed." and the row is gone. |
+| 9a | Look under the app checkboxes of the invite form and of **Change apps**. | A short amber warning: sharing W-9 Tracker shows the full taxpayer IDs in the W-9 files and lets the person send W-9s to accounting and request them from vendors. |
+| 9b | Look at the invited address as listed. | It is shown lower-cased (`qa.broke@example.com`) however it was typed. |
 | 10 | As a user whose email is not confirmed (`qa.unconfirmed@example.com` cannot sign in; register `qa.deleg.<random>@example.com` and do not confirm) open `/account/`. | Both new sections say `Confirm your email address to invite someone.` / `Confirm your email address to accept an invitation or use someone's apps.` with a link to resend the confirmation, and there is no invite form. |
 
 ### ACC-64 Accept an invitation and act as the account
@@ -1130,7 +1132,8 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 5 | In Context A set the grant to **Notes** only again. In Context B click the Receipts link you still have open on the page. | Refused on the very next click, as in step 2 (no sign-out needed). |
 | 6 | In Context B, while acting, look at the page source of the home page. | No notification bell, no `timezone.js` and no `push.js` script (they would act on QA User); `<html data-acting-as="...">` carries the grant's id. |
 | 7 | Change QA User's theme or time zone in Context A (account page), reload Context B (acting). | B sees QA User's theme, date format and time zone (`data-theme`, `data-user-timezone` on `<html>`), not their own. |
-| 8 | Without JavaScript or from the shell (curl with B's session cookie) POST to `/account/password/` while acting. | 403 (a refused POST is not redirected). A refused htmx request instead answers 204 with `HX-Redirect`. |
+| 8 | Without JavaScript or from the shell (curl with B's session cookie and a CSRF token) POST a form to `/account/password/` while acting. | 303 to the home page with the message queued. The same POST sent as a script's request (`Content-Type: application/json`, or `Sec-Fetch-Mode: same-origin`) answers 403 `{"error": "Not available."}`; a refused htmx request answers 204 with `HX-Redirect`. |
+| 9 | Open a shared note page (`/n/<code>`, make one as QA User first) in Context B while acting. | The banner is there, `<html data-acting-as>` carries the grant id, the header lists only the granted apps and there is no bell, no `timezone.js` and no `push.js`: a public page shows the switch although it is not swapped. |
 
 ### ACC-66 Stopping, switching, revoking and out-of-date tabs
 
@@ -1142,10 +1145,22 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 1 | In Context B open the account menu while acting as QA User. | **Switch to** lists the second grantor (not QA User). |
 | 2 | Choose the second grantor. | The banner now names them, the header has only **World Time**, and a note made before (Notes) is no longer reachable. Only one switch is on: the first grantor's "Recent use" (ACC-67) shows that session as ended. |
 | 3 | Click **Stop** in the banner. | Back on B's own home page with all of B's apps, no banner. |
-| 4 | Act as QA User again and keep a Notes page open in tab 1. In tab 2 (same session) click **Stop**. Back in tab 1 submit the note form. | Tab 1: "This page was out of date, so nothing was changed." and the page reloads (htmx) or goes back (plain form); **no** note was created by it. |
+| 4 | Act as QA User again and keep a Notes page open in tab 1. In tab 2 (same session) click **Stop**. Back in tab 1 submit the note form. | Tab 1: "This page was out of date, so nothing was changed." and the page reloads (htmx) or goes back (plain form, 303); **no** note was created by it. The same goes for a write made by the page's scripts (a To-do reorder, an upload start): 403, nothing done. A *read* from the old tab (the bell, a list refresh) is never refused for being stale: no reload loop. |
+| 4a | Repeat step 4, but in tab 1 click **Stop** (the banner) or **Logout** instead of submitting the form. | They always work: Stop goes to B's own home, Logout signs B out; neither is answered with the out-of-date message. Same after QA User removed the access (step 5): Stop and Logout still work. |
 | 5 | In Context A (`qa.user`) remove access (the **Remove access** button on B's row, confirm). In Context B (acting) click any link. | The home page (B's own: no banner) with `The apps you were using are no longer shared with you.` and B's own menu again. An htmx request (a list refresh on the page) is told to go home instead of swapping anything in. |
 | 6 | Have QA User invite B again and accept; act as them. In the admin (Session `qa.admin`) un-tick **Email confirmed** on QA User and save; reload any page in Context B. | The same "no longer shared" message: an account that can't take part ends the switch. Tick it back on afterwards. |
 | 7 | B gives up access: on `/account/`, **Leave** under "Accounts you can act as", confirm. | "You no longer have access."; the grant is gone from the list and from the menu. |
+
+### ACC-69 Links and sign-in pages while acting
+
+**Purpose:** pages that work from a link, a token or a provider run as the signed-in person and end the switch instead of being refused (issue #422).
+**Preconditions:** Context B acting as QA User.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | While acting, open a password reset link, an email confirmation link (MAIL cases) or `/account/login/code/`. | The page opens as B (no banner); the switch is over (the menu has **Act as**, not **Stop acting**). |
+| 2 | Act as QA User again and click **Sign in with Google** (or Microsoft) where configured. | The provider flow starts as B; coming back, B is signed in as B and not acting. |
+| 3 | Act as QA User again; open `/account/terms/` after bumping the terms version for B only. | The page asks B (not QA User) to accept; the switch is kept and resumes after accepting. |
 
 ### ACC-67 The grantor's log
 

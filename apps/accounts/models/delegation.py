@@ -4,7 +4,6 @@ from typing import ClassVar, cast
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
-from django.db.models.functions import Lower
 from django.utils import timezone
 
 from .user import User
@@ -22,6 +21,10 @@ class AccountDelegation(models.Model):
     An invitation is for an address, not an account: the same email goes out whether or not the
     address has one, and only a signed-in account whose **confirmed** address matches (ignoring
     case) can accept it. At most one live grant (not revoked) exists per grantor and address.
+
+    `invited_email` is **stored lower-cased, whole** (`save()` does it; `services.delegation.
+    normalize_email` for a value to look up), so every lookup by address is a plain equality that
+    an index serves, and the one-live-grant constraint needs no `Lower()`.
     """
 
     objects: ClassVar['models.Manager']
@@ -62,12 +65,20 @@ class AccountDelegation(models.Model):
         constraints = [
             models.UniqueConstraint(
                 'grantor',
-                Lower('invited_email'),
+                'invited_email',
                 condition=models.Q(revoked_at__isnull=True),
                 name='accounts_delegation_one_live_per_address',
             ),
         ]
-        indexes = [models.Index(fields=['delegate', 'revoked_at'], name='acc_deleg_delegate_idx')]
+        indexes = [
+            models.Index(fields=['delegate', 'revoked_at'], name='acc_deleg_delegate_idx'),
+            # The lookup of the invitations addressed to an account (`pending_for`, `accept`).
+            models.Index(fields=['invited_email', 'revoked_at'], name='acc_deleg_invited_idx'),
+        ]
+
+    def save(self, *args, **kwargs) -> None:
+        self.invited_email = (self.invited_email or '').strip().lower()
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f'{self.invited_email} ({self.state})'

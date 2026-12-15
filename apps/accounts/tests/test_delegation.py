@@ -1,6 +1,7 @@
 """Letting another account use some of yours, and acting as it (issue #422): the invitation, the
 grants, the middleware that swaps `request.user`, what it refuses and the log."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from html import unescape
 
@@ -131,10 +132,10 @@ class TestInvite:
         assert response.status_code == 200
         grant = AccountDelegation.objects.get()
         assert grant.grantor == bea and grant.delegate is None and grant.accepted_at is None
-        assert grant.invited_email == 'New@example.com'  # the domain is lower-cased
+        assert grant.invited_email == 'new@example.com'  # stored lower-cased, whole
         assert grant.apps == ['todo', 'notes']
         assert len(sent) == 1
-        assert sent[0]['to'] == 'New@example.com'
+        assert sent[0]['to'] == 'new@example.com'
         assert sent[0]['subject'] == service.INVITE_SUBJECT
 
     def test_the_answer_is_the_same_for_an_address_with_an_account_or_without(
@@ -448,7 +449,7 @@ class TestAnswering:
 
         response = client.post(reverse('accounts:delegation-leave', args=[grant.pk]))
 
-        assert response.status_code == 302 or response.status_code == 403
+        assert response.status_code in (302, 303, 403)
         # Acting blocked the account pages, so stop first and leave from the account page.
         client.post(reverse('accounts:acting-stop'))
         response = client.post(reverse('accounts:delegation-leave', args=[grant.pk]))
@@ -700,12 +701,46 @@ class TestMiddleware:
         assert response.status_code == 204 and response['HX-Redirect'] == reverse('core:home')
         assert seen == {}
 
-    def test_a_refused_post_is_a_403(self, al, grant):
-        response, seen, _ = run(
+    def test_a_refused_form_post_is_sent_home_with_a_303(self, al, grant):
+        response, seen, request = run(
             '/account/password/', al, session=self.session(grant), method='post'
         )
 
+        assert response.status_code == 303 and response['Location'] == reverse('core:home')
+        assert seen == {}
+        assert 'available' in ' '.join(str(m) for m in get_messages(request))
+
+    def test_a_refused_script_request_is_a_403_with_json(self, al, grant):
+        response, seen, _ = run(
+            '/account/password/',
+            al,
+            session=self.session(grant),
+            method='post',
+            data='{}',
+            headers={'content_type': 'application/json'},
+        )
+
         assert response.status_code == 403 and seen == {}
+        assert response['Content-Type'] == 'application/json'
+        assert json.loads(response.content) == {'error': 'Not available.'}
+
+    def test_a_fetch_is_told_apart_by_sec_fetch_mode(self, al, grant):
+        navigating = run(
+            '/account/password/',
+            al,
+            session=self.session(grant),
+            method='post',
+            headers={'HTTP_SEC_FETCH_MODE': 'navigate'},
+        )[0]
+        fetching = run(
+            '/account/password/',
+            al,
+            session=self.session(grant),
+            method='post',
+            headers={'HTTP_SEC_FETCH_MODE': 'same-origin'},
+        )[0]
+
+        assert navigating.status_code == 303 and fetching.status_code == 403
 
     def test_the_credits_pages_say_only_the_grantor_can_add_credits(self, al, grant):
         _, _, request = run('/billing/credits/', al, session=self.session(grant))
@@ -720,7 +755,6 @@ class TestMiddleware:
             '/terms/',
             '/billing/costs/',
             '/feedback/',
-            '/account/logout/',
             '/todo/today/',
             '/notes/',
         ],
@@ -889,7 +923,7 @@ class TestStaleTabs:
             headers={'HTTP_REFERER': 'http://testserver/notes/'},
         )
 
-        assert response.status_code == 302 and response['Location'] == 'http://testserver/notes/'
+        assert response.status_code == 303 and response['Location'] == 'http://testserver/notes/'
         assert seen == {}
 
     def test_an_empty_field_when_not_acting_is_fine(self, al):
@@ -914,6 +948,445 @@ class TestStaleTabs:
 
         assert response.status_code == 204 and response['HX-Refresh'] == 'true'
         assert not Note.objects.exists()
+
+
+class TestReviewFixes:
+    """The review of #423: every write is checked for a stale page, the way out is never refused,
+    public pages show the switch, the vendors' display follows the grant, and the small things."""
+
+    def session(self, grant):
+        return {service.SESSION_KEY: str(grant.pk)}
+
+    # -- Stale writes from scripts ---------------------------------------------------------------
+
+    def test_a_stale_fetch_write_is_refused_and_creates_nothing(self, acting_client, bea):
+        response = acting_client.post(
+            reverse('notes:new'),
+            {'title': 'Late', 'content': 'x'},
+            HTTP_X_ACTING_AS='',
+            HTTP_SEC_FETCH_MODE='same-origin',
+        )
+
+        assert response.status_code == 403
+        assert json.loads(response.content) == {'error': service_message()}
+        assert not Note.objects.exists()
+
+    def test_a_stale_json_write_is_refused(self, acting_client):
+        response = acting_client.post(
+            reverse('todo:reorder'),
+            data='{"scope": "today", "ids": []}',
+            content_type='application/json',
+            HTTP_X_ACTING_AS='',
+        )
+
+        assert response.status_code == 403
+        assert json.loads(response.content)['error'] == service_message()
+
+    def test_a_matching_fetch_write_goes_through(self, acting_client, grant, bea):
+        response = acting_client.post(
+            reverse('notes:new'),
+            {'title': 'On time', 'content': 'x'},
+            HTTP_X_ACTING_AS=str(grant.pk),
+            HTTP_SEC_FETCH_MODE='same-origin',
+        )
+
+        assert response.status_code != 403
+        assert Note.objects.filter(user=bea, title='On time').exists()
+
+    def test_a_read_is_never_stale(self, al, grant):
+        old_page = run(
+            '/notes/',
+            al,
+            session=self.session(grant),
+            headers={'HTTP_X_ACTING_AS': '', 'HTTP_HX_REQUEST': 'true'},
+        )
+        no_switch = run(
+            '/notes/', al, headers={'HTTP_X_ACTING_AS': str(grant.pk), 'HTTP_HX_REQUEST': 'true'}
+        )
+
+        assert old_page[0].status_code == 200 and old_page[1]['acting'] is not None
+        assert no_switch[0].status_code == 200
+        assert 'HX-Refresh' not in old_page[0] and 'HX-Refresh' not in no_switch[0]
+
+    def test_a_bell_style_get_with_a_stale_header_is_not_answered_with_a_refresh(
+        self, acting_client, grant, al, client
+    ):
+        # The page was rendered before acting started (header ''), and the bell polls with it.
+        response = acting_client.get(
+            reverse('core:notification-bell'), HTTP_X_ACTING_AS='', HTTP_HX_REQUEST='true'
+        )
+
+        assert 'HX-Refresh' not in response
+        assert response.status_code in (204, 302)
+
+    def test_no_body_is_read_for_an_anonymous_or_a_json_request(self, al, monkeypatch):
+        from django.contrib.auth.models import AnonymousUser
+
+        class Poisoned:
+            def get(self, *args):
+                raise AssertionError('the body was read')
+
+        factory = RequestFactory()
+        for user, kwargs in (
+            (AnonymousUser(), {}),
+            (al, {'content_type': 'application/json'}),
+        ):
+            request = factory.post('/notes/new/', '{}' if kwargs else {}, **kwargs)
+            request.user = user
+            request.session = SessionStore()
+            request._messages = FallbackStorage(request)
+            request.POST = Poisoned()
+
+            response = ActingMiddleware(lambda req: HttpResponse('ok'))(request)
+
+            assert response.status_code == 200
+
+    # -- The way out is never refused ------------------------------------------------------------
+
+    def test_stop_and_logout_work_from_a_stale_tab(self, acting_client, al):
+        response = acting_client.post(
+            reverse('accounts:acting-stop'), {'acting_as': 'an-old-grant'}
+        )
+
+        assert response.status_code == 302
+        assert service.SESSION_KEY not in acting_client.session
+        assert DelegationSession.objects.get().ended_at is not None
+
+    def test_logout_works_from_a_stale_tab(self, acting_client, al):
+        response = acting_client.post(
+            reverse('accounts:logout'), {'acting_as': 'an-old-grant'}, HTTP_X_ACTING_AS='other'
+        )
+
+        assert response.status_code == 302 and response['Location'] == reverse('core:home')
+        assert acting_client.get(reverse('core:home')).context['user'].is_anonymous
+
+    def test_stop_and_logout_work_after_the_grantor_revoked(self, acting_client, grant, al):
+        service.revoke(grant)
+
+        stop = acting_client.post(reverse('accounts:acting-stop'))
+
+        assert stop.status_code == 302 and stop['Location'] == reverse('core:home')
+        assert service.SESSION_KEY not in acting_client.session
+        assert acting_client.get(reverse('core:home')).context['user'] == al
+
+    def test_logout_works_after_the_grantor_revoked(self, acting_client, grant):
+        service.revoke(grant)
+
+        response = acting_client.post(reverse('accounts:logout'), HTTP_X_ACTING_AS='')
+
+        assert response.status_code == 302
+        assert acting_client.get(reverse('core:home')).context['user'].is_anonymous
+
+    def test_the_terms_gate_lets_stop_through(self, acting_client, al, monkeypatch):
+        monkeypatch.setattr(
+            'apps.accounts.services.terms.needs_acceptance', lambda user: user.pk == al.pk
+        )
+
+        response = acting_client.post(reverse('accounts:acting-stop'))
+
+        assert response.status_code == 302 and response['Location'] == reverse('core:home')
+        assert service.SESSION_KEY not in acting_client.session
+
+    # -- Pages reached from a link or a provider -------------------------------------------------
+
+    @pytest.mark.parametrize(
+        'name,args',
+        [
+            ('accounts:login', []),
+            ('accounts:login-code', []),
+            ('accounts:forgot-password', []),
+            ('accounts:resend-confirmation', []),
+            ('accounts:email-confirmation-expired', []),
+            ('accounts:email-confirmed', []),
+            ('accounts:confirm-email', ['a-token']),
+            ('accounts:reset-password', ['a-token']),
+            ('accounts:login-link', ['a-token']),
+            ('google_auth:login', []),
+            ('microsoft_auth:callback', []),
+            ('accounts:terms-accept', []),
+        ],
+    )
+    def test_landing_pages_end_the_switch_and_run_as_the_real_user(self, al, grant, name, args):
+        log = service.start_acting(SessionStore(), al, grant)
+        session = {**self.session(grant), service.LOG_KEY: log.pk}
+
+        response, seen, request = run(reverse(name, args=args), al, session=session)
+
+        assert response.status_code == 200
+        assert seen['user'] == al and seen['acting'] is None
+        assert service.SESSION_KEY not in request.session
+        assert DelegationSession.objects.get(pk=log.pk).ended_at is not None
+
+    def test_the_terms_page_keeps_the_switch_while_the_real_user_still_must_accept(
+        self, al, grant, monkeypatch
+    ):
+        monkeypatch.setattr(
+            'apps.accounts.services.terms.needs_acceptance', lambda user: user.pk == al.pk
+        )
+
+        response, seen, request = run(
+            reverse('accounts:terms-accept'), al, session=self.session(grant)
+        )
+
+        assert response.status_code == 200 and seen['user'] == al
+        assert service.SESSION_KEY in request.session
+
+    def test_a_landing_page_works_when_the_grant_is_gone(self, al, grant):
+        service.revoke(grant)
+
+        response, seen, request = run(
+            reverse('accounts:reset-password', args=['t']), al, session=self.session(grant)
+        )
+
+        assert response.status_code == 200 and seen['user'] == al
+        assert service.SESSION_KEY not in request.session
+
+    # -- Public pages while acting ---------------------------------------------------------------
+
+    def test_a_public_page_while_acting_shows_the_switch_and_no_bell(
+        self, acting_client, grant, bea, al
+    ):
+        from apps.notes.services import links, notes
+
+        note = notes.create_note(bea, title='Shared', content='hello')
+        link = links.create_link(note, mode='read')
+
+        page = body(acting_client.get(f'/n/{link.code}'))
+
+        assert f'data-acting-as="{grant.pk}"' in page
+        assert 'id="acting-banner"' in page and 'Acting as <strong' in page
+        assert 'notification-bell' not in page
+        assert 'timezone.js' not in page and 'push.js' not in page
+        # Still the real user's page: nothing was swapped (the share page reads no user).
+        assert 'Receipts' not in page.split('<header')[1].split('</header>')[0]
+
+    def test_a_public_page_without_a_switch_is_as_before(self, client, al, bea):
+        from apps.notes.services import links, notes
+
+        note = notes.create_note(bea, title='Shared', content='hello')
+        link = links.create_link(note, mode='read')
+        client.force_login(al)
+
+        page = body(client.get(f'/n/{link.code}'))
+
+        assert 'data-acting-as=""' in page
+        assert 'id="acting-banner"' not in page and 'notification-bell' in page
+
+    def test_a_public_page_after_the_grant_ended_shows_no_switch(self, acting_client, grant, bea):
+        from apps.notes.services import links, notes
+
+        note = notes.create_note(bea, title='Shared', content='hello')
+        link = links.create_link(note, mode='read')
+        service.revoke(grant)
+
+        page = body(acting_client.get(f'/n/{link.code}'))
+
+        assert 'data-acting-as=""' in page and 'id="acting-banner"' not in page
+
+    # -- Vendors: the display follows the grant, the guards don't --------------------------------
+
+    def test_vendor_numbers_and_activity_show_only_granted_apps_but_guards_count_all(self, bea):
+        from decimal import Decimal
+
+        from apps.vendors import registry
+        from apps.vendors.models import Vendor
+
+        vendor = Vendor.objects.create(user=bea, name='ACME')
+
+        def use(label, rows, total):
+            return registry.VendorUse(
+                label=label,
+                count=lambda user_id, ids, rows=rows: {vendor.pk: rows},
+                activity=lambda user, year, ids, total=total: {
+                    vendor.pk: registry.Activity(count=1, totals={'USD': Decimal(total)})
+                },
+            )
+
+        with registry.registered(use('receipts', 3, '10'), use('w9', 1, '5')):
+            everything = registry.usage_of(bea.pk, [vendor])
+            assert {u.label for u, _ in everything[vendor.pk]} == {'receipts', 'w9'}
+            assert registry.activity_of(bea, 2026)[vendor.pk].totals == {'USD': Decimal('15')}
+
+            with core_acting.acting_as(
+                core_acting.Acting(grant_id='x', label='Bea', apps=frozenset({'w9'}))
+            ):
+                shown = registry.usage_of(bea.pk, [vendor])
+                assert [u.label for u, _ in shown[vendor.pk]] == ['w9']
+                assert [
+                    u.label for u, _ in registry.usage_by_vendor(bea.pk, [vendor.pk])[vendor.pk]
+                ] == ['w9']
+                assert registry.activity_of(bea, 2026)[vendor.pk].totals == {'USD': Decimal('5')}
+                # The guards never weaken: the receipts rows still stop a delete.
+                assert not registry.is_deletable(bea.pk, vendor.pk)
+                assert registry.is_in_use(bea.pk, vendor.pk)
+                assert {u.label for u in registry.in_use(bea.pk, [vendor.pk])[vendor.pk]} == {
+                    'receipts',
+                    'w9',
+                }
+
+    def test_the_w9_missing_list_shows_no_receipts_totals_to_a_w9_only_delegate(
+        self, client, bea, al
+    ):
+        from decimal import Decimal
+
+        from apps.vendors import registry
+        from apps.vendors.models import Vendor
+
+        Vendor.objects.create(user=bea, name='ACME', vetted_at=timezone.now())
+        AccountDelegation.objects.create(
+            grantor=bea,
+            invited_email=al.email,
+            delegate=al,
+            accepted_at=timezone.now(),
+            apps=['w9'],
+        )
+        grant = AccountDelegation.objects.get()
+        client.force_login(al)
+        client.post(reverse('accounts:acting-start', args=[grant.pk]))
+
+        def receipts_activity(user, year, ids):
+            return {
+                v.pk: registry.Activity(count=2, totals={'USD': Decimal('99')})
+                for v in Vendor.objects.filter(user=user)
+            }
+
+        with registry.registered(registry.VendorUse(label='receipts', activity=receipts_activity)):
+            page = body(client.get(reverse('w9:dashboard') + '?tab=missing'))
+
+        assert 'ACME' not in page.split('<main')[1]
+
+    # -- The data export -------------------------------------------------------------------------
+
+    def test_received_invitations_are_exported_only_for_a_confirmed_address(self, bea):
+        from apps.accounts import account_export
+        from apps.core import account_export as registry
+
+        zed = make_user('zed@example.com', 'Zed', confirmed=False)
+        pending_grant(bea, 'zed@example.com')
+
+        def received(user):
+            context = registry.ExportContext(user=user, export_id='x', as_of=timezone.now())
+            return list(account_export._delegations_received(context))
+
+        assert received(zed) == []
+        zed.email_confirmed = True
+        zed.save()
+        assert [r['from'] for r in received(zed)] == ['Bea Grantor']
+        # The grantor can no longer take part: the page shows no such invitation, nor does the export.
+        User.objects.filter(pk=bea.pk).update(email_confirmed=False)
+        assert received(zed) == []
+
+    # -- Small things ----------------------------------------------------------------------------
+
+    def test_the_forms_warn_about_w9_tracker(self, client, bea, grant):
+        client.force_login(bea)
+
+        page = body(client.get(reverse('accounts:account')))
+
+        assert page.count('data-w9-warning') == 2  # the invite form and the one grant's edit form
+        assert 'full taxpayer IDs' in page
+
+    def test_starting_a_switch_is_rate_limited_per_real_user(
+        self, al_client, grant, settings, ratelimit_clock
+    ):
+        settings.RATELIMIT_ENABLE = True
+        settings.RATELIMIT_RULES = {**settings.RATELIMIT_RULES, 'DELEGATION_SWITCH_USER': (2, 3600)}
+        url = reverse('accounts:acting-start', args=[grant.pk])
+
+        assert al_client.post(url).status_code == 302
+        assert al_client.post(url).status_code == 302
+        limited = al_client.post(url)
+
+        assert limited.status_code == 429 and 'Retry-After' in limited
+        assert DelegationSession.objects.count() == 2
+
+    def test_the_rule_is_defined(self, settings):
+        assert settings.RATELIMIT_RULES['DELEGATION_SWITCH_USER'] == (60, 3600)
+
+    def test_invited_addresses_are_stored_lower_cased_whole(self, bea):
+        grant = AccountDelegation.objects.create(
+            grantor=bea, invited_email=' Mixed.Case@Example.COM '
+        )
+
+        assert grant.invited_email == 'mixed.case@example.com'
+        assert service.normalize_email('  A.B@EXAMPLE.com ') == 'a.b@example.com'
+
+    def test_a_pending_invitation_is_found_by_the_invitees_address_in_any_case(self, bea):
+        pending_grant(bea, 'Zed.Z@Example.com')
+        zed = make_user('ZED.Z@example.com', 'Zed')
+
+        assert [g.invited_email for g in service.pending_for(zed)] == ['zed.z@example.com']
+        assert service.accept(service.pending_for(zed).get(), zed).delegate == zed
+
+    def test_the_migration_lower_cases_existing_rows(self, bea):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        migration = importlib.import_module(
+            'apps.accounts.migrations.0014_delegation_lowercase_email'
+        )
+        AccountDelegation.objects.create(grantor=bea, invited_email='a@example.com')
+        AccountDelegation.objects.update(invited_email='MiXed@Example.COM')
+
+        migration.lower_invited_emails(django_apps, None)
+
+        assert AccountDelegation.objects.get().invited_email == 'mixed@example.com'
+
+    def test_the_log_purge_job(self, grant, al):
+        from apps.accounts import jobs
+
+        now = timezone.now()
+        old = DelegationSession.objects.create(
+            delegation=grant,
+            started_at=now - timedelta(days=500),
+            last_seen_at=now - timedelta(days=500),
+            ended_at=now - timedelta(days=400),
+        )
+        never_stopped_old = DelegationSession.objects.create(
+            delegation=grant,
+            started_at=now - timedelta(days=500),
+            last_seen_at=now - timedelta(days=380),
+        )
+        recent = DelegationSession.objects.create(
+            delegation=grant, started_at=now - timedelta(days=30), last_seen_at=now
+        )
+
+        jobs.purge_delegation_sessions()
+
+        assert list(DelegationSession.objects.values_list('pk', flat=True)) == [recent.pk]
+        assert old.pk != never_stopped_old.pk
+
+    def test_the_job_is_registered_with_a_description(self):
+        from apps.core.scheduler import get_jobs
+
+        specs = {spec.name: spec for spec in get_jobs()}
+        assert specs['accounts.purge_delegation_sessions'].description
+
+    def test_the_switch_costs_a_fixed_number_of_queries_per_page(self, acting_client):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        url = reverse('notes:list')
+        acting_client.get(url)  # the first request after starting touches the log row
+        with CaptureQueriesContext(connection) as queries:
+            response = acting_client.get(url)
+
+        sql = [q['sql'] for q in queries]
+        grants = [q for q in sql if 'accounts_accountdelegation' in q]
+        # Pinned: the session, the signed-in user, the grant (with its grantor: one query), the
+        # menu's switch list (one query) and the Notes page's own six. `touch` writes at most once a
+        # minute, so a repeat request writes nothing; no bell count and no per-page grant re-read.
+        assert response.status_code == 200
+        assert len(grants) == 2, grants
+        assert not any(q.startswith(('UPDATE', 'INSERT')) for q in sql), sql
+        assert len(sql) == 10, sql
+
+
+def service_message() -> str:
+    from apps.accounts.middleware import STALE_MESSAGE
+
+    return STALE_MESSAGE
 
 
 # -- Through the whole stack ------------------------------------------------------------------
@@ -1031,8 +1504,8 @@ class TestActingEndToEnd:
     def test_refused_while_acting(self, acting_client, name):
         for method in (acting_client.get, acting_client.post):
             response = method(reverse(name))
-            assert response.status_code in (302, 403), (name, response.status_code)
-            if response.status_code == 302:
+            assert response.status_code in (302, 303, 403), (name, response.status_code)
+            if response.status_code in (302, 303):
                 assert response['Location'] == reverse('core:home')
 
     def test_the_admin_is_refused_for_a_staff_delegate(self, client, bea):
