@@ -23,6 +23,10 @@ The `apps/accounts` web UI, all under `/account/` unless noted:
   a reset confirms an unconfirmed address and retires its pending confirmation links; a link works
   once, and **any** password change (another link, the account page) retires every link issued
   before it; a link for an address the account has since left is refused.
+- **Letting someone use your apps and acting as an account that let you** (issue #422): the account page's
+  "People who can use my apps" and "Apps you can use for others" sections, the invitation email (`emails.md`
+  MAIL-40), the "Act as" switch, the banner, what is allowed and refused while acting, stopping, revoking, stale
+  tabs and logging out (ACC-63 to ACC-68; the admin side is `admin.md` ADM-83).
 - **Account page** (`/account/`): profile name (the header menu follows a rename at once), the
   time zone select (`Not set (UTC)`, the browser's detection, the "Use it" hint), theme
   (Appearance, applied without a reload), the date and time format (Appearance: `mm/dd/yyyy` or
@@ -850,7 +854,7 @@ the server, and an account made with the tick has the acceptance on record (issu
 | 2 | In the developer console run `document.querySelector('[name=accept_terms]').required = false`, then click `Create account`. | The form is replaced in place (422, URL unchanged). The red block reads `Terms: You need to agree to the Terms of Use to continue.`; the same message without the `Terms:` prefix shows under the checkbox line. Name and Email keep what was typed. `/__e2e__/mail/?to=<TERMS>` shows `No emails.` |
 | 3 | Click `Terms of Use` in the checkbox label, then `Privacy Policy`. | Each opens in a new tab (`/terms/`, `/privacy/`); the register tab keeps the typed Name and Email. |
 | 4 | Type P1 again, tick the checkbox, click `Create account`. | `/account/created/`, **Check your email**. |
-| 5 | Context B: `/admin/accounts/user/`, search TERMS, open the user. | Under **Status**: `Terms version` is `2026-11-30` and `Terms accepted at` is a moment ago. Both are read-only (plain text, no input). |
+| 5 | Context B: `/admin/accounts/user/`, search TERMS, open the user. | Under **Status**: `Terms version` is `2026-12-14` and `Terms accepted at` is a moment ago. Both are read-only (plain text, no input). |
 
 ### ACC-50 The accept page for an account that has not accepted the current terms
 
@@ -1075,6 +1079,110 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 5 | Open `file_transfer/transfers.json`, `short_url/clicks.json` and `qr_code/share_links.json`. | None carries an IP address, a password or its hash, a visitor hash, an internal staff note or a report (ADM cases that made one keep it out). |
 | 6 | Start a second export with **Also download files** ticked. | The dialog's apps are Receipts, W-9 Tracker, To-do and Notes only: QR Codes, File Transfer, Short URLs and World Time never appear in "From which apps", whatever the data. |
 | 7 | As a user who has used nothing but the account page, export. | Every app's folder is there with `[]`/`null` data; no QR code, tab, transfer, link or app account was created by the export. |
+
+### ACC-63 Invite someone to use your apps
+
+**Purpose:** a signed-in account invites an email address to use some of its apps; the answer never says whether the address has an account (issue #422).
+**Preconditions:** Context A signed in as `qa.user@example.com` (confirmed, 100 credits); `qa.broke@example.com` exists; `nobody.acting@example.com` does not.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/account/`, find the section **People who can use my apps** (above "Notifications on this device"). | A sentence saying what sharing means (done as you, paid with your credits, no access to your account settings, you can take it back), the form **Email address** and **Apps they can use** (a checkbox per app: QR Codes, File Transfer, Receipts, Short URLs, To-do, Notes, World Time, W-9 Tracker), **Send invitation**, and "You haven't shared your apps with anyone." |
+| 2 | Submit with the address empty and no app ticked. | The message slot (red, `role="alert"`) says `Email address: Enter an email address.` and `Apps: Choose at least one app.`, each also under its field; nothing was created. |
+| 3 | Type your own address `qa.user@example.com`, tick **To-do**, send. | `Email address: You can't invite your own address.`; nothing created. |
+| 4 | Type `qa.broke@example.com`, tick **To-do** and **Notes**, send. | A green notice "Invitation sent. They'll need to sign in, or create an account with that address, and accept it."; the list now has a row `qa.broke@example.com`, "Apps: To-do, Notes", the pill **Waiting for them**, **Resend**, **Cancel** and a **Change apps** disclosure. |
+| 5 | Type `nobody.acting@example.com`, tick **Notes**, send. | **Exactly** the same notice as step 4 (an address with no account is told nothing different). A second row appears. |
+| 6 | Send `QA.Broke@Example.com` again. | `Email address: You already invited this address.` (ignoring case). |
+| 7 | Click **Resend** on the first row. | `The invitation was emailed recently; you can send it again in N minutes.` (the 10 minute cooldown). |
+| 8 | Open **Change apps** on the first row, untick everything, **Save apps**. | `Apps: Choose at least one app.`; the row is unchanged. Tick only **Notes** and save: "The apps were updated." and the row reads "Apps: Notes". |
+| 9 | Click **Cancel** on the `nobody.acting@example.com` row. | The confirmation modal "Cancel the invitation?" (body names the address, button **Cancel invitation**); confirm: back on the page, "Access removed." and the row is gone. |
+| 9a | Look under the app checkboxes of the invite form and of **Change apps**. | A short amber warning: sharing W-9 Tracker shows the full taxpayer IDs in the W-9 files and lets the person send W-9s to accounting and request them from vendors. |
+| 9b | Look at the invited address as listed. | It is shown lower-cased (`qa.broke@example.com`) however it was typed. |
+| 10 | As a user whose email is not confirmed (`qa.unconfirmed@example.com` cannot sign in; register `qa.deleg.<random>@example.com` and do not confirm) open `/account/`. | Both new sections say `Confirm your email address to invite someone.` / `Confirm your email address to accept an invitation or use someone's apps.` with a link to resend the confirmation, and there is no invite form. |
+
+### ACC-64 Accept an invitation and act as the account
+
+**Purpose:** the invited account accepts, switches to the grantor's account and uses a granted app as them, with the grantor paying (issue #422).
+**Preconditions:** ACC-63 steps 1 to 8 ran: `qa.user` has a pending invitation to `qa.broke@example.com` for **Notes**; `qa.user` has 100 credits, `qa.broke` has 0; Notes' free slots are not used up by `qa.user`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Context B signed in as `qa.broke@example.com`; open the header's account menu. | No "Act as" entry yet (nothing accepted). |
+| 2 | `/account/`, the section **Apps you can use for others**. | An **Invitations** list: "QA User invited you", "Apps: Notes", **Accept** and **Decline**. |
+| 3 | Click **Accept**. | A green notice "You can now use QA User's apps."; the invitation moves to **Accounts you can act as** with **Act as QA User** and **Leave**. The header's account menu now has an **Act as** heading and QA User. |
+| 4 | Click **Act as QA User**. | The home page. A banner under the header: "Acting as **QA User** · their apps, their credits" with a **Stop** button. The header has only the **Notes** link (not the other apps); the home page lists only the Notes card; there is no notification bell. |
+| 5 | Open the account menu. | The first line reads "Acting as QA User" (not B's own name), then **Stop acting**, **Feedback** and **Logout**; no **Settings**. |
+| 6 | Open Notes and create a note "From the delegate". | Created. |
+| 7 | In Context A (`qa.user`) open Notes. | "From the delegate" is in QA User's notes. In Context B, **Stop** the switch and open Notes: it is not there (B's own account has none). |
+| 8 | In Context A set Notes' free slots to be used up (create notes until a new one asks for credits), then in Context B act as QA User again and create a note, confirming the cost. | The note is created in QA User's account and **QA User's** credits drop (ledger line `Notes: "<title>"`); B's balance is still 0. |
+| 9 | In Context B, while acting, open `/feedback/`, send "Delegate feedback". | Sent as **B**: the thanks page names `qa.broke@example.com` as the address the copy goes to (not QA User's). |
+| 10 | As a user whose address does not match the invitation (any other account), try to accept by POSTing to `/account/delegation/<grant id>/accept/` (shell/curl with their session). | 404; nothing changed. |
+
+### ACC-65 What an acting account can and cannot open
+
+**Purpose:** only the granted apps, the shared vendors when relevant, Costs, Feedback, the home page and the legal pages are available; everything about the grantor's account is not (issue #422).
+**Preconditions:** ACC-64 step 4 reached: Context B is acting as QA User with **Notes** (and not To-do) granted; Receipts is not granted.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open `/account/`, `/account/password/` (GET), `/notifications/`, `/account/export/`, `/billing/credits/`, `/admin/` one after the other. | Each lands on the home page with a message: `That page isn't available while you use QA User's apps.`, except the credits page, which says `Only QA User can add credits.` Nothing of QA User's settings is shown. |
+| 2 | Open `/todo/`, `/receipts/`, `/vendors/`, `/transfer/`. | Same refusal for each (To-do and Receipts are not granted; Vendors needs Receipts or W-9 Tracker). |
+| 3 | `/billing/costs/`, `/privacy/`, `/terms/`, `/feedback/`. | They open. The Costs page lists only the granted app (**Notes** here), plus the shared storage price. |
+| 4 | In Context A, change the grant's apps to **Notes** and **Receipts** (ACC-63 step 8). In Context B (still acting) reload the home page and open `/vendors/`. | The header now has **Notes** and **Receipts**; Vendors opens, and the account menu has a **Vendors** item. A Receipts page opens as QA User's. |
+| 5 | In Context A set the grant to **Notes** only again. In Context B click the Receipts link you still have open on the page. | Refused on the very next click, as in step 2 (no sign-out needed). |
+| 6 | In Context B, while acting, look at the page source of the home page. | No notification bell, no `timezone.js` and no `push.js` script (they would act on QA User); `<html data-acting-as="...">` carries the grant's id. |
+| 7 | Change QA User's theme or time zone in Context A (account page), reload Context B (acting). | B sees QA User's theme, date format and time zone (`data-theme`, `data-user-timezone` on `<html>`), not their own. |
+| 8 | Without JavaScript or from the shell (curl with B's session cookie and a CSRF token) POST a form to `/account/password/` while acting. | 303 to the home page with the message queued. The same POST sent as a script's request (`Content-Type: application/json`, or `Sec-Fetch-Mode: same-origin`) answers 403 `{"error": "Not available."}`; a refused htmx request answers 204 with `HX-Redirect`. |
+| 9 | Open a shared note page (`/n/<code>`, make one as QA User first) in Context B while acting. | The banner is there, `<html data-acting-as>` carries the grant id, the header lists only the granted apps and there is no bell, no `timezone.js` and no `push.js`: a public page shows the switch although it is not swapped. |
+
+### ACC-66 Stopping, switching, revoking and out-of-date tabs
+
+**Purpose:** the switch ends cleanly and never leaves a request running as the wrong account (issue #422).
+**Preconditions:** ACC-64 step 4 reached; a second grantor exists (register `qa.grantor2.<random>@example.com`, confirm it, have it invite `qa.broke@example.com` for **World Time** and accept in Context B).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | In Context B open the account menu while acting as QA User. | **Switch to** lists the second grantor (not QA User). |
+| 2 | Choose the second grantor. | The banner now names them, the header has only **World Time**, and a note made before (Notes) is no longer reachable. Only one switch is on: the first grantor's "Recent use" (ACC-67) shows that session as ended. |
+| 3 | Click **Stop** in the banner. | Back on B's own home page with all of B's apps, no banner. |
+| 4 | Act as QA User again and keep a Notes page open in tab 1. In tab 2 (same session) click **Stop**. Back in tab 1 submit the note form. | Tab 1: "This page was out of date, so nothing was changed." and the page reloads (htmx) or goes back (plain form, 303); **no** note was created by it. The same goes for a write made by the page's scripts (a To-do reorder, an upload start): 403, nothing done. A *read* from the old tab (the bell, a list refresh) is never refused for being stale: no reload loop. |
+| 4a | Repeat step 4, but in tab 1 click **Stop** (the banner) or **Logout** instead of submitting the form. | They always work: Stop goes to B's own home, Logout signs B out; neither is answered with the out-of-date message. Same after QA User removed the access (step 5): Stop and Logout still work. |
+| 5 | In Context A (`qa.user`) remove access (the **Remove access** button on B's row, confirm). In Context B (acting) click any link. | The home page (B's own: no banner) with `The apps you were using are no longer shared with you.` and B's own menu again. An htmx request (a list refresh on the page) is told to go home instead of swapping anything in. |
+| 6 | Have QA User invite B again and accept; act as them. In the admin (Session `qa.admin`) un-tick **Email confirmed** on QA User and save; reload any page in Context B. | The same "no longer shared" message: an account that can't take part ends the switch. Tick it back on afterwards. |
+| 7 | B gives up access: on `/account/`, **Leave** under "Accounts you can act as", confirm. | "You no longer have access."; the grant is gone from the list and from the menu. |
+
+### ACC-69 Links and sign-in pages while acting
+
+**Purpose:** pages that work from a link, a token or a provider run as the signed-in person and end the switch instead of being refused (issue #422).
+**Preconditions:** Context B acting as QA User.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | While acting, open a password reset link, an email confirmation link (MAIL cases) or `/account/login/code/`. | The page opens as B (no banner); the switch is over (the menu has **Act as**, not **Stop acting**). |
+| 2 | Act as QA User again and click **Sign in with Google** (or Microsoft) where configured. | The provider flow starts as B; coming back, B is signed in as B and not acting. |
+| 3 | Act as QA User again; open `/account/terms/` after bumping the terms version for B only. | The page asks B (not QA User) to accept; the switch is kept and resumes after accepting. |
+
+### ACC-67 The grantor's log
+
+**Purpose:** B's switches are logged and shown to the grantor, with no write per request (issue #422).
+**Preconditions:** ACC-64 ran (B acted as QA User, stopped, acted again).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Context A: `/account/`, **People who can use my apps**, B's row. | **Recent use** lists one line per time B acted: "Notes: <date>, <time>, about N min" (or "less than a minute"); the one still running (or never stopped) ends "(not stopped)". The time is in the viewer's own zone and date format. |
+| 2 | Act as QA User in Context B for a few minutes, open pages, stop. Reload Context A's page. | The newest line's duration is roughly what you did; the log never shows more than the 20 latest per person. |
+| 3 | `/account/export/` (Download your data) for QA User, JSON ticked. Read `account/delegations_given.json` and `account/delegation_log.json` in the zip. | A record per grant (`invited_email`, `delegate` as a name or address, `apps`, `state`, dates, revoked ones too) and a record per switch (`who`, `apps`, `started_at`, `last_seen_at`, `ended_at`), nothing about B's account id. B's own export has `account/delegations_received.json` with QA User's name, the apps and the state. |
+
+### ACC-68 Logging out while acting
+
+**Purpose:** signing out while acting signs the real person out and ends the switch (issue #422).
+**Preconditions:** Context B acting as QA User.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Account menu, **Logout**. | The home page, signed out: the header shows **Login** (not QA User's, not B's). |
+| 2 | Sign in as B again; open the account menu. | No banner; B's own menu with **Act as** (the grant is still there); the last "Recent use" line (ACC-67) of QA User's page has an end time. |
+| 3 | Act as QA User and open `/api/account` in the same browser. | The JWT API answers 401 (it has no session and was never swapped). |
 
 ## Out of scope
 

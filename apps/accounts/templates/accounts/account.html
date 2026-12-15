@@ -63,6 +63,13 @@
       {% load app_actions %}{% app_actions %}
     </section>
 
+    {% comment %} Letting others use some of your apps, and acting as someone who let you (issue #422). {% endcomment %}
+    <div x-data="confirmModal">
+      {% include 'accounts/partials/delegation_given.html' %}
+      {% include 'accounts/partials/delegation_received.html' %}
+      {% include 'core/partials/confirm_modal.html' %}
+    </div>
+
     {% comment %} Push notifications (issue #239) are core's: a template include, not an import. {% endcomment %}
     {% load push_tags %}{% push_settings %}
 

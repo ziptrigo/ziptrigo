@@ -95,7 +95,7 @@ def test_every_record_matches_the_schema_it_ships(everything, bucket):
         problems = validate(zipped.json(data_name), schema)
         assert problems == [], (data_name, problems)
         checked += 1
-    assert checked == 7  # profile, 4 of billing, notifications, feedback
+    assert checked == 10  # profile + 3 delegation types, 4 of billing, notifications, feedback
 
 
 class TestTheProfile:

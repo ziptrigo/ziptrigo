@@ -9,14 +9,23 @@ no**: never the provider's subject id), whether the account has a password (a ye
 the account was made and last signed in. **What is not:** the password hash, sessions, API
 refresh tokens, push subscriptions, the remembered-address fingerprints (`KnownEmail`): see the
 README the export writes. Field names are the JWT API's (`GET /api/account`) where it has the field.
+
+**Delegations** (issue #422): the apps you let others use (`delegations_given`: the address you
+invited, who accepted, the apps, the dates, revoked ones too) and the apps others let you use
+(`delegations_received`), and the log of the times someone acted as you (`delegation_log`, what
+the account page shows you). Never an id of the other account: their name and address only where the
+page shows them.
 """
 
 from collections.abc import Iterator
 
+from django.db.models import Q
+
 from apps.core import account_export as registry
 from apps.core import account_export_schema as s
 
-from .models import User
+from .models import AccountDelegation, DelegationSession, User
+from .services import delegation
 
 
 def _iso(value) -> str | None:
@@ -79,6 +88,100 @@ PROFILE_SCHEMA = s.obj(
 )
 
 
+def _display(user: User | None) -> str | None:
+    return (user.name.strip() or user.email) if user is not None else None
+
+
+def _delegations_given(context: registry.ExportContext) -> Iterator[registry.Record]:
+    grants = AccountDelegation.objects.filter(grantor_id=context.user.pk).select_related('delegate')
+    for grant in grants.order_by('created_at', 'pk').iterator(chunk_size=200):
+        yield {
+            'id': str(grant.pk),
+            'invited_email': grant.invited_email,
+            'delegate': _display(grant.delegate),
+            'apps': list(grant.apps),
+            'state': grant.state,
+            'created_at': _iso(grant.created_at),
+            'accepted_at': _iso(grant.accepted_at),
+            'revoked_at': _iso(grant.revoked_at),
+        }
+
+
+def _delegations_received(context: registry.ExportContext) -> Iterator[registry.Record]:
+    # What the account page shows: the grants this account is the delegate of (any state), and the
+    # invitations waiting for its confirmed address from a grantor who can still take part
+    # (`pending_for`). An address that merely matches while unconfirmed is not this person's yet.
+    waiting = delegation.pending_for(context.user).order_by().values('pk')
+    grants = AccountDelegation.objects.filter(
+        Q(delegate_id=context.user.pk) | Q(pk__in=waiting)
+    ).select_related('grantor')
+    for grant in grants.order_by('created_at', 'pk').iterator(chunk_size=200):
+        yield {
+            'id': str(grant.pk),
+            'from': _display(grant.grantor),
+            'apps': list(grant.apps),
+            'state': grant.state,
+            'created_at': _iso(grant.created_at),
+            'accepted_at': _iso(grant.accepted_at),
+            'revoked_at': _iso(grant.revoked_at),
+        }
+
+
+def _delegation_log(context: registry.ExportContext) -> Iterator[registry.Record]:
+    rows = DelegationSession.objects.filter(delegation__grantor_id=context.user.pk)
+    rows = rows.select_related('delegation', 'delegation__delegate')
+    for row in rows.order_by('started_at', 'pk').iterator(chunk_size=500):
+        yield {
+            'delegation_id': str(row.delegation_id),
+            'who': _display(row.delegation.delegate),
+            'apps': list(row.apps),
+            'started_at': _iso(row.started_at),
+            'last_seen_at': _iso(row.last_seen_at),
+            'ended_at': _iso(row.ended_at),
+        }
+
+
+_GRANT_STATE = s.string(enum=['pending', 'accepted', 'revoked'])
+
+DELEGATIONS_GIVEN_SCHEMA = s.obj(
+    {
+        'id': s.uuid(),
+        'invited_email': s.string(description='The address you invited.'),
+        'delegate': s.string(
+            nullable=True, description='Who accepted (their name, else their address).'
+        ),
+        'apps': s.array(s.string(), description='App labels they may use.'),
+        'state': _GRANT_STATE,
+        'created_at': s.datetime(),
+        'accepted_at': s.datetime(nullable=True),
+        'revoked_at': s.datetime(nullable=True),
+    }
+)
+
+DELEGATIONS_RECEIVED_SCHEMA = s.obj(
+    {
+        'id': s.uuid(),
+        'from': s.string(description='Who let you use their apps (their name, else address).'),
+        'apps': s.array(s.string(), description='App labels you may use.'),
+        'state': _GRANT_STATE,
+        'created_at': s.datetime(),
+        'accepted_at': s.datetime(nullable=True),
+        'revoked_at': s.datetime(nullable=True),
+    }
+)
+
+DELEGATION_LOG_SCHEMA = s.obj(
+    {
+        'delegation_id': s.uuid(),
+        'who': s.string(nullable=True, description='Who acted as you.'),
+        'apps': s.array(s.string(), description='The apps the grant allowed then.'),
+        'started_at': s.datetime(),
+        'last_seen_at': s.datetime(),
+        'ended_at': s.datetime(nullable=True, description='Empty when they never stopped.'),
+    }
+)
+
+
 def _confirm_email(user: User) -> bool:
     from .services.email_confirmation import confirm_user
 
@@ -97,6 +200,24 @@ def register() -> None:
                     records=_profile,
                     single=True,
                     description='Your profile and preferences.',
+                ),
+                registry.RecordType(
+                    name='delegations_given',
+                    schema=DELEGATIONS_GIVEN_SCHEMA,
+                    records=_delegations_given,
+                    description='The people you let use some of your apps.',
+                ),
+                registry.RecordType(
+                    name='delegations_received',
+                    schema=DELEGATIONS_RECEIVED_SCHEMA,
+                    records=_delegations_received,
+                    description='The people who let you use some of their apps.',
+                ),
+                registry.RecordType(
+                    name='delegation_log',
+                    schema=DELEGATION_LOG_SCHEMA,
+                    records=_delegation_log,
+                    description='The times someone acted as you.',
                 ),
             ),
             held_back=(

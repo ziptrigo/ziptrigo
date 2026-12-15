@@ -1,5 +1,5 @@
 {% extends 'w9/layout.html' %}
-{% load datetime_format core_ui %}
+{% load app_actions datetime_format core_ui %}
 
 {% block title %}Exports - W-9 Tracker - ZipTrigo{% endblock %}
 
@@ -10,8 +10,9 @@
    class="text-sm text-sage-600 dark:text-sage-300 hover:underline"><i class="fas fa-arrow-left mr-1" aria-hidden="true"></i>W-9 Tracker</a>
 <h1 class="mt-2 mb-2 text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Exports</h1>
 <p class="mb-8 text-sm text-gray-500 dark:text-gray-400">
-    Zip files of your W-9s, made with Download files on <a href="{% url 'accounts:account' %}#apps" class="underline">your account page</a>. They can be downloaded for a limited time, then they are deleted.
+{% if acting %}Zip files of your W-9s, made with Download files below. They can be downloaded for a limited time, then they are deleted.{% else %}Zip files of your W-9s, made with Download files on <a href="{% url 'accounts:account' %}#apps" class="underline">your account page</a>. They can be downloaded for a limited time, then they are deleted.{% endif %}
 </p>
+{% if acting %}{% comment %}Acting as another account (issue #422): their account page is out of reach, so the downloads are here.{% endcomment %}{% app_actions_for 'w9' %}{% endif %}
 
 <div class="bg-white dark:bg-gray-800 shadow-sm overflow-visible sm:rounded-xl border border-gray-200 dark:border-gray-700">
     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
@@ -33,7 +34,7 @@
         </li>
         {% empty %}
         <li class="px-4 py-12 text-center sm:px-6">
-            <p class="text-sm text-gray-500 dark:text-gray-400">No exports yet. Use <strong class="font-medium">Download files</strong> in the W-9 Tracker actions on <a href="{% url 'accounts:account' %}#apps" class="underline">your account page</a>.</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">No exports yet. Use <strong class="font-medium">Download files</strong> {% if acting %}above{% else %}in the W-9 Tracker actions on <a href="{% url 'accounts:account' %}#apps" class="underline">your account page</a>{% endif %}.</p>
         </li>
         {% endfor %}
     </ul>

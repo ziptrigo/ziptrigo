@@ -1,0 +1,137 @@
+{% comment %}
+"People who can use my apps" (issue #422), the account page's section for a grantor. Every action
+swaps this whole section (`hx-target="#delegation"`): a refusal is a 422 with `messages_list` in
+`#delegation-msg`, a success sets `notice`. Context: `delegation_rows` (grant, apps_text,
+delegate_name, log), `delegation_can_invite`, `delegation_limit`, `delegation_choices_all`
+(label, name) and `delegation_form` (the invite form, bound after a refusal so what was typed stays).
+Revoking goes through the shared confirmation modal (a plain POST that redirects back), which the
+account page includes once around both sections (`<div x-data="confirmModal">`).
+{% endcomment %}
+{% load field_errors local_time core_ui %}
+<section class="mb-8" id="delegation">
+  <h2 class="text-xl font-semibold mb-4 pb-2 border-b border-gray-200 dark:border-gray-700">People who can use my apps</h2>
+  <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">
+    Let someone use some of your apps as you: they can switch to your account and use every feature of the apps you choose. What they do is done as you and paid with your credits, and they never see your account settings. You can take access back at any time.
+  </p>
+
+  <div id="delegation-msg" aria-live="polite">
+    {% if messages_list %}
+      <div role="alert" class="mb-4 text-sm p-3 rounded-xl bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-700">
+        {% for line in messages_list %}{{ line }}<br>{% endfor %}
+      </div>
+      {% field_errors messages_list scope='delegation-invite-form' %}
+    {% endif %}
+    {% if notice and not messages_list %}
+      <div role="status" class="mb-4 text-sm p-3 rounded-xl bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200 border border-green-300 dark:border-green-700">{{ notice }}</div>
+    {% endif %}
+  </div>
+
+  {% if not delegation_can_invite %}
+    <p id="delegation-unconfirmed" class="mb-4 text-sm text-gray-600 dark:text-gray-300">
+      Confirm your email address to invite someone.
+      <a href="{% url 'accounts:resend-confirmation' %}" class="text-sage-600 dark:text-sage-300 underline underline-offset-2">Resend the confirmation email</a>.
+    </p>
+  {% else %}
+  <form id="delegation-invite-form" method="post" novalidate
+        action="{% url 'accounts:delegation-invite' %}"
+        hx-post="{% url 'accounts:delegation-invite' %}"
+        hx-target="#delegation" hx-swap="outerHTML"
+        hx-disabled-elt="find button[type='submit']"
+        class="mb-6">
+    {% csrf_token %}
+    <label class="block mb-4">
+      <span class="block mb-1 text-sm font-medium">Email address</span>
+      <input type="email" name="email" autocomplete="off" maxlength="254"
+             value="{{ delegation_form.email.value|default:'' }}"
+             class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2">
+      <span class="text-xs text-gray-500 dark:text-gray-400 mt-1 block">They accept from their own account, signed in with this address.</span>
+    </label>
+    <fieldset class="mb-4">
+      <legend class="mb-1 text-sm font-medium">Apps they can use</legend>
+      <div class="grid gap-2 sm:grid-cols-2">
+        {% for value, name in delegation_choices_all %}
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="apps" value="{{ value }}" class="h-4 w-4 rounded border-gray-300 accent-sage-500"
+                 {% if value in delegation_form.apps.value %}checked{% endif %}>{{ name }}
+        </label>
+        {% endfor %}
+      </div>
+      {% if 'w9' in delegation_choices_all_labels %}<p class="mt-2 text-xs text-amber-800 dark:text-amber-200" data-w9-warning><i class="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>If you share W-9 Tracker, they will see the full taxpayer IDs in your W-9 files, and can send W-9s to accounting and request them from your vendors.</p>{% endif %}
+    </fieldset>
+    <button type="submit"
+            class="btn group inline-flex justify-center items-center rounded-lg bg-brand-primary text-gray-900 font-medium px-4 py-2 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-sage-400 text-sm">
+      <span class="group-disabled:hidden">Send invitation</span>
+      <span class="hidden group-disabled:flex items-center"><i class="fas fa-spinner fa-spin mr-2" aria-hidden="true"></i>Sending...</span>
+    </button>
+  </form>
+  {% endif %}
+
+  {% if delegation_rows %}
+  <ul class="divide-y divide-gray-200 dark:divide-gray-700 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800" data-delegation-list>
+    {% for row in delegation_rows %}
+    <li class="p-4" data-delegation="{{ row.grant.pk }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="truncate text-sm font-medium">{% if row.delegate_name %}{{ row.delegate_name }} <span class="font-normal text-gray-500 dark:text-gray-400">({{ row.grant.invited_email }})</span>{% else %}{{ row.grant.invited_email }}{% endif %}</p>
+          <p class="text-xs text-gray-500 dark:text-gray-400">Apps: {{ row.apps_text }}</p>
+        </div>
+        <div class="flex items-center gap-2">
+          {% if row.grant.accepted_at %}{% pill 'green' 'Accepted' icon='fas fa-check' %}{% else %}{% pill 'amber' 'Waiting for them' icon='fas fa-hourglass-half' %}{% endif %}
+          {% if not row.grant.accepted_at %}
+          <button type="button"
+                  hx-post="{% url 'accounts:delegation-resend' row.grant.pk %}"
+                  hx-target="#delegation" hx-swap="outerHTML"
+                  class="btn rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-700">Resend</button>
+          {% endif %}
+          <button type="button"
+                  @click="show($el)"
+                  data-url="{% url 'accounts:delegation-revoke' row.grant.pk %}"
+                  data-title="{% if row.grant.accepted_at %}Remove access?{% else %}Cancel the invitation?{% endif %}"
+                  data-body="{% if row.grant.accepted_at %}{{ row.delegate_name|default:row.grant.invited_email }} will no longer be able to use your apps. This takes effect on their next click.{% else %}{{ row.grant.invited_email }} will no longer be able to accept this invitation.{% endif %}"
+                  data-label="{% if row.grant.accepted_at %}Remove access{% else %}Cancel invitation{% endif %}"
+                  class="btn rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-gray-700">
+            {% if row.grant.accepted_at %}Remove access{% else %}Cancel{% endif %}
+          </button>
+        </div>
+      </div>
+
+      <details class="mt-3">
+        <summary class="cursor-pointer text-xs font-medium text-sage-700 dark:text-sage-300">Change apps</summary>
+        <form method="post" novalidate
+              action="{% url 'accounts:delegation-edit' row.grant.pk %}"
+              hx-post="{% url 'accounts:delegation-edit' row.grant.pk %}"
+              hx-target="#delegation" hx-swap="outerHTML"
+              class="mt-2">
+          {% csrf_token %}
+          <div class="grid gap-2 sm:grid-cols-2 mb-3">
+            {% for value, name in delegation_choices_all %}
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="apps" value="{{ value }}" class="h-4 w-4 rounded border-gray-300 accent-sage-500"
+                     {% if value in row.grant.apps %}checked{% endif %}>{{ name }}
+            </label>
+            {% endfor %}
+          </div>
+          {% if 'w9' in delegation_choices_all_labels %}<p class="mb-3 text-xs text-amber-800 dark:text-amber-200" data-w9-warning><i class="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>If you share W-9 Tracker, they will see the full taxpayer IDs in your W-9 files, and can send W-9s to accounting and request them from your vendors.</p>{% endif %}
+          <button type="submit" class="btn rounded-lg bg-brand-primary text-gray-900 font-medium px-3 py-1.5 hover:bg-sage-400 text-xs">Save apps</button>
+        </form>
+      </details>
+
+      {% if row.log %}
+      <div class="mt-3">
+        <p class="text-xs font-medium text-gray-700 dark:text-gray-300">Recent use</p>
+        <ul class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400" data-delegation-log>
+          {% for entry in row.log %}
+          <li>{{ entry.apps_text }}: {% local_time entry.started_at 'long' %}, {{ entry.duration }}{% if entry.ongoing %} (not stopped){% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-sm text-gray-500 dark:text-gray-400" id="delegation-empty">You haven't shared your apps with anyone.</p>
+  {% endif %}
+  <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">You can share with up to {{ delegation_limit }} people. Invitations count until they are accepted or cancelled.</p>
+
+</section>

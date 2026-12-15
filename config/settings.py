@@ -106,6 +106,12 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # Before the acting middleware, which adds a message when it ends or refuses a switch.
+    'django.contrib.messages.middleware.MessageMiddleware',
+    # While a user acts as another account (issue #422) `request.user` is that account for the
+    # rest of the stack (and the views); `request.real_user` is who is signed in. Needs
+    # `request.user` and messages.
+    'apps.accounts.middleware.ActingMiddleware',
     # Activates the signed-in user's time zone for the request (issue #177); needs `request.user`.
     'apps.accounts.middleware.TimezoneMiddleware',
     # An htmx request that lost its session navigates to the login page instead of swapping it in.
@@ -114,7 +120,6 @@ MIDDLEWARE = [
     'apps.accounts.middleware.TermsAcceptanceMiddleware',
     # Which entry point a request is, for the To-do activity log (issue #274).
     'apps.core.request_channel.RequestChannelMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 # Paths `TimezoneMiddleware` leaves alone: it would otherwise resolve `request.user` (a session and
@@ -155,6 +160,8 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'apps.core.context_processors.products',
+                'apps.core.context_processors.acting',
+                'apps.accounts.context_processors.delegation',
                 'apps.billing.context_processors.credits',
             ],
         },
@@ -452,6 +459,16 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # after (a refused form spends nothing). Revoking is never rate limited: an owner who learns
     # that a link leaked must be able to kill it at once (World Time's event delete is the same).
     'QR_SHARE_USER': (60, 60),
+    # Inviting someone to use some of your apps (issue #422), and resending the invitation: per
+    # user, **one hit per email queued** (`services.delegation.charge_invite_emails`, called only
+    # after every other refusal, peeked first, so a refused request spends nothing). 20 an hour
+    # bounds how much one account emails strangers; the 10 minute cooldown per invitation and the
+    # cap of 20 live grants per account bound the rest.
+    'DELEGATION_INVITE_USER': (20, 3600),
+    # Starting to act as another account (issue #422): per **real** user, charged each time a switch
+    # starts (the account menu, the account page, the switch list). Loose: it is only there so a
+    # script can't write a log row per request; a person switching by hand never gets near 60 an hour.
+    'DELEGATION_SWITCH_USER': (60, 3600),
     # Emailing a share link, and resending it (issue #5): per user, **one hit per email queued**
     # (a request for 5 addresses is 5 hits; `services.share_emails.charge_share_emails`, called by
     # `send_link` / `resend` only after every other check, so a refused request spends nothing, and

@@ -36,6 +36,10 @@ def account_page_context(request: AuthenticatedHttpRequest, **overrides: Any) ->
         'apps_form': AppsForm(),
         'app_rows': products_for(request.user),
     }
+    # The two delegation sections (issue #422); imported here because that module imports this one.
+    from .delegation import page_extras
+
+    context.update(page_extras(request))
     context.update(overrides)
     return context
 

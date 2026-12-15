@@ -13,10 +13,16 @@ class AccountsConfig(AppConfig):
     def ready(self):
         # Registers the system checks (`@register()` runs at import).
         from django.contrib.auth import get_user_model
+        from django.contrib.auth.signals import user_logged_in
         from django.db.models.signals import post_save
 
         from . import account_export, checks  # noqa: F401
 
+        user_logged_in.connect(
+            _remember_grants_on_login,
+            dispatch_uid='accounts.remember_grants_on_login',
+            weak=False,
+        )
         post_save.connect(
             _announce_new_account,
             sender=get_user_model(),
@@ -47,6 +53,32 @@ class AccountsConfig(AppConfig):
                 lease=timedelta(hours=1),
             )
         )
+        register_job(
+            JobSpec(
+                name='accounts.purge_delegation_sessions',
+                func=jobs.purge_delegation_sessions,
+                description=(
+                    'Deletes the log of the times someone acted as another account (the '
+                    '"Recent use" lines on the account page) once it is more than a year old.'
+                ),
+                interval=timedelta(hours=24),
+                lease=timedelta(hours=1),
+            )
+        )
+
+
+def _remember_grants_on_login(sender, request=None, user=None, **kwargs):
+    """`user_logged_in` receiver: note in the new session whether the account has grants to act
+    under (issue #422), so the account menu can offer "Act as" without a query on every page. Never
+    raises: signing in must not fail over it."""
+    if request is None or user is None or not hasattr(request, 'session'):
+        return
+    from .services import delegation
+
+    try:
+        delegation.remember_grants(request.session, user)
+    except Exception:
+        logger.exception("Could not look up the account's delegations at sign-in")
 
 
 def _announce_new_account(sender, instance, created, raw=False, **kwargs):

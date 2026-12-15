@@ -9,7 +9,7 @@ from apps.core.services.account_export import code as export_code
 
 from .forms.admin import UserAdminChangeForm, UserAdminCreationForm
 from .http import AuthenticatedHttpRequest
-from .models import RefreshToken, User
+from .models import AccountDelegation, DelegationSession, RefreshToken, User
 from .services import login_otp
 from .services.email_change import notify_previous_address
 from .services.email_confirmation import get_email_confirmation_service, send_email_confirmed
@@ -40,6 +40,8 @@ CASCADE_WITH_USER_MODELS = (
     'core.pushaction',
     'core.accountexport',
     'accounts.refreshtoken',
+    'accounts.accountdelegation',
+    'accounts.delegationsession',
     'qr_code.qrsharelink',
     'qr_code.qrsharerecipient',
     'qr_code.qrsharereport',
@@ -273,3 +275,68 @@ class RefreshTokenAdmin(admin.ModelAdmin):
 
 
 custom_admin_site.register(RefreshToken, RefreshTokenAdmin)
+
+
+class AcceptedFilter(_NullFieldFilter):
+    title = 'accepted'
+    parameter_name = 'accepted'
+    field = 'accepted_at'
+
+
+class DelegationSessionInline(admin.TabularInline):
+    """The log of switches, read-only (issue #422)."""
+
+    model = DelegationSession
+    extra = 0
+    can_delete = False
+    fields = ['started_at', 'last_seen_at', 'ended_at', 'apps']
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+
+class AccountDelegationAdmin(admin.ModelAdmin):
+    """Read-only (issue #422): grants are made and ended on the account pages; staff can see who
+    let whom use which apps, and when they did. Deleting a user removes theirs (the cascade;
+    `UserAdmin` accounts for that)."""
+
+    list_display = ['grantor', 'invited_email', 'delegate', 'apps_text', 'state', 'created_at']
+    list_filter = [AcceptedFilter, RevokedFilter, 'created_at']
+    search_fields = ['grantor__email', 'grantor__name', 'invited_email', 'delegate__email']
+    list_select_related = ['grantor', 'delegate']
+    ordering = ['-created_at']
+    readonly_fields = [
+        'grantor',
+        'invited_email',
+        'delegate',
+        'apps',
+        'created_at',
+        'accepted_at',
+        'revoked_at',
+        'last_sent_at',
+    ]
+    inlines = [DelegationSessionInline]
+
+    @admin.display(description='Apps')
+    def apps_text(self, obj: AccountDelegation) -> str:
+        return ', '.join(obj.apps)
+
+    @admin.display(description='State')
+    def state(self, obj: AccountDelegation) -> str:
+        return obj.state
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+
+custom_admin_site.register(AccountDelegation, AccountDelegationAdmin)

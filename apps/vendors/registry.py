@@ -93,7 +93,8 @@ from uuid import UUID
 from django.db.models import F, QuerySet
 
 from apps.accounts.models import User
-from apps.core.products import products_for
+from apps.core import acting
+from apps.core.products import get_products, products_for
 
 from .models import Vendor
 
@@ -224,6 +225,15 @@ def uses() -> list[VendorUse]:
     return list(_uses.values())
 
 
+def display_uses() -> list[VendorUse]:
+    """The registered apps whose numbers and activity a page may **show**: all of them, except
+    while a user acts as another account (issue #422), when only the apps the grant allows. It is
+    for display only (the usage on the lists and dialogs, the activity totals of the Missing W-9
+    list, the sort by use): **a guard (`in_use`, `is_in_use`, `is_deletable`, the merge) always asks
+    every app**, so a vendor still can't be deleted from under an app the delegate has no access to."""
+    return [use for use in uses() if acting.allows(use.label)]
+
+
 @contextmanager
 def registered(*extra: VendorUse) -> Generator[None]:
     """Register `extra` for the duration of the block and put the registry back as it was (tests)."""
@@ -277,7 +287,7 @@ def annotate_usage(queryset: QuerySet) -> QuerySet:
     the queryset is built is logged and that app has no annotation (`usage_of` then asks its
     `count`); one whose SQL fails when the query runs can't be isolated here."""
     fields = []
-    for use in uses():
+    for use in display_uses():
         if use.annotate is not None:
             try:
                 queryset = use.annotate(queryset)
@@ -297,7 +307,7 @@ def usage_by_vendor(
     """For each of `vendor_ids` that some app uses, `(app, rows)` for each app that does (one
     `count` call per app); the rows are whatever state they are in, trashed ones included."""
     found: dict[int, list[tuple[VendorUse, int]]] = {}
-    for use in uses():
+    for use in display_uses():
         for vendor_id, rows in use.count(user_id, vendor_ids).items():
             if rows:
                 found.setdefault(vendor_id, []).append((use, rows))
@@ -312,7 +322,7 @@ def usage_of(user_id: UUID, vendors: Sequence[Vendor]) -> dict[int, list[tuple[V
     the database). These are **display** numbers, so a `count` that raises is logged and that app
     is left out of the answer; the guards (`in_use`, `is_deletable`) are not softened like this."""
     found: dict[int, list[tuple[VendorUse, int]]] = {}
-    for use in uses():
+    for use in display_uses():
         missing: list[int] = []
         for vendor in vendors:
             rows = getattr(vendor, use.count_field, None) if use.annotate is not None else None
@@ -372,7 +382,10 @@ def ordered_uses(user: User) -> list[VendorUse]:
     then any app that isn't a product."""
     by_label = {use.label: use for use in uses()}
     ordered = [by_label.pop(p.label) for p, _visible in products_for(user) if p.label in by_label]
-    return [*ordered, *by_label.values()]
+    # What is left is an app that isn't a product, and also, while a user acts as another account
+    # (issue #422), the products the grant doesn't allow: those stay out.
+    product_labels = {p.label for p in get_products()}
+    return [*ordered, *(use for label, use in by_label.items() if label not in product_labels)]
 
 
 def visible_uses(user: User) -> list[VendorUse]:
@@ -390,7 +403,7 @@ def activity_of(
     query per such app). Only vendors with activity are in the answer; `vendor_ids=None` asks for
     all of the user's. An app that raises is logged and counts as having none."""
     found: dict[int, Activity] = {}
-    for use in uses():
+    for use in display_uses():
         if use.activity is None:
             continue
         try:

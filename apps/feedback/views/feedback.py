@@ -35,11 +35,13 @@ def feedback_page(request: AuthenticatedHttpRequest) -> HttpResponse:
         form = FeedbackForm(request.POST)
         status = 422
         if form.is_valid():
-            limited = ratelimit.hit_user(request.user, 'FEEDBACK_USER')
+            # The signed-in person, not the account they may be acting as (issue #422).
+            sender = request.real_user
+            limited = ratelimit.hit_user(sender, 'FEEDBACK_USER')
             if not limited.allowed:
                 return ratelimit.web_response(request, limited, retarget='#feedback-msg')
 
-            submit_feedback(request.user, form.cleaned_data['description'])
+            submit_feedback(sender, form.cleaned_data['description'])
             request.session[SUBMITTED_SESSION_KEY] = True
             return hx_redirect(request, reverse('feedback:thanks'))
     else:

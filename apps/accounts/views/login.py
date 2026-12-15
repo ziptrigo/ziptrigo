@@ -8,7 +8,8 @@ from apps.core import ratelimit
 from apps.core.htmx import hx_redirect, is_htmx
 
 from ..forms import LoginForm
-from ..services import google_oauth, login_throttle, microsoft_oauth
+from ..http import MaybeAuthenticatedHttpRequest
+from ..services import delegation, google_oauth, login_throttle, microsoft_oauth
 from .redirects import redirect_target
 
 
@@ -82,13 +83,22 @@ def login_page(request: HttpRequest) -> HttpResponse:
 
 
 @require_http_methods(['GET', 'HEAD', 'POST'])
-def logout_page(request: HttpRequest) -> HttpResponse:
+def logout_page(request: MaybeAuthenticatedHttpRequest) -> HttpResponse:
     """Log out the current user (POST) and redirect to the homepage.
 
     Only a POST signs out, so another site can't log users out with a link or an image. A GET (a
     typed or bookmarked address) changes nothing and just redirects to the sign-in page.
+
+    While the user acts as another account (issue #422) `request.user` is that account, but the
+    person signing out is the real user: it is restored first, so Django's `logout()` (and the
+    `user_logged_out` receivers, such as the one that forgets this session's push subscription)
+    see them, and the switch and its log row are ended.
     """
     if request.method != 'POST':
         return redirect('accounts:login')
+    real_user = getattr(request, 'real_user', None)
+    if real_user is not None:
+        request.user = real_user
+    delegation.end_switch(request.session)
     auth_logout(request)
     return redirect('core:home')
