@@ -42,6 +42,39 @@ def _blocks(context: Context) -> tuple[list[dict[str, Any]], list[str]]:
     return blocks, scripts
 
 
+@register.simple_tag(takes_context=True)
+def app_actions_for(context: Context, label: str) -> SafeString:
+    """One product's actions block on a page of its own (issue #422): the same markup and
+    provider the account page's "App actions" uses, so a user acting as another account, who
+    can't open the account page, finds Download files and the exports there. Nothing for a
+    product with no actions, for a visitor who is not signed in, or when the provider fails."""
+    request = context.get('request')
+    user = getattr(request, 'user', None)
+    if request is None or user is None or not getattr(user, 'is_authenticated', False):
+        return mark_safe('')
+    product = next((p for p, _visible in products_for(user) if p.label == label), None)
+    if product is None or product.actions is None:
+        return mark_safe('')
+    try:
+        actions = product.actions(request)
+        if actions is None:
+            return mark_safe('')
+        html: SafeString | None = mark_safe(
+            render_to_string(actions.template, actions.context, request=request)
+        )
+        scripts = list(actions.scripts)
+    except Exception:
+        logger.exception('Actions of %s failed', product.label)
+        html, scripts = None, []
+    return mark_safe(
+        render_to_string(
+            'core/partials/app_actions_single.html',
+            {'product': product, 'html': html, 'scripts': scripts},
+            request=request,
+        )
+    )
+
+
 def script_loaded(request: Any, path: str) -> bool:
     """Whether `{% app_actions %}` already wrote the classic script `path` into this page."""
     return path in getattr(request, '_loaded_scripts', ())

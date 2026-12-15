@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-{% load datetime_format color_schemes account_menu %}{% active_color_scheme as scheme %}<html lang="en" {% format_data_attrs %} data-theme="{{ user.theme|default:'system' }}" data-scheme="{{ scheme.id }}"{% if user.high_contrast %} data-contrast="high"{% endif %}{% if user.is_authenticated %} data-user-timezone="{{ user.timezone }}"{% endif %}{% if user.theme == 'dark' %} class="dark"{% endif %}>
+{% load datetime_format color_schemes account_menu %}{% active_color_scheme as scheme %}<html lang="en" {% format_data_attrs %} data-theme="{{ user.theme|default:'system' }}" data-scheme="{{ scheme.id }}"{% if user.high_contrast %} data-contrast="high"{% endif %}{% if user.is_authenticated %} data-user-timezone="{{ user.timezone }}"{% endif %} data-acting-as="{% if acting %}{{ acting.grant_id }}{% endif %}"{% if user.theme == 'dark' %} class="dark"{% endif %}>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -152,8 +152,8 @@
     <script defer src="{% static 'core/js/tabs.js' %}"></script>
     <script defer src="{% static 'core/js/skeleton.js' %}"></script>
     <script defer src="{% static 'core/js/field_errors.js' %}"></script>
-    {% if user.is_authenticated %}
-    {% comment %}Saves the browser's time zone for an account with none and offers it on the account page (issue #177). Separate from local_time.js, which only shows times in the browser's zone.{% endcomment %}
+    {% if user.is_authenticated and not acting %}
+    {% comment %}Not while acting as another account (issue #422): it would save the browser's zone, or subscribe this browser to push, on the account being acted as. Saves the browser's time zone for an account with none and offers it on the account page (issue #177). Separate from local_time.js, which only shows times in the browser's zone.{% endcomment %}
     <script defer src="{% static 'accounts/js/timezone.js' %}" data-url="{% url 'accounts:timezone' %}"></script>
     {% comment %}Web Push (issue #239): re-saves this browser's subscription after a sign-in and drives the account page's section. Nothing while push is not configured.{% endcomment %}
     {% load push_tags %}{% push_script %}
@@ -170,6 +170,9 @@
     <link rel="stylesheet" href="{% static 'core/css/site.css' %}">
     <link rel="stylesheet" href="{% static 'core/css/highlight.css' %}">
     <link rel="stylesheet" href="{% static 'core/css/markdown.css' %}">
+
+    {% comment %}Tells the server which "acting as" state this page was rendered under (issue #422), so a request from a page left open in another tab after the person stopped or switched is refused instead of done as the wrong account.{% endcomment %}
+    <script defer src="{% static 'core/js/acting.js' %}"></script>
 
     <!-- CSRF helper for htmx requests -->
     <script>
@@ -204,7 +207,8 @@
                 {% include 'core/partials/product_nav.html' %}
             </div>
             <div class="flex items-center sm:gap-1 shrink-0">
-                {% if user.is_authenticated %}{% include 'core/partials/notification_bell.html' %}{% endif %}
+                {% comment %}No bell while acting as another account (issue #422): their notifications are not shown.{% endcomment %}
+                {% if user.is_authenticated and not acting %}{% include 'core/partials/notification_bell.html' %}{% endif %}
 
                 <div id="auth-nav">
                     {% if user.is_authenticated %}
@@ -225,13 +229,41 @@
                              x-transition:leave-start="opacity-100 scale-100"
                              x-transition:leave-end="opacity-0 scale-95"
                              class="absolute right-0 mt-2 min-w-[10rem] max-w-[16rem] origin-top-right rounded-xl shadow-lg bg-white dark:bg-gray-800 ring-1 ring-gray-900/10 dark:ring-white/10 p-1 z-50">
+                            {% if acting %}
+                            <div class="px-3 py-2 mb-1 text-sm font-semibold truncate border-b border-gray-200 dark:border-gray-700 cursor-default select-text" title="Acting as {{ acting.label }}">Acting as {{ acting.label }}</div>
+                            {% else %}
                             {% include 'core/partials/account_menu_name.html' %}
                             <a href="{% url 'accounts:account' %}"
                                class="block rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
                                 <i class="fas fa-cog mr-2 w-4 text-center"></i>Settings
                             </a>
                             {% comment %}Items apps add to the account menu (apps.core.account_menu), after Settings.{% endcomment %}
+                            {% endif %}
                             {% account_menu_items %}
+                            {% if delegation_choices %}
+                            {% comment %}Accounts that shared their apps with this person (issue #422; `apps.accounts.context_processors.delegation`).{% endcomment %}
+                            <p class="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{% if acting %}Switch to{% else %}Act as{% endif %}</p>
+                            {% for choice in delegation_choices %}
+                            <form method="post" action="{% url 'accounts:acting-start' choice.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors truncate">
+                                    <i class="fas fa-user-group mr-2 w-4 text-center" aria-hidden="true"></i>{{ choice.label }}
+                                </button>
+                            </form>
+                            {% endfor %}
+                            {% endif %}
+                            {% if acting %}
+                            <form method="post" action="{% url 'accounts:acting-stop' %}">
+                                {% csrf_token %}
+                                <button type="submit" class="block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+                                    <i class="fas fa-arrow-right-from-bracket mr-2 w-4 text-center" aria-hidden="true"></i>Stop acting
+                                </button>
+                            </form>
+                            <a href="{% url 'feedback:submit' %}"
+                               class="block rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+                                <i class="fas fa-comment-dots mr-2 w-4 text-center" aria-hidden="true"></i>Feedback
+                            </a>
+                            {% endif %}
                             <form method="post" action="{% url 'accounts:logout' %}">
                                 {% csrf_token %}
                                 <button type="submit"
@@ -249,6 +281,19 @@
         </nav>
     </header>
     {% endblock %}
+
+    {% if acting %}
+    {% comment %}While the signed-in person acts as another account (issue #422): always visible, with the way back.{% endcomment %}
+    <div id="acting-banner" role="status" class="border-b border-sage-200 dark:border-sage-700 bg-sage-100 text-gray-900 dark:bg-sage-800 dark:text-gray-100">
+        <div class="container mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 text-sm">
+            <span class="min-w-0"><i class="fas fa-user-group mr-2" aria-hidden="true"></i>Acting as <strong class="font-semibold">{{ acting.label }}</strong> <span class="text-gray-600 dark:text-gray-300">&middot; their apps, their credits</span></span>
+            <form method="post" action="{% url 'accounts:acting-stop' %}">
+                {% csrf_token %}
+                <button type="submit" class="btn rounded-lg border border-sage-300 dark:border-sage-600 bg-white px-3 py-1 text-xs font-medium hover:bg-sage-50 dark:bg-gray-800 dark:hover:bg-gray-700">Stop</button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 
     <main id="main" tabindex="-1" class="flex-grow flex flex-col">
         {% if messages %}

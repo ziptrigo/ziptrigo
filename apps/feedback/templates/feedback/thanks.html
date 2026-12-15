@@ -11,7 +11,7 @@
     <h1 class="text-xl font-semibold mb-3">Thanks for your feedback!</h1>
 
     <p class="mb-6">
-      {% if user.email_confirmed %}We've received your message and emailed a copy to <strong>{{ user.email }}</strong>.{% else %}We've received your message.{% endif %}
+      {% with sender=request.real_user %}{% if sender.email_confirmed %}We've received your message and emailed a copy to <strong>{{ sender.email }}</strong>.{% else %}We've received your message.{% endif %}{% endwith %}
       Every message is read.
     </p>
 

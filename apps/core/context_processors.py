@@ -10,3 +10,10 @@ def products(request: HttpRequest) -> dict[str, list[ProductApp]]:
     product in registry order.
     """
     return {'products': visible_products(getattr(request, 'user', None))}
+
+
+def acting(request: HttpRequest) -> dict[str, object]:
+    """`acting`: who the request is made for while the signed-in user acts as another account
+    (`apps.core.acting.Acting`, set on the request by `apps.accounts.middleware.ActingMiddleware`),
+    else `None`. The banner and the account menu of `core/base.html` read it."""
+    return {'acting': getattr(request, 'acting', None)}

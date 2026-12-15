@@ -1,0 +1,13 @@
+{% comment %}
+One product's actions block on a page of its own (`{% app_actions_for 'receipts' %}`,
+apps/core/templatetags/app_actions.py): the card the account page's "App actions" draws for it, without
+the section's heading. `product`, `html` (None when the provider failed) and `scripts` (classic scripts, as there).
+{% endcomment %}
+{% load static %}
+{% for path in scripts %}<script src="{% static path %}"></script>
+{% endfor %}<div data-app-actions="{{ product.label }}" class="mb-8 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
+  <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
+    <i class="{{ product.icon }} w-5 text-center text-sage-600 dark:text-sage-300" aria-hidden="true"></i>{{ product.name }}: downloads
+  </h2>
+  {% if html %}{{ html }}{% else %}<p class="text-sm text-gray-500 dark:text-gray-400">Not available right now.</p>{% endif %}
+</div>

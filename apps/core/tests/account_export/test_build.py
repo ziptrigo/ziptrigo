@@ -122,7 +122,12 @@ class TestFormats:
         export.refresh_from_db()
         built = read_export(bucket, export)
         workbook = load_workbook(io.BytesIO(built.names['account/account.xlsx']))
-        assert workbook.sheetnames == ['profile']
+        assert workbook.sheetnames == [
+            'profile',
+            'delegations_given',
+            'delegations_received',
+            'delegation_log',
+        ]
         sheet = workbook['profile']
         header = [cell.value for cell in sheet[1]]
         profile = built.json('account/profile.json')

@@ -1,4 +1,15 @@
 from .apps import apps_form_partial, apps_update
+from .delegation import (
+    acting_start,
+    acting_stop,
+    delegation_accept,
+    delegation_decline,
+    delegation_edit,
+    delegation_invite,
+    delegation_leave,
+    delegation_resend,
+    delegation_revoke,
+)
 from .display_formats import formats_update
 from .forgot_password import forgot_password_page
 from .google import google_callback, google_login
@@ -22,6 +33,15 @@ from .theme import theme_update
 from .timezone import timezone_detect
 
 __all__ = [
+    'acting_start',
+    'acting_stop',
+    'delegation_accept',
+    'delegation_decline',
+    'delegation_edit',
+    'delegation_invite',
+    'delegation_leave',
+    'delegation_resend',
+    'delegation_revoke',
     'accept_terms_page',
     'apps_form_partial',
     'apps_update',

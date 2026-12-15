@@ -1,0 +1,91 @@
+{% comment %}
+"Apps you can use for others" (issue #422), the account page's section for an invitee and a delegate.
+Context: `received_can_take_part` (confirmed email), `received_pending` and `received_accepted`
+(grant, who, apps_text). Accept is an htmx POST that swaps this section (`#acting`, a refusal is a 422
+in `#acting-msg`); declining and leaving go through the shared confirmation modal; "Act as" posts
+a plain form that redirects to the home page.
+{% endcomment %}
+{% load field_errors %}
+<section class="mb-8" id="acting">
+  <h2 class="text-xl font-semibold mb-4 pb-2 border-b border-gray-200 dark:border-gray-700">Apps you can use for others</h2>
+  <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">
+    When someone shares their apps with you, you can switch to their account and use those apps as them. Everything you do there is done as them, with their credits and settings. Their account settings stay out of reach, and so do your own apps until you stop.
+  </p>
+
+  <div id="acting-msg" aria-live="polite">
+    {% if messages_list %}
+      <div role="alert" class="mb-4 text-sm p-3 rounded-xl bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-700">
+        {% for line in messages_list %}{{ line }}<br>{% endfor %}
+      </div>
+    {% endif %}
+    {% if notice and not messages_list %}
+      <div role="status" class="mb-4 text-sm p-3 rounded-xl bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200 border border-green-300 dark:border-green-700">{{ notice }}</div>
+    {% endif %}
+  </div>
+
+  {% if not received_can_take_part %}
+    <p id="acting-unconfirmed" class="mb-4 text-sm text-gray-600 dark:text-gray-300">
+      Confirm your email address to accept an invitation or use someone's apps.
+      <a href="{% url 'accounts:resend-confirmation' %}" class="text-sage-600 dark:text-sage-300 underline underline-offset-2">Resend the confirmation email</a>.
+    </p>
+  {% endif %}
+
+  {% if received_pending %}
+  <h3 class="mb-2 text-sm font-semibold">Invitations</h3>
+  <ul class="mb-6 divide-y divide-gray-200 dark:divide-gray-700 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800" data-acting-invitations>
+    {% for row in received_pending %}
+    <li class="flex flex-wrap items-center justify-between gap-3 p-4" data-invitation="{{ row.grant.pk }}">
+      <div class="min-w-0">
+        <p class="truncate text-sm font-medium">{{ row.who }} invited you</p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">Apps: {{ row.apps_text }}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button"
+                hx-post="{% url 'accounts:delegation-accept' row.grant.pk %}"
+                hx-target="#acting" hx-swap="outerHTML"
+                class="btn rounded-lg bg-brand-primary text-gray-900 font-medium px-3 py-1.5 hover:bg-sage-400 text-xs">Accept</button>
+        <button type="button" @click="show($el)"
+                data-url="{% url 'accounts:delegation-decline' row.grant.pk %}"
+                data-title="Decline the invitation?"
+                data-body="{{ row.who }} will not be able to share these apps with you unless they invite you again."
+                data-label="Decline"
+                class="btn rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-700">Decline</button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if received_accepted %}
+  <h3 class="mb-2 text-sm font-semibold">Accounts you can act as</h3>
+  <ul class="divide-y divide-gray-200 dark:divide-gray-700 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800" data-acting-grants>
+    {% for row in received_accepted %}
+    <li class="flex flex-wrap items-center justify-between gap-3 p-4" data-grant="{{ row.grant.pk }}">
+      <div class="min-w-0">
+        <p class="truncate text-sm font-medium">{{ row.who }}</p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">Apps: {{ row.apps_text }}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        {% if received_can_take_part %}
+        <form method="post" action="{% url 'accounts:acting-start' row.grant.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn rounded-lg bg-brand-primary text-gray-900 font-medium px-3 py-1.5 hover:bg-sage-400 text-xs">Act as {{ row.who }}</button>
+        </form>
+        {% endif %}
+        <button type="button" @click="show($el)"
+                data-url="{% url 'accounts:delegation-leave' row.grant.pk %}"
+                data-title="Give up this access?"
+                data-body="You will no longer be able to use {{ row.who }}'s apps. They can invite you again."
+                data-label="Give up access"
+                class="btn rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-700">Leave</button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if not received_pending and not received_accepted %}
+  <p class="text-sm text-gray-500 dark:text-gray-400" id="acting-empty">Nobody has shared their apps with you yet. An invitation sent to your email address shows up here.</p>
+  {% endif %}
+
+</section>

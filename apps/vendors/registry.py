@@ -93,7 +93,7 @@ from uuid import UUID
 from django.db.models import F, QuerySet
 
 from apps.accounts.models import User
-from apps.core.products import products_for
+from apps.core.products import get_products, products_for
 
 from .models import Vendor
 
@@ -372,7 +372,10 @@ def ordered_uses(user: User) -> list[VendorUse]:
     then any app that isn't a product."""
     by_label = {use.label: use for use in uses()}
     ordered = [by_label.pop(p.label) for p, _visible in products_for(user) if p.label in by_label]
-    return [*ordered, *by_label.values()]
+    # What is left is an app that isn't a product, and also, while a user acts as another account
+    # (issue #422), the products the grant doesn't allow: those stay out.
+    product_labels = {p.label for p in get_products()}
+    return [*ordered, *(use for label, use in by_label.items() if label not in product_labels)]
 
 
 def visible_uses(user: User) -> list[VendorUse]:

@@ -736,10 +736,23 @@ two paid notes; the admin spends the balance down to exactly 7; shell access.
 | 4 | Do ACC-59 (the address was unconfirmed and the code confirmed it) and wait for the mailbox. | The ready email arrived at that address: confirming it through the code is what lets it go there. |
 | 5 | An account that can't sign in gets no email and no notice when its export finishes (an unconfirmed address would get no email either). | Unit-tested (`apps/core/tests/account_export/`); mark BLOCKED here. |
 
+### MAIL-40 "You've been invited to use someone's apps on ZipTrigo"
+
+**Purpose:** the invitation to use another account's apps goes to the invited address whether or not it has an account, and says nothing that reveals one (issue #422).
+**Preconditions:** ACC-63 ran: `qa.user@example.com` invited `qa.broke@example.com` (an account) and `nobody.acting@example.com` (none).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/__e2e__/mail/?to=qa.broke@example.com` and `?to=nobody.acting@example.com`. | One email each, subject exactly `You've been invited to use someone's apps on ZipTrigo`: no name, address or app in the subject. |
+| 2 | Compare the two text bodies. | Identical except for nothing: both say `QA User invited you to use some of their apps on ZipTrigo: To-do, Notes.`, that you can switch to their account, **they pay for what you do there and can end it whenever they like**, the instruction to sign in or create an account with this address and confirm it, an absolute link `<BASE>/account/#acting`, and "If you don't know them, ignore this email". No token or code. QA User's email address appears nowhere (their account name only). |
+| 3 | HTML source. | The same, with the link; names and apps escaped (a grantor named `<b>X</b>` would show as text). |
+| 4 | Resend (ACC-63 step 7, after 10 minutes) and cancel the invitation before the email is read; open the mailbox. | A resend sends a second identical email; once the invitation is cancelled no further email is sent for it. |
+| 5 | Open the link while signed out. | The login page, then the account page with the **Apps you can use for others** section after signing in as the invited address. |
+
 ### MAIL-23 Every email of the run follows the rules
 
 **Purpose:** a final sweep over everything this file made the site send.
-**Preconditions:** MAIL-01 to MAIL-39 have run.
+**Preconditions:** MAIL-01 to MAIL-40 have run.
 
 | # | Action | Expected result |
 |---|---|---|

@@ -1,6 +1,7 @@
 from .admin import UserAdminChangeForm, UserAdminCreationForm
 from .apps import AppsForm
 from .change_password import ChangePasswordForm
+from .delegation import DelegationAppsForm, DelegationInviteForm
 from .display_formats import DisplayFormatsForm
 from .forgot_password import ForgotPasswordForm
 from .login import LoginForm
@@ -15,6 +16,8 @@ from .theme import ThemeForm
 __all__ = [
     'AcceptTermsForm',
     'AppsForm',
+    'DelegationAppsForm',
+    'DelegationInviteForm',
     'DisplayFormatsForm',
     'ChangePasswordForm',
     'ForgotPasswordForm',

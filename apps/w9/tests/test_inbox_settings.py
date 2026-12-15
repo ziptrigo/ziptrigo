@@ -821,11 +821,11 @@ class TestPrivacyPolicy:
     def test_the_retention_line_no_longer_says_you_send_them(self, policy):
         assert 'Emails you send to your' not in policy
 
-    def test_the_documents_version_is_unchanged_by_this(self):
+    def test_the_documents_version_is_the_current_one(self):
         from apps.core import legal
 
-        assert legal.TERMS_VERSION == '2026-11-30'
-        assert legal.EFFECTIVE_DATE.isoformat() == '2026-11-30'
+        assert legal.TERMS_VERSION == '2026-12-14'
+        assert legal.EFFECTIVE_DATE.isoformat() == '2026-12-14'
 
 
 def test_the_default_inbound_address_setting():

@@ -40,7 +40,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 
-from .products import products_for
+from .products import get_products, products_for
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,10 @@ def _ordered(user: object) -> list[DocumentTarget]:
         target = remaining.pop(product.label, None)
         if target is not None and visible:
             ordered.append(target)
-    ordered.extend(remaining.values())
+    # What is left is a target that is no product, and, while a user acts as another account
+    # (issue #422), the products the grant doesn't allow: those stay out.
+    product_labels = {product.label for product in get_products()}
+    ordered.extend(target for label, target in remaining.items() if label not in product_labels)
     return ordered
 
 

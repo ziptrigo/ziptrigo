@@ -963,7 +963,7 @@ push configured (NOTIF-20's preconditions).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | `/admin/accounts/user/`, open `qa.user@example.com`. | Under **Status**, after the email confirmation fields: **Terms version** `2026-11-30` and **Terms accepted at** (`-` for the seeded accounts, which were marked accepted without a date; a date and time for an account registered during the run, see ACC-49). Neither is an input. |
+| 1 | `/admin/accounts/user/`, open `qa.user@example.com`. | Under **Status**, after the email confirmation fields: **Terms version** `2026-12-14` and **Terms accepted at** (`-` for the seeded accounts, which were marked accepted without a date; a date and time for an account registered during the run, see ACC-49). Neither is an input. |
 | 2 | Change **Name**, save, reopen. | Saved; the two terms values are unchanged. Restore the name. |
 
 ### ADM-56 Blockers: the links
@@ -1290,6 +1290,20 @@ ADM-40, or ones made in the shell).
 | 7 | `/admin/core/scheduledjob/`. | `core.purge_account_exports` (daily) and `core.retry_account_exports` (every 5 minutes), each with a plain-words description. |
 | 8 | `/admin/core/coresettings/`. | **Data export: zip size (bytes)** (1073741824, between 10 MB and 1 GB) and **Data export: keep for (days)** (7, between 1 and 30). Enter `5` bytes and Save: a validation error under the field, nothing saved. Restore the values. |
 | 9 | Delete the user `qa.user` from the admin when they have a ready export (note the user's id first). | The delete confirmation lists the user's exports and does not refuse for permissions (they go with the user). The zips under `transfers/account-exports/<user id>/` are deleted too, by a queued task: (shell step) the prefix is empty a moment later (on this server tasks run at once); a task that fails is tried again 5 minutes, 30 minutes, 2 hours and 6 hours later and then logged. |
+
+### ADM-83 Delegations in the admin
+
+**Purpose:** staff can see who let whom use which apps and when they acted, read-only; deleting a user takes their grants with them (issue #422).
+**Preconditions:** Session A (`qa.admin`); ACC-63 to ACC-67 ran (at least one accepted grant with a log).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/admin/`, **Accounts** group. | **Delegations** (View only, no Add). |
+| 2 | `/admin/accounts/accountdelegation/`. | Columns grantor, invited email, delegate, apps, state (pending, accepted or revoked), created. Filters accepted, revoked and created; search by the addresses. No **Add**. |
+| 3 | Open the accepted grant. | Everything read-only, no Save and no Delete; the apps; a **Delegation sessions** table (started, last seen, ended, apps) with a row per switch. |
+| 4 | Make `qa.admin` a delegate of another account (ACC-64) and act as it, then open `/admin/`. | `/admin/` is refused while acting (the home page with the message); after **Stop** it opens again. |
+| 5 | `/admin/accounts/user/`, open the grantor's delete page (a throwaway grantor with a grant and a log). | The list of what will be deleted includes their delegations and sessions and does not say "Cannot delete" or ask for permissions; deleting removes them (and the delegate's grants of that account). |
+| 6 | On a delegate's user page tick off **Email confirmed** and save; in the delegate's session that is acting reload any page. | The switch ends with `The apps you were using are no longer shared with you.` (ACC-66 step 6). Tick it back on. |
 
 ## Out of scope
 

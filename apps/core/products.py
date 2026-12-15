@@ -7,6 +7,7 @@ import a product app -- the dependency only runs the other way.
 
 from dataclasses import dataclass
 
+from . import acting
 from .app_actions import ActionsProvider
 from .costs import CostProvider
 
@@ -67,6 +68,10 @@ def products_for(user: object) -> list[tuple[ProductApp, bool]]:
     longer registered is skipped, a duplicate counts once, and a registered product missing from
     ``app_order`` (one added after the user saved) goes last, in registry order, and is visible (a product is visible unless it is in
     ``hidden_apps``).
+
+    **While a user acts as another** (`apps.core.acting`, issue #422) only the apps the grant
+    allows are listed, in the account's order, all visible: the menu, the home page, the vendors
+    pages, the document targets and the Costs page build on this, so none of them needs to know.
     """
     registry = {product.label: product for product in get_products()}
     authenticated = bool(getattr(user, 'is_authenticated', False))
@@ -79,6 +84,9 @@ def products_for(user: object) -> list[tuple[ProductApp, bool]]:
         if product is not None:
             ordered.append(product)
     ordered.extend(registry.values())
+    granted = acting.current_apps()
+    if granted is not None:
+        return [(product, True) for product in ordered if product.label in granted]
     return [(product, product.label not in hidden) for product in ordered]
 
 

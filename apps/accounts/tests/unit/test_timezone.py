@@ -536,11 +536,15 @@ def test_a_short_link_redirect_does_not_load_the_session_user(client, user):
     assert users == []
 
 
-def test_middleware_is_installed_right_after_authentication(settings):
+def test_middleware_is_installed_right_after_the_acting_one(settings):
+    """It must see the account a delegate is acting as (issue #422), so it follows the acting
+    middleware, which follows authentication and messages."""
     middleware = settings.MIDDLEWARE
     auth = middleware.index('django.contrib.auth.middleware.AuthenticationMiddleware')
 
-    assert middleware[auth + 1] == 'apps.accounts.middleware.TimezoneMiddleware'
+    assert middleware[auth + 1] == 'django.contrib.messages.middleware.MessageMiddleware'
+    assert middleware[auth + 2] == 'apps.accounts.middleware.ActingMiddleware'
+    assert middleware[auth + 3] == 'apps.accounts.middleware.TimezoneMiddleware'
 
 
 def test_a_real_request_runs_in_the_users_zone(client, user, monkeypatch):

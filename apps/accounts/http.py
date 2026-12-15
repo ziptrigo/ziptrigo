@@ -1,8 +1,13 @@
 """Typed `HttpRequest`s for views, shared by every app that serves logged-in pages."""
 
+from collections.abc import Callable
+from typing import Any
+
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.base import SessionBase
 from django.http import HttpRequest
+
+from apps.core.acting import Acting
 
 from .models import User
 
@@ -18,6 +23,21 @@ class AuthenticatedHttpRequest(HttpRequest):
 
     user: User
     session: SessionBase
+    #: Who is signed in: the same as `user`, except while acting as another account (issue #422),
+    #: when `user` is that account. Settings, billing and the apps use `user`; what belongs to the
+    #: signed-in person themselves (feedback, signing out) uses this.
+    real_user: User
+    acting: Acting | None
+
+
+class ActingHttpRequest(HttpRequest):
+    """The request as `ActingMiddleware` sees it, before it knows who is signed in."""
+
+    user: User | AnonymousUser
+    real_user: User | AnonymousUser
+    session: SessionBase
+    acting: Acting | None
+    auser: Callable[[], Any]
 
 
 class MaybeAuthenticatedHttpRequest(HttpRequest):
@@ -26,4 +46,5 @@ class MaybeAuthenticatedHttpRequest(HttpRequest):
     """
 
     user: User | AnonymousUser
+    real_user: User | AnonymousUser
     session: SessionBase

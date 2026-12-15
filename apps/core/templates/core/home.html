@@ -17,7 +17,7 @@
         A set of small tools under one account.
     </p>
 
-    {% if user.is_authenticated and not products %}
+    {% if user.is_authenticated and not products and not acting %}
     {% comment %}Every app is switched off in the account's Apps section (issue #246).{% endcomment %}
     <div id="no-apps" class="w-full max-w-md rounded-xl border border-sage-200 dark:border-sage-700 bg-sage-50 dark:bg-sage-800">
         {% url 'accounts:account' as account_url %}

@@ -834,7 +834,7 @@ class TestPrivacyPolicy:
         ):
             assert phrase in body
 
-    def test_the_version_is_the_one_this_pr_already_bumped(self):
+    def test_the_version_is_the_current_one(self):
         from apps.core.legal import TERMS_VERSION
 
-        assert TERMS_VERSION == '2026-11-30'
+        assert TERMS_VERSION == '2026-12-14'
