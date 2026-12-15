@@ -22,7 +22,8 @@ jwt_auth = JWTAuth()
 @router.get('/account', response=AccountSchema, auth=jwt_auth)
 def get_account(request):
     """The current user's account: id, name, email, time zone (`""` while none is set, which is
-    treated as UTC), date and time format and the apps they see (`app_order`, `hidden_apps`)."""
+    treated as UTC), date and time format, and the apps they chose to see and their order (`app_order` lists them
+    in the user's order, `hidden_apps` the ones switched off)."""
     user: User = request.auth
     app_order, hidden_apps = stored_app_preferences(user)
     return AccountSchema(

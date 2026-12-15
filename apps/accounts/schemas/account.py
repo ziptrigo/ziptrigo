@@ -78,7 +78,8 @@ class AccountUpdateRequest(BaseModel):
             'The order of the apps, as product labels. Left out or `null`: unchanged. A label '
             'that is not a registered product is ignored, and a repeat counts once. A registered '
             'product the list leaves out goes last, in registry order, so `[]` means the registry '
-            'order. Sent alone it keeps the apps already switched off.'
+            'order. At most 100 labels of at most 64 characters each; more or longer is a 422. '
+            'Sent alone it keeps the apps already switched off.'
         ),
     )
     hidden_apps: list[AppLabel] | None = Field(
@@ -87,7 +88,8 @@ class AccountUpdateRequest(BaseModel):
         description=(
             'The apps switched off, as product labels: exactly these, whether or not they are in '
             '`app_order`; a product in neither list is shown. Left out or `null`: unchanged. '
-            'Unknown labels are ignored. Sent alone it keeps the current order.'
+            'Unknown labels are ignored. At most 100 labels of at most 64 characters each; more or '
+            'longer is a 422. Sent alone it keeps the current order.'
         ),
     )
 

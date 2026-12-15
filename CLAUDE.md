@@ -828,7 +828,7 @@ the `.drag-handle` and the arrow keys on a focused handle (up earlier, down late
 the ends, one save per burst of presses), saving by an htmx `change` on the form; the handles are `hidden`
 until it runs, and a `<noscript>` Save button covers no JS (ordering needs JS). `app_order` and
 `hidden_apps` are read-only in the user admin ("Personal info").
-**The JWT API** (issue #425, for the Android app's Settings > Apps; OpenAPI 3.4.0): `GET /api/account`
+**The JWT API** (issue #425, for the Android app's Settings > Apps; OpenAPI 3.4.1): `GET /api/account`
 returns `app_order` and `hidden_apps` (lists of product labels) next to `timezone`, `date_format` and
 `time_format`, and `PUT /api/account` takes either, optional (left out or `null` = unchanged), with no
 password and no rate limit (not security-relevant, one row write), and echoes both in its `user`.
@@ -844,7 +844,9 @@ it leaves out goes last in registry order (so `app_order: []` means the registry
 order always lists every product, like the web's); **`hidden_apps` is exactly what is switched off,
 whether or not the label is in `app_order`**, and a product in neither list is shown. Sent alone,
 `app_order` keeps the apps already switched off and `hidden_apps` keeps the current order (the registry
-order for a user who never chose); an unchanged result writes nothing. Both lists are limited to 100 items
+order for a user who never chose); the list not sent is read under a row lock in a short transaction
+(`select_for_update`, not from the request-start snapshot, so a change made meanwhile is merged with, never
+reverted); an unchanged result writes nothing. Both lists are limited to 100 items
 of 64 characters (a longer or mistyped one is the usual 422). `/api/account` is refused while acting as
 another account (`X-Act-As`), so the lists are always the signed-in user's own. Tests:
 `apps/accounts/tests/unit/test_app_preferences.py` (the API section), the products tests in

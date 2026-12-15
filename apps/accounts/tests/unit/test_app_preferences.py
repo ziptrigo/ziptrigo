@@ -669,6 +669,28 @@ def test_update_app_preferences_writes_only_a_change(user):
     assert stored_app_preferences(saved)[1] == []
 
 
+def test_a_one_list_update_merges_with_what_is_stored_not_a_stale_snapshot(user):
+    stale = User.objects.get(pk=user.pk)  # loaded at "request start", before the change below
+    set_app_preferences(user, ['notes', 'todo'], _except('notes'))
+
+    assert update_app_preferences(stale, hidden=['todo']) is True
+
+    saved = User.objects.get(pk=user.pk)
+    assert saved.app_order[:2] == ['notes', 'todo']  # the order stored meanwhile is kept
+    assert saved.hidden_apps == ['todo']
+    assert (stale.app_order, stale.hidden_apps) == (saved.app_order, saved.hidden_apps)
+
+
+def test_a_one_list_update_that_changes_nothing_still_syncs_the_instance(user):
+    stale = User.objects.get(pk=user.pk)
+    set_app_preferences(user, ['notes', 'todo'], _except('notes'))
+
+    assert update_app_preferences(stale, hidden=['notes']) is False
+
+    assert stale.hidden_apps == ['notes']
+    assert stale.app_order[:2] == ['notes', 'todo']
+
+
 def test_put_account_still_applies_the_other_fields_with_the_lists(client, user):
     response = _api_put(
         client,
