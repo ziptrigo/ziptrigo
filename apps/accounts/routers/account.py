@@ -9,6 +9,7 @@ from ..auth import JWTAuth
 from ..models import User
 from ..schemas import AccountSchema, AccountUpdateRequest, AccountUpdateResponse
 from ..services import login_otp
+from ..services.apps import stored_app_preferences, update_app_preferences
 from ..services.display_formats import set_display_formats
 from ..services.email_change import notify_previous_address
 from ..services.email_confirmation import get_email_confirmation_service
@@ -20,9 +21,11 @@ jwt_auth = JWTAuth()
 
 @router.get('/account', response=AccountSchema, auth=jwt_auth)
 def get_account(request):
-    """The current user's account: id, name, email and time zone (`""` while none is set,
-    which is treated as UTC)."""
+    """The current user's account: id, name, email, time zone (`""` while none is set, which is
+    treated as UTC), date and time format, and the apps they chose to see and their order (`app_order` lists them
+    in the user's order, `hidden_apps` the ones switched off)."""
     user: User = request.auth
+    app_order, hidden_apps = stored_app_preferences(user)
     return AccountSchema(
         id=str(user.id),
         name=user.name,
@@ -30,12 +33,15 @@ def get_account(request):
         timezone=user.timezone,
         date_format=user.date_format,  # ty: ignore[invalid-argument-type]
         time_format=user.time_format,  # ty: ignore[invalid-argument-type]
+        app_order=app_order,
+        hidden_apps=hidden_apps,
     )
 
 
 @router.put('/account', response=AccountUpdateResponse, auth=jwt_auth)
 def update_account(request, payload: AccountUpdateRequest):
-    """Update current user's account information (name, email and/or time zone).
+    """Update current user's account information (name, email, time zone, date and time format
+    and/or the apps they see and their order).
 
     Requires JWT authentication; changing the email also requires `current_password`.
     """
@@ -102,6 +108,11 @@ def update_account(request, payload: AccountUpdateRequest):
     # Through the service too (issue #245): it writes only the columns that changed.
     set_display_formats(user, date_format=payload.date_format, time_format=payload.time_format)
 
+    # The apps the user sees and their order (issue #425), through the service the account page's
+    # form shares its storage rules with. Unknown labels are ignored there. Not security-relevant:
+    # no password, no rate limit (one row write, like the web form).
+    update_app_preferences(user, order=payload.app_order, hidden=payload.hidden_apps)
+
     if email_changed:
         service = get_email_confirmation_service()
         # Invalidate any still-pending confirmation for the address being left behind first
@@ -118,6 +129,7 @@ def update_account(request, payload: AccountUpdateRequest):
         if previous_email_confirmed:
             notify_previous_address(user, previous_email)
 
+    app_order, hidden_apps = stored_app_preferences(user)
     return AccountUpdateResponse(
         message=(
             # Shown even if the cooldown silently skipped the send (`send_confirmation_email`
@@ -135,5 +147,7 @@ def update_account(request, payload: AccountUpdateRequest):
             'timezone': user.timezone,
             'date_format': user.date_format,
             'time_format': user.time_format,
+            'app_order': app_order,
+            'hidden_apps': hidden_apps,
         },
     )
