@@ -46,9 +46,13 @@
             class="block h-auto max-h-[90vh] w-auto max-w-[94vw] rounded-2xl bg-white object-contain shadow-soft"
           />
         </picture>
+        <!--
+          It overlaps the corner of the picture (white) and the dimmed page (dark), so its ring has
+          two parts: a light ring (on-dark) with a dark gap (the shadow), each contrasting with one side.
+        -->
         <button
           type="button"
-          class="absolute -right-3 -top-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ziptrigo-ink text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+          class="absolute -right-3 -top-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ziptrigo-ink text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest on-dark focus-ring focus-visible:shadow-[0_0_0_2px_var(--color-ziptrigo-ink)]"
           @click="close"
         >
           <X class="h-5 w-5" aria-hidden="true" />

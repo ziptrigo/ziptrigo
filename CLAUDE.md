@@ -48,17 +48,30 @@ here.
   `assets/css/tailwind.css`. They sit in `assets/`, not `public/`, so the build hashes them and
   nginx serves them from `/_nuxt/` with the one-year immutable cache. `plugins/fonts.ts` preloads
   Figtree (it needs the hashed URL, hence the import); the mono files load only on a page that
-  uses `font-mono`. Never add Google Fonts or any other CDN: the site makes no third-party
-  requests. Use `tabular-nums` where digits line up.
+  uses `font-mono`. IBM Plex Mono is bundled for codes but no page uses `font-mono` yet, so the
+  browser downloads none of it. Figtree has a metric-matched fallback face (`Figtree Fallback`:
+  Arial scaled to Figtree's letter width and vertical metrics, listed after it in `--font-sans`) so
+  the swap does not shift the layout; recompute its numbers (the comment in `tailwind.css` says how)
+  if the Figtree file changes. Never add Google Fonts or any other CDN: the site makes no
+  third-party requests. Use `tabular-nums` where digits line up.
 - **Colours**: the `@theme` block has the app's `sage-50` to `sage-900` and sage-tinted `gray-50`
   to `gray-950` (the app overrides Tailwind's `gray` the same way; do not use `slate`, `zinc` or
   `neutral`). The `ziptrigo-*` tokens are the site's names for steps of those scales: `ink` is
   `gray-900`, `sage` (the page) is `sage-300` (the app's brand colour), `mist` is `sage-100`,
   `stone` is `sage-400`, `moss` is `sage-500`, `forest` is `sage-600`. The focus ring is `sage-700`
-  (3.7:1 on the page; `forest` would be 2.9:1).
+  (`forest` would be 2.9:1 on the page; see Contrast).
 - **Contrast**: text is `ink` (`gray-900`) on `sage-300`, 6.6:1 at full strength. Muted text uses
-  `opacity-85` at the lowest (5.1:1 on the page): lower than that falls under 4.5:1, so do not
-  use `opacity-75` or less for text. `text-ziptrigo-mist` on `bg-ziptrigo-ink` is 12:1.
+  `opacity-85` at the lowest (5.0:1 on the page; `opacity-80` is 4.6:1, too close, and
+  `opacity-75` is 4.2:1): use nothing below `opacity-85` for text. `text-ziptrigo-mist` on
+  `bg-ziptrigo-ink` is 12.3:1 (9.2:1 at `opacity-85`).
+  **Focus rings** (WCAG 1.4.11 asks 3:1) use `--focus-ring-color`: `sage-700` by default, 3.7:1 on
+  the page but only 1.8:1 on `ink`. Every dark surface (`bg-ziptrigo-ink` holding links or
+  buttons) gets the `on-dark` utility, which turns the rings inside it `sage-100` (12.3:1 on ink):
+  see `CTASection.vue`. A control that is itself dark but sits on the page (the header's sign-up
+  button) needs nothing, as its ring is drawn on the page, 2 px away. The lightbox's close button
+  overlaps both the white picture and the dark backdrop, so it adds a 2 px dark gap (a
+  box-shadow on focus) between the button and a light ring. Do not write class names with
+  brackets in this file: Tailwind scans it and would emit them.
 
 ## Tailwind v4 notes
 There is **no `tailwind.config.js`**. All theme tokens are declared in the `@theme` block of

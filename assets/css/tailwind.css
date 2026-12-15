@@ -14,6 +14,24 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/*
+ * Until Figtree is loaded the text shows in this face: Arial (or its metric twins) scaled and
+ * re-spaced to Figtree's average letter width and vertical metrics, so the page barely moves when
+ * Figtree swaps in. The numbers come from the Figtree file (instanced at weights 400 and 600):
+ * mean letter width is 1.01 to 1.03 times Arial's (101.5% favours the 400 of running text), ascent
+ * 950 and descent 250 on a 1000 unit em, no line gap, divided by the size adjust (950 / 1.015 =
+ * 93.6%, 250 / 1.015 = 24.6%). Measured in a browser, a sentence is within 1% of Figtree's width
+ * at weight 400 and within 2% at 600. Recompute them if the Figtree file changes.
+ */
+@font-face {
+  font-family: 'Figtree Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  size-adjust: 101.5%;
+  ascent-override: 93.6%;
+  descent-override: 24.6%;
+  line-gap-override: 0%;
+}
+
 @font-face {
   font-family: 'IBM Plex Mono';
   font-style: normal;
@@ -38,7 +56,7 @@
  * or font means the same on the site and in the app. Change them there first.
  */
 @theme {
-  --font-sans: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Figtree', 'Figtree Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --color-sage-50: #f4f7f6;
@@ -77,6 +95,7 @@
 @layer base {
   body {
     @apply bg-ziptrigo-sage text-ziptrigo-ink;
+    /* As in the apps (docs/ui-design, 5. Typography). Text with a size class (`text-sm`, ...) takes that class's own line height. */
     line-height: 1.6;
   }
 
@@ -247,12 +266,22 @@
   }
 }
 
-/* Keyboard focus ring for links and buttons: visible on focus-visible only. */
+/*
+ * Keyboard focus ring for links and buttons: visible on focus-visible only. Its colour is
+ * `--focus-ring-color`, sage-700 by default (3.7:1 on the page, 3 or more is needed). On a dark
+ * surface that would be 1.8:1, so put `on-dark` on the dark container (or on the control) and every
+ * ring inside it turns sage-100 (12.3:1 on ink).
+ */
 @utility focus-ring {
   &:focus-visible {
-    outline: 2px solid var(--color-sage-700);
+    outline: 2px solid var(--focus-ring-color, var(--color-sage-700));
     outline-offset: 2px;
   }
+}
+
+/* Marks a dark surface (`bg-ziptrigo-ink`): the focus rings inside it are light. */
+@utility on-dark {
+  --focus-ring-color: var(--color-sage-100);
 }
 
 /* The shared card look: translucent mist panel with a soft shadow. */
