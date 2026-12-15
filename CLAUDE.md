@@ -785,9 +785,9 @@ limit (not security-relevant, one row write, like the web form), through the ver
 `set_color_scheme`, `set_high_contrast`: the web and the API read and write the same three `User` columns, so a change on one
 shows on the other), echoing all three in `user`. An unknown theme or scheme is the usual 422 (`schemas.account.Theme` and
 `ColorScheme` are `Literal`s, so the spec lists them as an `enum`; a test keeps them equal to `User.THEME_CHOICES` and
-`color_schemes.CHOICES`, so **a new scheme is added to `ColorScheme` too**); a value already stored writes nothing; a stored
+`color_schemes.CHOICES`, so **a new scheme is added to `ColorScheme` too**); a value already stored writes nothing (each setter does a conditional `UPDATE` against the row, so a stale copy of the user never decides, and returns whether it changed); `high_contrast` is a `StrictBool` (only JSON `true`/`false`/`null`: `"yes"` or `1` is a 422); a stored
 value that is no longer valid reads as the default (`routers.account._appearance`: Sage, `system`), as the web renders it, so
-a stale row never fails the response. Refused while acting as another account like all of `/api/account`. Tests:
+a stale row never fails the response. **`color_scheme` is a closed enum in the response, on purpose: adding a scheme is a breaking API change for clients with a strict enum (the Android app), so the app must ship support for it first and the API gets a major bump** (like `W9FormSchema.source` below). Refused while acting as another account like all of `/api/account`. Tests:
 `apps/accounts/tests/unit/test_appearance_api.py`, AI case ACC-72.
 
 **Color scheme** is chosen in the same form, under the theme: one of the eight schemes of

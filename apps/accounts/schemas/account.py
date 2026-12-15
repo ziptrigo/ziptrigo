@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, StrictBool, field_validator
 
 from ..validators import UNKNOWN_TIMEZONE_MESSAGE, is_valid_timezone
 
@@ -39,8 +39,9 @@ class AccountSchema(BaseModel):
     )
     color_scheme: ColorScheme = Field(
         description=(
-            'The colour scheme (accent and neutrals), independent of light and dark: `sage` (the '
-            'default), `honey`, `ember`, `sky`, `midnight`, `lagoon`, `plum` or `graphite`.'
+            'The colour scheme (accent and neutrals), independent of light and dark; `sage` is '
+            'the default. A closed list: a scheme added to the site is a breaking change, so '
+            'clients with a strict enum must ship support for it before the API adds it.'
         )
     )
     high_contrast: bool = Field(
@@ -93,7 +94,9 @@ class AccountUpdateRequest(BaseModel):
     color_scheme: ColorScheme | None = Field(
         None, description='The colour scheme. Left out or `null`: unchanged.'
     )
-    high_contrast: bool | None = Field(
+    # `StrictBool`: only JSON `true` / `false` (or `null`); `"yes"`, `1` and the like are a 422
+    # rather than being coerced.
+    high_contrast: StrictBool | None = Field(
         None, description='High contrast on or off. Left out or `null`: unchanged.'
     )
     # Which apps the user sees and in what order (issue #425), as `GET /api/account` shows them.

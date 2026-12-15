@@ -9855,7 +9855,7 @@ components:
           title: Theme
           type: string
         color_scheme:
-          description: 'The colour scheme (accent and neutrals), independent of light and dark: `sage` (the default), `honey`, `ember`, `sky`, `midnight`, `lagoon`, `plum` or `graphite`.'
+          description: 'The colour scheme (accent and neutrals), independent of light and dark; `sage` is the default. A closed list: a scheme added to the site is a breaking change, so clients with a strict enum must ship support for it before the API adds it.'
           enum:
           - sage
           - honey

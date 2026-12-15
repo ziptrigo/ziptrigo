@@ -1236,10 +1236,10 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 4 | In Context A click `Plum` and untick `High contrast`, then `curl -s -H "Authorization: Bearer $T" $BASE/api/account`. | `"color_scheme": "plum"`, `"high_contrast": false`, `"theme": "dark"`: the web's change shows in the API. |
 | 5 | `curl -s -X PUT ... -d '{"color_scheme":"graphite"}'` (one field). | 200; `color_scheme` is `graphite`, `theme` is still `dark`, `high_contrast` still `false`. Reload Context A: `Graphite` is selected. |
 | 6 | `curl -s -X PUT ... -d '{"name":"Acc Renamed <run>","theme":null,"color_scheme":null,"high_contrast":null}'`. | 200; the name changes and the three values are as after step 5. |
-| 7 | `curl -s -X PUT ... -d '{"color_scheme":"neon"}'`, then `-d '{"theme":"sepia"}'`, then `-d '{"high_contrast":"maybe"}'`. | Each 422 (ninja's list-valued `detail`); nothing changed (GET as in step 1 is as after step 6). |
+| 7 | `curl -s -X PUT ... -d '{"color_scheme":"neon"}'`, then `-d '{"theme":"sepia"}'`, then `-d '{"high_contrast":"maybe"}'`, then `-d '{"high_contrast":"yes"}'` (only JSON `true` / `false` count). | Each 422 (ninja's list-valued `detail`); nothing changed (GET as in step 1 is as after step 6). |
 | 8 | `curl -s -X PUT ... -d '{"color_scheme":"sage","theme":"system"}'`. | 200 with `"color_scheme": "sage"`, `"theme": "system"`; reload Context A: Sage and System are selected, high contrast stays off. |
 | 9 | Without the `Authorization` header: `curl -s -o /dev/null -w '%{http_code}' -X PUT -d '{"theme":"dark"}' $BASE/api/account`. | 401. |
-| 10 | Restore: nothing else to undo (step 8 left the defaults). | - |
+| 10 | Restore: the appearance is back at the defaults (step 8); the account name stays `Acc Renamed <run>` (step 6), as in ACC-71. | - |
 
 ## Out of scope
 

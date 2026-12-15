@@ -143,6 +143,10 @@ def test_each_field_alone_leaves_the_others_and_needs_no_password(client, user):
         {'theme': 'sepia'},
         {'theme': ''},
         {'high_contrast': 'maybe'},
+        {'high_contrast': 'yes'},
+        {'high_contrast': 'true'},
+        {'high_contrast': 1},
+        {'high_contrast': 0},
         {'color_scheme': 5},
     ],
 )
@@ -236,3 +240,38 @@ def test_a_change_through_the_web_shows_in_the_api(client, user):
     body = client.get('/api/account', HTTP_AUTHORIZATION=_bearer(user)).json()
 
     assert _appearance(body) == ('light', 'midnight', True)
+
+
+def test_a_value_changed_since_the_request_began_is_still_written(client, user, monkeypatch):
+    """The setters compare with the row, not with the copy of the user loaded at the start of the
+    request: a PUT that names the value that copy holds still sets it when another request
+    changed the column meanwhile."""
+    from apps.accounts.models import User
+    from apps.accounts.routers import account as account_router
+
+    real = account_router.set_theme
+
+    def changed_meanwhile(u, theme):
+        User.objects.filter(pk=u.pk).update(theme='light')
+        return real(u, theme)
+
+    monkeypatch.setattr(account_router, 'set_theme', changed_meanwhile)
+
+    assert _put(client, user, {'theme': 'system'}).status_code == 200
+    user.refresh_from_db()
+    assert user.theme == 'system'
+
+
+def test_a_value_already_stored_writes_nothing(user):
+    assert set_theme(user, 'dark') is True
+    assert set_color_scheme(user, 'ember') is True
+    assert set_high_contrast(user, True) is True
+    user.refresh_from_db()
+    before = user.updated_at
+
+    assert set_theme(user, 'dark') is False
+    assert set_color_scheme(user, 'ember') is False
+    assert set_high_contrast(user, True) is False
+
+    user.refresh_from_db()
+    assert user.updated_at == before

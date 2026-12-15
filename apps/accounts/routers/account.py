@@ -127,13 +127,15 @@ def update_account(request, payload: AccountUpdateRequest):
 
     # The appearance settings (issue #424), through the services the account page's Appearance
     # form uses, so the two surfaces share their rules and their storage. Not security-relevant:
-    # no password, no rate limit (one row write, like the web form). A value that is already the
-    # stored one writes nothing. The schema has validated each value.
-    if payload.theme is not None and payload.theme != user.theme:
+    # no password, no rate limit (one row write, like the web form). Each setter compares with
+    # the row itself (a conditional UPDATE), so a value already stored writes nothing and the
+    # copy of the user loaded at the start of the request never decides. The schema has
+    # validated each value.
+    if payload.theme is not None:
         set_theme(user, payload.theme)
-    if payload.color_scheme is not None and payload.color_scheme != user.color_scheme:
+    if payload.color_scheme is not None:
         set_color_scheme(user, payload.color_scheme)
-    if payload.high_contrast is not None and payload.high_contrast != user.high_contrast:
+    if payload.high_contrast is not None:
         set_high_contrast(user, payload.high_contrast)
 
     # The apps the user sees and their order (issue #425), through the service the account page's
