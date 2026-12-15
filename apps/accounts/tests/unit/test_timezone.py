@@ -1115,6 +1115,9 @@ def test_get_account_returns_the_zone(client, user):
         'timezone': 'Asia/Tokyo',
         'date_format': 'mdy',
         'time_format': '12h',
+        'theme': 'system',
+        'color_scheme': 'sage',
+        'high_contrast': False,
         'app_order': [],
         'hidden_apps': [],
     }

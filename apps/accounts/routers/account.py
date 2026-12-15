@@ -2,7 +2,7 @@ from django.contrib.auth.hashers import check_password
 from ninja import Router
 from ninja.errors import HttpError
 
-from apps.core import ratelimit
+from apps.core import color_schemes, ratelimit
 from apps.core.services.account_export import code as export_code
 
 from ..auth import JWTAuth
@@ -13,17 +13,33 @@ from ..services.apps import stored_app_preferences, update_app_preferences
 from ..services.display_formats import set_display_formats
 from ..services.email_change import notify_previous_address
 from ..services.email_confirmation import get_email_confirmation_service
+from ..services.theme import THEMES, set_color_scheme, set_high_contrast, set_theme
 from ..services.timezones import set_timezone
 
 router = Router()
 jwt_auth = JWTAuth()
 
 
+def _appearance(user: User) -> dict:
+    """The appearance settings as the API shows them (issue #424).
+
+    A stored value that is no longer valid reads as the default, the way the web renders it (Sage
+    for a stale scheme, the system theme for a stale theme), so a stale row never makes the
+    response fail its own schema.
+    """
+    return {
+        'theme': user.theme if user.theme in THEMES else User.THEME_SYSTEM,
+        'color_scheme': color_schemes.get_scheme(user.color_scheme).id,
+        'high_contrast': bool(user.high_contrast),
+    }
+
+
 @router.get('/account', response=AccountSchema, auth=jwt_auth)
 def get_account(request):
     """The current user's account: id, name, email, time zone (`""` while none is set, which is
-    treated as UTC), date and time format, and the apps they chose to see and their order (`app_order` lists them
-    in the user's order, `hidden_apps` the ones switched off)."""
+    treated as UTC), date and time format, the appearance settings (`theme`, `color_scheme` and
+    `high_contrast`, the ones the web's Appearance section saves), and the apps they chose to see and
+    their order (`app_order` lists them in the user's order, `hidden_apps` the ones switched off)."""
     user: User = request.auth
     app_order, hidden_apps = stored_app_preferences(user)
     return AccountSchema(
@@ -33,6 +49,7 @@ def get_account(request):
         timezone=user.timezone,
         date_format=user.date_format,  # ty: ignore[invalid-argument-type]
         time_format=user.time_format,  # ty: ignore[invalid-argument-type]
+        **_appearance(user),
         app_order=app_order,
         hidden_apps=hidden_apps,
     )
@@ -40,8 +57,8 @@ def get_account(request):
 
 @router.put('/account', response=AccountUpdateResponse, auth=jwt_auth)
 def update_account(request, payload: AccountUpdateRequest):
-    """Update current user's account information (name, email, time zone, date and time format
-    and/or the apps they see and their order).
+    """Update current user's account information (name, email, time zone, date and time format,
+    theme, color scheme, high contrast and/or the apps they see and their order).
 
     Requires JWT authentication; changing the email also requires `current_password`.
     """
@@ -108,6 +125,19 @@ def update_account(request, payload: AccountUpdateRequest):
     # Through the service too (issue #245): it writes only the columns that changed.
     set_display_formats(user, date_format=payload.date_format, time_format=payload.time_format)
 
+    # The appearance settings (issue #424), through the services the account page's Appearance
+    # form uses, so the two surfaces share their rules and their storage. Not security-relevant:
+    # no password, no rate limit (one row write, like the web form). Each setter compares with
+    # the row itself (a conditional UPDATE), so a value already stored writes nothing and the
+    # copy of the user loaded at the start of the request never decides. The schema has
+    # validated each value.
+    if payload.theme is not None:
+        set_theme(user, payload.theme)
+    if payload.color_scheme is not None:
+        set_color_scheme(user, payload.color_scheme)
+    if payload.high_contrast is not None:
+        set_high_contrast(user, payload.high_contrast)
+
     # The apps the user sees and their order (issue #425), through the service the account page's
     # form shares its storage rules with. Unknown labels are ignored there. Not security-relevant:
     # no password, no rate limit (one row write, like the web form).
@@ -147,6 +177,7 @@ def update_account(request, payload: AccountUpdateRequest):
             'timezone': user.timezone,
             'date_format': user.date_format,
             'time_format': user.time_format,
+            **_appearance(user),
             'app_order': app_order,
             'hidden_apps': hidden_apps,
         },

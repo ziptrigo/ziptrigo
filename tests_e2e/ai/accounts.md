@@ -33,7 +33,7 @@ The `apps/accounts` web UI, all under `/account/` unless noted:
   (Appearance, applied without a reload), the date and time format (Appearance: `mm/dd/yyyy` or
   `dd/mm/yyyy`, 12-hour or 24-hour, saved on the account and applied across the site; ACC-46), the
   Apps section (switching product apps off and on, putting them in order by drag and by keyboard,
-  issue #246; the same two lists through `GET`/`PUT /api/account`, ACC-71), the per-app **App actions** area under it (ACC-55), the promo code form's presence, change password (every
+  issue #246; the same two lists through `GET`/`PUT /api/account`, ACC-71; the theme, color scheme and high contrast through the same endpoints, ACC-72), the per-app **App actions** area under it (ACC-55), the promo code form's presence, change password (every
   refusal, Django's validators), the "password changed" email and its forgot-password link, other
   sessions signed out; what persists on the account across a new session and another browser.
 - **Your data** (issue #416): the account page's "Your data" section, the "Download your data" dialog (formats,
@@ -1223,6 +1223,24 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 11 | Without the `Authorization` header: `curl -s -o /dev/null -w '%{http_code}' $BASE/api/account` and the same with `-X PUT -d '{"app_order":["todo"]}'`. | 401 both. |
 | 12 | Restore: nothing else to undo (step 10 left the defaults). | - |
 
+### ACC-72 Appearance through the JWT API (curl)
+
+**Purpose:** `GET /api/account` shows the theme, color scheme and high contrast and `PUT /api/account` changes them, the same three settings the Appearance section of the account page saves (ACC-49, ACC-50); an unknown value is refused, a field left out is unchanged (issue #424).
+**Preconditions:** MAIN exists, is confirmed and has password P5 (end of ACC-39), with theme `System`, color scheme `Sage` and high contrast off (ACC-49 and ACC-50 restored them). `curl` and a shell; write `$BASE` for `http://localhost:8765`. Log in as MAIN (`POST /api/auth/login`, ACC-47 step 1) and write `$T` for the access token. Context A is signed in as MAIN on `/account/`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `curl -s -H "Authorization: Bearer $T" $BASE/api/account`. | 200 with `"theme": "system"`, `"color_scheme": "sage"`, `"high_contrast": false` next to the other fields. |
+| 2 | `curl -s -X PUT -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d '{"theme":"dark","color_scheme":"ember","high_contrast":true}' $BASE/api/account`. | 200, `message` `Profile updated successfully`, and `user` has `"theme": "dark"`, `"color_scheme": "ember"`, `"high_contrast": true`. No password was needed and no email was sent. |
+| 3 | In Context A reload `/account/`. | The page is dark with the Ember accents and high contrast on; in Appearance `Dark`, `High contrast` and the `Ember` tile are selected. |
+| 4 | In Context A click `Plum` and untick `High contrast`, then `curl -s -H "Authorization: Bearer $T" $BASE/api/account`. | `"color_scheme": "plum"`, `"high_contrast": false`, `"theme": "dark"`: the web's change shows in the API. |
+| 5 | `curl -s -X PUT ... -d '{"color_scheme":"graphite"}'` (one field). | 200; `color_scheme` is `graphite`, `theme` is still `dark`, `high_contrast` still `false`. Reload Context A: `Graphite` is selected. |
+| 6 | `curl -s -X PUT ... -d '{"name":"Acc Renamed <run>","theme":null,"color_scheme":null,"high_contrast":null}'`. | 200; the name changes and the three values are as after step 5. |
+| 7 | `curl -s -X PUT ... -d '{"color_scheme":"neon"}'`, then `-d '{"theme":"sepia"}'`, then `-d '{"high_contrast":"maybe"}'`, then `-d '{"high_contrast":"yes"}'` (only JSON `true` / `false` count). | Each 422 (ninja's list-valued `detail`); nothing changed (GET as in step 1 is as after step 6). |
+| 8 | `curl -s -X PUT ... -d '{"color_scheme":"sage","theme":"system"}'`. | 200 with `"color_scheme": "sage"`, `"theme": "system"`; reload Context A: Sage and System are selected, high contrast stays off. |
+| 9 | Without the `Authorization` header: `curl -s -o /dev/null -w '%{http_code}' -X PUT -d '{"theme":"dark"}' $BASE/api/account`. | 401. |
+| 10 | Restore: the appearance is back at the defaults (step 8); the account name stays `Acc Renamed <run>` (step 6), as in ACC-71. | - |
+
 ## Out of scope
 
 - "Sign in with Google" / "Sign in with Microsoft" flows (real identity providers), and the
@@ -1233,7 +1251,7 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
   `SIGNUP_EXISTING_EMAIL*`, `ACCOUNT_TIMEZONE_USER`, ...): switched off on this server, unit-tested.
 - The JWT API (`/api/auth/...`, `PUT /api/account`) apart from ACC-47 (refresh token rotation, by
   `curl`), ACC-48 (the native Google endpoint's off state), ACC-71 (the apps lists of
-  `GET`/`PUT /api/account`) and the `PUT /api/account` steps of ACC-46, so also the user-facing email change and its "Your ZipTrigo email address was changed"
+  `GET`/`PUT /api/account`), ACC-72 (its appearance fields) and the `PUT /api/account` steps of ACC-46, so also the user-facing email change and its "Your ZipTrigo email address was changed"
   notice, which only that endpoint triggers. A password change revoking rotated refresh tokens is
   unit-tested.
 - Link expiry by time (48 hours for a confirmation link, 4 hours for a reset link): too long to
