@@ -18,7 +18,7 @@
       </div>
 
       <nav aria-labelledby="footer-apps" class="lg:col-span-2">
-        <h2 id="footer-apps" class="text-xs font-semibold uppercase tracking-wide opacity-75">Apps</h2>
+        <h2 id="footer-apps" class="text-xs font-semibold uppercase tracking-wide opacity-85">Apps</h2>
         <ul class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
           <li v-for="app in apps" :key="app.slug">
             <NuxtLink :to="`/apps/${app.slug}`" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">
@@ -29,7 +29,7 @@
       </nav>
 
       <nav aria-labelledby="footer-account">
-        <h2 id="footer-account" class="text-xs font-semibold uppercase tracking-wide opacity-75">Account</h2>
+        <h2 id="footer-account" class="text-xs font-semibold uppercase tracking-wide opacity-85">Account</h2>
         <ul class="mt-3 space-y-2 text-sm">
           <li><a :href="registerUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Create an account</a></li>
           <li><a :href="loginUrl" class="rounded-sm opacity-85 hover:opacity-100 focus-ring">Sign in</a></li>

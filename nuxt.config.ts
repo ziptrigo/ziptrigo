@@ -48,7 +48,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'en' },
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        { name: 'theme-color', content: '#A9B3A4' },
+        { name: 'theme-color', content: '#8FA89E' },
         { property: 'og:type', content: 'website' },
         { property: 'og:site_name', content: 'ZipTrigo' },
         { name: 'twitter:card', content: 'summary' },

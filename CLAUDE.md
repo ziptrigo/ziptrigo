@@ -37,13 +37,37 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
 - `npm run typecheck` must pass; `npm audit` must be clean (build-time vulnerabilities are pinned
   with `overrides` in `package.json`).
 
+## Design system (same as the apps)
+The look follows the app's design system (`ziptrigo-apps`, `docs/ui-design/README.md`), so going
+from the site to the app feels like one product. Change a colour or font in the app first, then
+here.
+- **Fonts**: Figtree for text (`font-sans`, the default on every page) and IBM Plex Mono for codes
+  (`font-mono`), self-hosted: the latin-subset woff2 files and their SIL OFL texts are in
+  `assets/fonts` (copied from `ziptrigo-apps/apps/core/static/core/fonts`, where its README says
+  how to refresh them), declared with `@font-face` and `font-display: swap` in
+  `assets/css/tailwind.css`. They sit in `assets/`, not `public/`, so the build hashes them and
+  nginx serves them from `/_nuxt/` with the one-year immutable cache. `plugins/fonts.ts` preloads
+  Figtree (it needs the hashed URL, hence the import); the mono files load only on a page that
+  uses `font-mono`. Never add Google Fonts or any other CDN: the site makes no third-party
+  requests. Use `tabular-nums` where digits line up.
+- **Colours**: the `@theme` block has the app's `sage-50` to `sage-900` and sage-tinted `gray-50`
+  to `gray-950` (the app overrides Tailwind's `gray` the same way; do not use `slate`, `zinc` or
+  `neutral`). The `ziptrigo-*` tokens are the site's names for steps of those scales: `ink` is
+  `gray-900`, `sage` (the page) is `sage-300` (the app's brand colour), `mist` is `sage-100`,
+  `stone` is `sage-400`, `moss` is `sage-500`, `forest` is `sage-600`. The focus ring is `sage-700`
+  (3.7:1 on the page; `forest` would be 2.9:1).
+- **Contrast**: text is `ink` (`gray-900`) on `sage-300`, 6.6:1 at full strength. Muted text uses
+  `opacity-85` at the lowest (5.1:1 on the page): lower than that falls under 4.5:1, so do not
+  use `opacity-75` or less for text. `text-ziptrigo-mist` on `bg-ziptrigo-ink` is 12:1.
+
 ## Tailwind v4 notes
 There is **no `tailwind.config.js`**. All theme tokens are declared in the `@theme` block of
 `assets/css/tailwind.css` and are exported as CSS variables:
 
-- Colors are namespaced: `--color-ziptrigo-sage`, `--color-ziptrigo-mist`, `--color-ziptrigo-stone`,
-  `--color-ziptrigo-moss`, `--color-ziptrigo-forest`, `--color-ziptrigo-ink`.
-- Shadows: `--shadow-soft`.
+- Colors are namespaced: `--color-sage-*`, `--color-gray-*` and the site's `--color-ziptrigo-sage`,
+  `--color-ziptrigo-mist`, `--color-ziptrigo-stone`, `--color-ziptrigo-moss`,
+  `--color-ziptrigo-forest`, `--color-ziptrigo-ink`. Tailwind emits only the ones a class uses.
+- Fonts: `--font-sans`, `--font-mono`. Shadows: `--shadow-soft`.
 
 When referencing a token in raw CSS or a Tailwind arbitrary value, use the **full** variable name
 including the `--color-` prefix. An unresolvable `var()` is invalid at computed-value time, so the
@@ -69,7 +93,8 @@ All in the aurora block of `assets/css/tailwind.css`:
    multiple of it, e.g. `20s` → `30s` slower).
 2. Intensity — `--aurora-intensity` on `.aurora` (opacity multiplier), or the per-blob
    `color-mix(...)` percentages.
-3. Palette — the `--color-ziptrigo-*` variables; each blob uses one or two of them.
+3. Palette — the `--color-ziptrigo-*` variables (steps of the app's sage scale); each blob uses one
+   or two of them.
 4. Shape and path — each `.aurora-blob-*` position/size and its `aurora-drift-*` keyframes.
 
 ## Motion and accessibility

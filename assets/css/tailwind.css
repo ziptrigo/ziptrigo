@@ -1,23 +1,88 @@
 @import "tailwindcss";
 
+/*
+ * Web fonts, self-hosted (latin subset, SIL Open Font License; the same files the apps use). The
+ * files are in assets/fonts, so the build hashes them and nginx caches them for a year. Figtree is
+ * the text font, IBM Plex Mono is for codes. `swap` shows the fallback font at once.
+ */
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('../fonts/figtree-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../fonts/ibm-plex-mono-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * The design system of the apps (ziptrigo-apps, docs/ui-design/README.md): the `sage` scale, the
+ * sage-tinted `gray` neutrals and the two font stacks, with the same names and values, so a colour
+ * or font means the same on the site and in the app. Change them there first.
+ */
 @theme {
-  --color-ziptrigo-ink: #1F2328;
-  --color-ziptrigo-sage: #A9B3A4;
-  --color-ziptrigo-mist: #C8CEC4;
-  --color-ziptrigo-stone: #8B9789;
-  --color-ziptrigo-moss: #6F826F;
-  --color-ziptrigo-forest: #4E6152;
-  --shadow-soft: 0 10px 30px rgba(31,35,40,0.15);
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-sage-50: #f4f7f6;
+  --color-sage-100: #d4e0da;
+  --color-sage-200: #b5c7be;
+  --color-sage-300: #8fa89e;
+  --color-sage-400: #728e84;
+  --color-sage-500: #5a736a;
+  --color-sage-600: #475a53;
+  --color-sage-700: #3b4a47;
+  --color-sage-800: #2c3432;
+  --color-sage-900: #1e2422;
+
+  --color-gray-50: #f6f8f7;
+  --color-gray-100: #eef1f0;
+  --color-gray-200: #dfe4e2;
+  --color-gray-300: #c6cecb;
+  --color-gray-400: #98a39f;
+  --color-gray-500: #66716d;
+  --color-gray-600: #4f5956;
+  --color-gray-700: #3c4441;
+  --color-gray-800: #282e2c;
+  --color-gray-900: #1a1f1d;
+  --color-gray-950: #111514;
+
+  /* The site's own names for the scale above: the page, its highlights and its darks. */
+  --color-ziptrigo-ink: var(--color-gray-900);
+  --color-ziptrigo-sage: var(--color-sage-300);
+  --color-ziptrigo-mist: var(--color-sage-100);
+  --color-ziptrigo-stone: var(--color-sage-400);
+  --color-ziptrigo-moss: var(--color-sage-500);
+  --color-ziptrigo-forest: var(--color-sage-600);
+  --shadow-soft: 0 10px 30px rgba(26,31,29,0.15);
 }
 
 @layer base {
   body {
     @apply bg-ziptrigo-sage text-ziptrigo-ink;
+    line-height: 1.6;
   }
 
   /* The lightbox (components/LightboxImage.vue): dim the page behind it and keep that from scrolling. */
   dialog.lightbox::backdrop {
-    background-color: rgb(31 35 40 / 0.85);
+    background-color: rgb(26 31 29 / 0.85);
   }
 
   html:has(dialog.lightbox[open]) {
@@ -185,7 +250,7 @@
 /* Keyboard focus ring for links and buttons: visible on focus-visible only. */
 @utility focus-ring {
   &:focus-visible {
-    outline: 2px solid var(--color-ziptrigo-forest);
+    outline: 2px solid var(--color-sage-700);
     outline-offset: 2px;
   }
 }

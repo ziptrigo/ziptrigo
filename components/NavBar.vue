@@ -16,7 +16,7 @@
         <NuxtLink
           v-for="item in links"
           :key="item.to"
-          class="rounded-md opacity-80 hover:opacity-100 focus-ring"
+          class="rounded-md opacity-85 hover:opacity-100 focus-ring"
           :to="item.to"
         >
           {{ item.label }}
