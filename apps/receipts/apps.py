@@ -25,6 +25,7 @@ class ReceiptsConfig(AppConfig):
                 icon='fas fa-receipt',
                 costs=cost_section,
                 actions=account_actions,
+                api_prefix='/api/receipts',
             )
         )
 

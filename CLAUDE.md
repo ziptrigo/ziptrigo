@@ -1245,7 +1245,7 @@ For typed views, use `AuthenticatedHttpRequest` / `MaybeAuthenticatedHttpRequest
 switches to "acting as B" and uses those apps exactly as B would until A stops. **The mechanism is one swap**: the middleware
 replaces `request.user` with B, so every view (~900 read `request.user`), every query, credit charge, rate-limit key, time zone,
 date format, theme and app order is B's with no change to any app; `request.real_user` is who is signed in (set on every request,
-the same user when nobody acts). The web only: the JWT API (`/api/`) and every public page are untouched.
+the same user when nobody acts). Public pages are untouched; the JWT API has its own switch, a header (see "The JWT API" below).
 
 - **The grant** (`AccountDelegation`: `grantor`, `invited_email` (**the whole address lower-cased**: `save()` and `services.delegation.normalize_email` do it, migration `0014` lower-cased existing rows, so every lookup is a plain equality on an index (`acc_deleg_invited_idx`) and the one-live-grant constraint is on the column itself), `delegate` (null until accepted), `apps`
   (product labels from `apps.core.products`, `db_default=[]`), `created_at`, `accepted_at`, `revoked_at`, `last_sent_at`; one live
@@ -1323,11 +1323,39 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
   nothing, and a stale header on the bell's polling would otherwise refresh the page in a loop). A request without the claim (no
   JavaScript) is allowed; the form field is read only for a signed-in user's form-encoded or multipart post, never for an anonymous
   or JSON request.
-- **The log** (`DelegationSession`: `delegation`, `apps` at the start, `started_at`, `last_seen_at`, `ended_at`): a row when a
+- **The log** (`DelegationSession`: `delegation`, `apps` at the start, `started_at`, `last_seen_at`, `ended_at`, `channel` `web` or
+  `api`, migration `0015`, `db_default` `web`): a row when a
   switch starts, closed when it ends (stop, logout, a refused revoked grant, a revoke), `last_seen_at` moved by the middleware at most
   once a minute (`SEEN_INTERVAL`, remembered in the session: no write per request). B sees the latest `LOG_LIMIT` (20) per grant on
   the account page ("To-do, Notes: 12/14/2026, 9:05 PM, about 28 min"); an entry never stopped is shown "(not stopped)" and measured to
-  `last_seen_at`.
+  `last_seen_at`; one from the API adds ", from the app".
+- **The JWT API** (`apps/accounts/auth.py`, `services.delegation`'s API section, `routers/delegations.py`, `schemas/delegation.py`;
+  OpenAPI 3.3.0, tag `Acting as`). An API client signed in as A sends **`X-Act-As: <grant id>`** (`delegation.ACT_AS_HEADER`) with
+  any request and is answered as B: `JWTAuth` / `AsyncJWTAuth` `resolve` the grant on **every** request (the middleware's rule:
+  accepted, not revoked, the token's user its delegate, both accounts able to take part), check the path (`delegation.api_allows`:
+  only the paths under the granted products' **`ProductApp.api_prefix`** -- `/api/qr`, `/api/ft`, `/api/receipts`, `/api/s`,
+  `/api/todo`, `/api/notes`, `/api/time`, `/api/w9`, whole path segments only -- and `/api/vendors` while Receipts or W-9 Tracker is
+  granted), and return **B as `request.auth`**, which every endpoint reads, so data, credits, rate limits and settings are B's with no
+  change to any app; `request.real_user` is A. They set `apps.core.acting` with `acting.enter` (no block to reset it in: the acting
+  middleware runs every `/api/` request in `contextvars.copy_context()`, so it ends with the request, and the auth sets it, to `None`
+  too, on every authenticated request; the async auth reads the grant in `sync_to_async` and sets the variable in its own context), so
+  the vendors' display follows the grant as on the website. **Refusals are 403 `{"detail": ...}`** (`HttpError` from the auth, which
+  Ninja answers through the API's handlers): `auth.NO_GRANT_MESSAGE` ("You can no longer act as this account.") for **any** grant that
+  doesn't work (unknown, malformed, someone else's, pending, revoked, an account that can't take part: one message, nothing to probe),
+  `auth.refused_message(label)` ("That isn't available while you act as <B>.") for any other path: the account (`/api/account`),
+  credits (`/api/billing/...`), the delegation endpoints themselves and the apps not granted. **`AdminAuth` refuses any request carrying
+  the header** (403 `auth.ADMIN_MESSAGE`, before the token is read). An empty header is "not acting"; `auth=None` endpoints (sign-in,
+  refresh) ignore it. A new product with an API sets `api_prefix` on its `ProductApp` (a test compares the prefixes with the routers
+  mounted in `config/api.py`). **The log is the auth's own** (`delegation.record_api_use`): the first acting request opens a
+  `channel='api'` row, later ones move `last_seen_at` at most once a minute (`SEEN_INTERVAL`), a request more than `API_IDLE` (30 min)
+  after the last closes the old row at its last request and opens another; nothing depends on the client calling anything; two racing
+  first requests may open two rows (accepted). Website rows are never touched by it; revoking closes both kinds. **The delegate's
+  endpoints** (called **without** the header, which they refuse like any other path): `GET /api/delegations/received` (A's accepted,
+  live grants whose grantor can take part, `[]` while A's email is unconfirmed: `{id, grantor (name, else address), apps: [{label,
+  name}], api_prefixes, accepted_at}`) and `POST /api/delegations/{id}/stop` (closes the open `api` row, 204, idempotent also for an
+  ended grant, 404 for a grant A is not the delegate of). Inviting, accepting, declining and leaving stay on the website. No rate limit
+  on either, and none for starting to act through the API (`DELEGATION_SWITCH_USER` is the website's). The API is not terms-gated,
+  so A acts through it whatever A's acceptance. Tests: `apps/accounts/tests/test_api_delegation.py`; AI case ACC-70.
 - **The account page** has two sections (`partials/delegation_given.html`, id `delegation`, "People who can use my apps": invite
   by address and apps, resend, change the apps, remove access through the confirmation modal; `partials/delegation_received.html`,
   id `acting`, "Apps you can use for others": invitations to accept or decline, accepted grants with "Act as" and "Leave"). They are
@@ -1337,7 +1365,7 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
 - **Download your data**: the account exporter has `delegations_given` (revoked ones too), `delegations_received` (the grants this account is
   the delegate of, any state, plus the invitations waiting for its **confirmed** address from a grantor who can still take part: what the account
   page shows, no more; the grantor is named as the page names them) and `delegation_log`
-  (what the grantor sees: who acted as them); never the other account's id.
+  (what the grantor sees: who acted as them, with its `channel`); never the other account's id.
 - **Admin**: read-only `AccountDelegationAdmin` (search by the addresses, filters accepted and revoked) with the log inline;
   `accounts.accountdelegation` and `accounts.delegationsession` are in `CASCADE_WITH_USER_MODELS`, so deleting a user still works.
 - **Privacy Policy** gained "People who can use your apps" (what is kept, that the grantor pays and can revoke, the log) in 1.1 and 5;
@@ -1353,7 +1381,8 @@ the same user when nobody acts). The web only: the JWT API (`/api/`) and every p
   sees no Receipts counts or totals (W-9's Missing list, the vendor lists and dialogs). **Guards never weaken**: `in_use`, `is_in_use`,
   `is_deletable` and the merge still ask every app.
 - **Not done**: expiry of a grant, view-only levels, asking for access, an email to B when A starts acting (the log is the
-  record), acting through the JWT API or the Android app, attributing each change to A (a follow-up).
+  record), the Android app's screens (the API is ready: "The JWT API" above), accepting or leaving through the API, attributing
+  each change to A (a follow-up).
 - **Tests**: `apps/accounts/tests/test_delegation.py` (invitations, answers, the switch, the middleware's allowed and refused pages, the
   stale-tab checks (`TestReviewFixes`: fetch/JSON writes, reads never stale, the way out, landing pages, public pages while acting, the vendors' display, the export, the rate limit, the purge job, a query pin), the grantor paying, settings, logout, the terms gate, the core filters, the log, the admin, the exporter); AI cases
   ACC-63 to ACC-68, MAIL-40, ADM-83.
@@ -2494,7 +2523,10 @@ described under "World Time" > "API and CLI", `/api/notes/` for Notes,
 described under "Notes" > "API and CLI", `/api/w9/` for W-9 Tracker, described under
 "W-9 Tracker" > "API and CLI" (also in the next paragraph), and `/api/vendors/` for the shared vendors,
 described under "Vendors" > "API and CLI"; `/api/qr/` also has the share-link endpoints, see "QR code
-specifics" > "Sharing"). Docs at `/api/docs`. **Schema class names are unique across
+specifics" > "Sharing"). `/api/delegations/` is the delegate's side of acting as another account, and
+**every JWT endpoint honours the `X-Act-As: <grant id>` header**, answering as the account that shared its apps
+(see "Auth" > "Acting as another account" > "The JWT API"; a new product with an API sets `ProductApp.api_prefix`).
+Docs at `/api/docs`. **Schema class names are unique across
 the whole API**: the OpenAPI document keys a component by class name alone, so two apps' classes with
 one name silently replace each other in the spec. A new schema that would clash takes the app's name as
 a prefix (`NoteLinkSchema`, `NoteFilterSchema`; `apps/notes/tests/test_api_wiring.py` fails on a Notes
@@ -2515,8 +2547,8 @@ rewriting the one `API_VERSION = '...'` line and the file. The very first file k
 test_openapi_doc.py` runs in CI and fails while the committed file differs from the backend or its
 version from `API_VERSION`; its message says to run `inv api generate`. JSON is served live at
 `/api/openapi.json`. No `servers:` block: a client sets its own base URL (the paths start with
-`/api/`). Each app's router sets a tag (accounts' two sub-routers: `Authentication` and
-`Account`); the spec's top-level `tags` list, `TAGS` in `config/api.py` (passed as
+`/api/`). Each app's router sets a tag (accounts' three sub-routers: `Authentication`,
+`Account` and `Acting as`); the spec's top-level `tags` list, `TAGS` in `config/api.py` (passed as
 `openapi_extra`), gives the groups their order and a description each, and the same test fails
 when a router uses a tag that isn't in it, so **a new app's router adds its tag to `TAGS`**.
 Tests of the command: `admin/tests/test_api.py`.

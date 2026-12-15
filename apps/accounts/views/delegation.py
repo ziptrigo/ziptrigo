@@ -31,7 +31,7 @@ from apps.core.htmx import hx_redirect, is_htmx
 
 from ..forms import DelegationAppsForm, DelegationInviteForm
 from ..http import AuthenticatedHttpRequest
-from ..models import AccountDelegation
+from ..models import AccountDelegation, DelegationSession
 from ..services import delegation as service
 
 GIVEN_SECTION = 'accounts/partials/delegation_given.html'
@@ -70,6 +70,7 @@ def given_context(user, **overrides: Any) -> dict[str, Any]:
                         'apps_text': ', '.join(service.app_names(entry.apps)),
                         'duration': _duration_text(entry.duration_seconds),
                         'ongoing': entry.ended_at is None,
+                        'from_app': entry.channel == DelegationSession.Channel.API,
                     }
                     for entry in logs[grant.pk]
                 ],

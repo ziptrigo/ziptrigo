@@ -24,6 +24,7 @@ class NotesConfig(AppConfig):
                 url_name='notes:list',
                 icon='fas fa-note-sticky',
                 costs=cost_section,
+                api_prefix='/api/notes',
             )
         )
         kept_originals.register(KEPT_ORIGINALS)

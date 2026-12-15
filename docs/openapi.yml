@@ -3,8 +3,8 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.2.2
-  description: API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`.
+  version: 3.3.0
+  description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
     get:
@@ -229,6 +229,60 @@ paths:
             schema:
               $ref: '#/components/schemas/RefreshRequest'
         required: true
+  /api/delegations/received:
+    get:
+      operationId: apps_accounts_routers_delegations_received
+      summary: Received
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/DelegationReceivedSchema'
+                title: Response
+                type: array
+      description: 'The accounts you can act as: accepted grants that are not revoked, whose owner can still
+
+        share (an active account with a confirmed email). Empty while your own email is not confirmed.
+
+        Send a grant''s `id` as the `X-Act-As` header to use its apps as that account: every request is
+
+        then answered as them (their data, credits, settings and rate limits), and only the paths in
+
+        `api_prefixes` open. Call this endpoint without the header.'
+      tags:
+      - Acting as
+      security:
+      - JWTAuth: []
+  /api/delegations/{grant_id}/stop:
+    post:
+      operationId: apps_accounts_routers_delegations_stop
+      summary: Stop
+      parameters:
+      - in: path
+        name: grant_id
+        schema:
+          format: uuid
+          title: Grant Id
+          type: string
+        required: true
+      responses:
+        '204':
+          description: No Content
+      description: 'Stop acting under a grant: closes the open log row the account''s owner reads ("you used
+
+        their apps from ... to ..."). Idempotent, also for a grant that has since ended. 404 for a grant
+
+        you are not the delegate of. Call it without the `X-Act-As` header; a later request with the
+
+        header simply opens a new row.'
+      tags:
+      - Acting as
+      security:
+      - JWTAuth: []
   /api/billing/users/{user_id}/credits:
     post:
       operationId: apps_billing_api_credits_create_credit_transaction
@@ -9952,6 +10006,49 @@ components:
       required:
       - refresh_token
       title: RefreshRequest
+      type: object
+    DelegationAppSchema:
+      properties:
+        label:
+          title: Label
+          type: string
+        name:
+          title: Name
+          type: string
+      required:
+      - label
+      - name
+      title: DelegationAppSchema
+      type: object
+    DelegationReceivedSchema:
+      properties:
+        id:
+          title: Id
+          type: string
+        grantor:
+          title: Grantor
+          type: string
+        apps:
+          items:
+            $ref: '#/components/schemas/DelegationAppSchema'
+          title: Apps
+          type: array
+        api_prefixes:
+          items:
+            type: string
+          title: Api Prefixes
+          type: array
+        accepted_at:
+          format: date-time
+          title: Accepted At
+          type: string
+      required:
+      - id
+      - grantor
+      - apps
+      - api_prefixes
+      - accepted_at
+      title: DelegationReceivedSchema
       type: object
     CreditTransactionResponse:
       description: Response schema for credit transaction.
@@ -21199,6 +21296,8 @@ tags:
   description: Sign in for a JWT, refresh it, and the password reset and email confirmation flows. Accounts are created only on the website.
 - name: Account
   description: 'The signed-in user: name, email, time zone, date and time format.'
+- name: Acting as
+  description: 'Use the apps someone shared with you as them (they invite you on the website). Send `X-Act-As: <grant id>` with any request to a shared app''s API and it is answered as that account: their data, credits, settings and rate limits. Only the paths of the shared apps open (`api_prefixes`); anything else, and a grant that no longer works, answers 403 `{"detail": ...}`. The endpoints here are your own: call them without the header.'
 - name: Credits
   description: A user's own credit usage per app and period, and (staff only) a user's credit balance and adjustments.
 - name: QR Codes
