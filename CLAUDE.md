@@ -812,8 +812,8 @@ context processor returns only those, so `base.html` and `home.html` need no oth
 links are `core/partials/product_nav.html` (`id="product-nav"`, `display: contents`), which the save
 swaps out of band; the home page shows an empty state linking to `/account/#apps` when a signed-in
 user has every app off. It is a session form view like the theme (`POST /account/apps/`,
-`views/apps.py`, `forms.AppsForm`, `services.apps.set_app_preferences`; web only, no `/api/`
-endpoint, no rate limit: one row write): the form posts `order` (a hidden input per tile, in DOM
+`views/apps.py`, `forms.AppsForm`, `services.apps.set_app_preferences`; no rate limit: one row
+write; the JWT API reads and writes the same two lists too, see "The JWT API" below): the form posts `order` (a hidden input per tile, in DOM
 order) and `enabled` (the ticked checkboxes), both checked against the registry; an unlisted
 registered product is not hidden by being missing (a page rendered before an app was added): that
 rule lives in `set_app_preferences(user, order, enabled)`, which derives `hidden` itself, so any later
@@ -827,9 +827,28 @@ the `.drag-handle` and the arrow keys on a focused handle (up earlier, down late
 `horizontalKeys`; focus stays, the `[data-apps-live]` polite region also says "already first/last" at
 the ends, one save per burst of presses), saving by an htmx `change` on the form; the handles are `hidden`
 until it runs, and a `<noscript>` Save button covers no JS (ordering needs JS). `app_order` and
-`hidden_apps` are read-only in the user admin ("Personal info"). Tests:
-`apps/accounts/tests/unit/test_app_preferences.py`, the products tests in
-`apps/core/tests/test_products.py`, Playwright `tests_e2e/test_app_preferences.py`, AI case ACC-45.
+`hidden_apps` are read-only in the user admin ("Personal info").
+**The JWT API** (issue #425, for the Android app's Settings > Apps; OpenAPI 3.4.0): `GET /api/account`
+returns `app_order` and `hidden_apps` (lists of product labels) next to `timezone`, `date_format` and
+`time_format`, and `PUT /api/account` takes either, optional (left out or `null` = unchanged), with no
+password and no rate limit (not security-relevant, one row write), and echoes both in its `user`.
+`services.apps.stored_app_preferences(user)` is the one read: **registered labels only, each once**
+(a retired product's label never reaches the phone), but **nothing added**, so a user who never chose
+has `[]` and `[]` ("registry order, every app on") and a product registered since they saved is just not
+listed (a client counts it as last and on, as `products_for` and the web do). `services.apps.
+update_app_preferences(user, order=, hidden=)` is the one write, and it is **not** `set_app_preferences`
+(whose `enabled` list and "only labels in `order` can be switched off" rule are the form's): a label
+that is **not a registered product is ignored** (never a 422 or 500: a phone may hold one for a retired
+product, or lack a new one), a repeat counts once, the listed order is the order and a registered product
+it leaves out goes last in registry order (so `app_order: []` means the registry order, and the stored
+order always lists every product, like the web's); **`hidden_apps` is exactly what is switched off,
+whether or not the label is in `app_order`**, and a product in neither list is shown. Sent alone,
+`app_order` keeps the apps already switched off and `hidden_apps` keeps the current order (the registry
+order for a user who never chose); an unchanged result writes nothing. Both lists are limited to 100 items
+of 64 characters (a longer or mistyped one is the usual 422). `/api/account` is refused while acting as
+another account (`X-Act-As`), so the lists are always the signed-in user's own. Tests:
+`apps/accounts/tests/unit/test_app_preferences.py` (the API section), the products tests in
+`apps/core/tests/test_products.py`, Playwright `tests_e2e/test_app_preferences.py`, AI cases ACC-45 and ACC-71.
 
 **App actions** (issue #315 follow-up) are the account page's per-app area under the apps list, before "Notifications on
 this device": things done now and then with an app's data. It is a registry like the Costs page's: a product gives its
@@ -915,7 +934,7 @@ is off by a few hours" report to mean the saved zone differs from where the user
   zone."}`, or the JSON 429 of `ACCOUNT_TIMEZONE_USER` (10/hour per user, charged on every call).
 - *API:* `PUT /api/account` takes an optional `timezone` (`""` clears it; an unknown name is a 422
   from the schema validator; no password needed, it isn't security-relevant) applied through
-  `set_timezone`, and returns it in `user`; `GET /api/account` returns `{id, name, email, timezone}`.
+  `set_timezone`, and returns it in `user`; `GET /api/account` returns `{id, name, email, timezone}` (and the formats and apps below).
 - *Admin:* a plain editable field in "Personal info" (not a list filter); `UserAdmin.save_model`
   writes a changed zone through `set_timezone` so the signal fires for staff edits too.
 

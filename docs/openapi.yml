@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.3.0
+  version: 3.4.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -18,9 +18,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountSchema'
-      description: 'The current user''s account: id, name, email and time zone (`""` while none is set,
+      description: 'The current user''s account: id, name, email, time zone (`""` while none is set, which is
 
-        which is treated as UTC).'
+        treated as UTC), date and time format and the apps they see (`app_order`, `hidden_apps`).'
       tags:
       - Account
       security:
@@ -36,7 +36,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountUpdateResponse'
-      description: 'Update current user''s account information (name, email and/or time zone).
+      description: 'Update current user''s account information (name, email, time zone, date and time format
+
+        and/or the apps they see and their order).
 
 
         Requires JWT authentication; changing the email also requires `current_password`.'
@@ -9840,6 +9842,18 @@ components:
           - 24h
           title: Time Format
           type: string
+        app_order:
+          description: 'Product labels (`todo`, `notes`, `receipts`, ...) in the order the user wants their apps. Only registered products, each once. `[]` while the user never chose: use the registry order. A registered product missing from the list (added since the user saved) counts as last and on.'
+          items:
+            type: string
+          title: App Order
+          type: array
+        hidden_apps:
+          description: 'The product labels the user has switched off. Only registered products, each once. `[]` while the user never chose: every app is on. A switched-off app leaves the web menu and the home page; nothing in it is deleted.'
+          items:
+            type: string
+          title: Hidden Apps
+          type: array
       required:
       - id
       - name
@@ -9847,6 +9861,8 @@ components:
       - timezone
       - date_format
       - time_format
+      - app_order
+      - hidden_apps
       title: AccountSchema
       type: object
     AccountUpdateResponse:
@@ -9905,6 +9921,26 @@ components:
             type: string
           - type: 'null'
           title: Time Format
+        app_order:
+          anyOf:
+          - items:
+              maxLength: 64
+              type: string
+            maxItems: 100
+            type: array
+          - type: 'null'
+          description: 'The order of the apps, as product labels. Left out or `null`: unchanged. A label that is not a registered product is ignored, and a repeat counts once. A registered product the list leaves out goes last, in registry order, so `[]` means the registry order. Sent alone it keeps the apps already switched off.'
+          title: App Order
+        hidden_apps:
+          anyOf:
+          - items:
+              maxLength: 64
+              type: string
+            maxItems: 100
+            type: array
+          - type: 'null'
+          description: 'The apps switched off, as product labels: exactly these, whether or not they are in `app_order`; a product in neither list is shown. Left out or `null`: unchanged. Unknown labels are ignored. Sent alone it keeps the current order.'
+          title: Hidden Apps
       title: AccountUpdateRequest
       type: object
     EmailConfirmRequest:

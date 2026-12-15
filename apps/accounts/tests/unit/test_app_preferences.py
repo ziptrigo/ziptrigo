@@ -6,7 +6,12 @@ import pytest
 from django.urls import reverse
 
 from apps.accounts.models import User
-from apps.accounts.services.apps import set_app_preferences
+from apps.accounts.services.apps import (
+    set_app_preferences,
+    stored_app_preferences,
+    update_app_preferences,
+)
+from apps.accounts.tokens import CustomAccessToken
 from apps.core.products import get_products, products_for
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
@@ -426,3 +431,303 @@ def test_the_form_names_the_url_the_page_refetches_after_a_failed_save(client, u
 
     assert f'data-form-url="{reverse("accounts:apps-form")}"' in content
     assert 'use the arrow keys to move it earlier or later' in content
+
+
+# --- the JWT API (issue #425) ---
+
+REGISTRY_ORDER = [product.label for product in get_products()]
+
+
+def _api_put(client, user, payload):
+    return client.put(
+        '/api/account',
+        payload,
+        content_type='application/json',
+        HTTP_AUTHORIZATION=f'Bearer {CustomAccessToken.for_user(user)}',
+    )
+
+
+def _api_get(client, user):
+    return client.get(
+        '/api/account', HTTP_AUTHORIZATION=f'Bearer {CustomAccessToken.for_user(user)}'
+    )
+
+
+def test_get_account_has_empty_lists_for_a_user_who_never_chose(client, user):
+    body = _api_get(client, user).json()
+
+    assert body['app_order'] == []
+    assert body['hidden_apps'] == []
+
+
+def test_get_account_returns_what_the_web_form_saved(client, user):
+    set_app_preferences(user, ['todo', 'notes'], _except('notes'))
+
+    body = _api_get(client, user).json()
+
+    assert body['app_order'] == [
+        'todo',
+        'notes',
+        *[x for x in LABELS if x not in ('todo', 'notes')],
+    ]
+    assert body['hidden_apps'] == ['notes']
+
+
+def test_get_account_normalises_what_is_stored(client, user):
+    """Only registered labels, each once: a retired product never reaches the phone."""
+    user.app_order = ['todo', 'retired', 'todo', 7, None, 'notes']
+    user.hidden_apps = ['gone', 'notes', 'notes']
+    user.save()
+
+    body = _api_get(client, user).json()
+
+    # Nothing is added for a product the list lacks: the client counts it as last and on.
+    assert body['app_order'] == ['todo', 'notes']
+    assert body['hidden_apps'] == ['notes']
+
+
+def test_get_account_survives_junk_in_the_columns(client, user):
+    user.app_order = {'todo': 1}
+    user.hidden_apps = 'notes'
+    user.save()
+
+    body = _api_get(client, user).json()
+
+    assert body['app_order'] == []
+    assert body['hidden_apps'] == []
+
+
+def test_put_account_saves_the_order_without_a_password(client, user):
+    response = _api_put(client, user, {'app_order': ['todo', 'notes', 'qr_code']})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    # The stored order always lists every product, the rest in registry order.
+    assert user.app_order[:3] == ['todo', 'notes', 'qr_code']
+    assert sorted(user.app_order) == sorted(REGISTRY_ORDER)
+    assert user.hidden_apps == []
+    assert [p.label for p, _ in products_for(user)][:3] == ['todo', 'notes', 'qr_code']
+
+
+def test_put_account_saves_the_hidden_apps_and_keeps_the_order(client, user):
+    set_app_preferences(user, ['todo', 'notes'], LABELS)
+    order_before = list(User.objects.get(pk=user.pk).app_order)
+
+    response = _api_put(client, user, {'hidden_apps': ['notes', 'receipts']})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.app_order == order_before
+    assert user.hidden_apps == [label for label in order_before if label in ('notes', 'receipts')]
+
+
+def test_put_account_hidden_alone_on_a_user_who_never_chose_uses_registry_order(client, user):
+    _api_put(client, user, {'hidden_apps': ['w9']})
+
+    user.refresh_from_db()
+    assert user.app_order == REGISTRY_ORDER
+    assert user.hidden_apps == ['w9']
+
+
+def test_put_account_saves_both_and_echoes_them(client, user):
+    response = _api_put(
+        client, user, {'app_order': ['notes', 'todo'], 'hidden_apps': ['todo', 'qr_code']}
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    echoed = response.json()['user']
+    assert echoed['app_order'] == user.app_order
+    assert echoed['hidden_apps'] == user.hidden_apps == ['todo', 'qr_code']
+    assert echoed['app_order'][:2] == ['notes', 'todo']
+    # What GET says right after is the same.
+    body = _api_get(client, user).json()
+    assert (body['app_order'], body['hidden_apps']) == (echoed['app_order'], echoed['hidden_apps'])
+
+
+def test_put_account_order_alone_keeps_the_apps_switched_off(client, user):
+    set_app_preferences(user, LABELS, _except('w9', 'notes'))
+
+    _api_put(client, user, {'app_order': ['w9', 'todo']})
+
+    user.refresh_from_db()
+    assert user.app_order[:2] == ['w9', 'todo']
+    # `notes` was not in the new order: it goes last, still switched off.
+    assert set(user.hidden_apps) == {'w9', 'notes'}
+    assert user.hidden_apps[0] == 'w9'
+
+
+def test_put_account_hides_an_app_the_order_does_not_list(client, user):
+    """`hidden_apps` is exactly what is off, listed in `app_order` or not (unlike the web form)."""
+    _api_put(client, user, {'app_order': ['todo'], 'hidden_apps': ['notes']})
+
+    user.refresh_from_db()
+    assert user.hidden_apps == ['notes']
+    assert [p.label for p, visible in products_for(user) if not visible] == ['notes']
+
+
+def test_put_account_a_product_in_neither_list_is_shown(client, user):
+    _api_put(client, user, {'app_order': ['todo'], 'hidden_apps': ['notes']})
+
+    user.refresh_from_db()
+    visible = [product.label for product, shown in products_for(user) if shown]
+    assert 'receipts' in visible
+    assert 'notes' not in visible
+
+
+def test_put_account_ignores_unknown_labels(client, user):
+    response = _api_put(
+        client,
+        user,
+        {'app_order': ['retired', 'todo', '<script>', 'notes'], 'hidden_apps': ['gone', 'notes']},
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.app_order[:2] == ['todo', 'notes']
+    assert set(user.app_order) == set(REGISTRY_ORDER)
+    assert user.hidden_apps == ['notes']
+    assert response.json()['user']['hidden_apps'] == ['notes']
+
+
+def test_put_account_with_only_unknown_labels_is_not_an_error(client, user):
+    response = _api_put(client, user, {'app_order': ['retired'], 'hidden_apps': ['gone']})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.app_order == REGISTRY_ORDER
+    assert user.hidden_apps == []
+
+
+def test_put_account_counts_a_repeat_once(client, user):
+    _api_put(
+        client,
+        user,
+        {'app_order': ['todo', 'notes', 'todo', 'notes'], 'hidden_apps': ['notes', 'notes']},
+    )
+
+    user.refresh_from_db()
+    assert user.app_order.count('todo') == user.app_order.count('notes') == 1
+    assert user.app_order[:2] == ['todo', 'notes']
+    assert user.hidden_apps == ['notes']
+
+
+def test_put_account_an_empty_order_means_the_registry_order(client, user):
+    set_app_preferences(user, ['w9', 'todo'], LABELS)
+
+    response = _api_put(client, user, {'app_order': []})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.app_order == REGISTRY_ORDER
+
+
+def test_put_account_empty_hidden_apps_switches_everything_on(client, user):
+    set_app_preferences(user, LABELS, _except('notes', 'w9'))
+    order_before = list(User.objects.get(pk=user.pk).app_order)
+
+    _api_put(client, user, {'hidden_apps': []})
+
+    user.refresh_from_db()
+    assert user.hidden_apps == []
+    assert user.app_order == order_before
+
+
+def test_put_account_null_leaves_the_lists_alone(client, user):
+    set_app_preferences(user, ['todo', 'notes'], _except('notes'))
+    before = User.objects.get(pk=user.pk)
+
+    response = _api_put(client, user, {'app_order': None, 'hidden_apps': None})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert (user.app_order, user.hidden_apps) == (before.app_order, before.hidden_apps)
+    assert response.json()['user']['hidden_apps'] == ['notes']
+
+
+def test_put_account_without_the_lists_leaves_them_alone_and_echoes_them(client, user):
+    set_app_preferences(user, ['todo', 'notes'], _except('notes'))
+
+    response = _api_put(client, user, {'name': 'Renamed'})
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.name == 'Renamed'
+    assert user.hidden_apps == ['notes']
+    assert response.json()['user']['app_order'][:2] == ['todo', 'notes']
+    assert response.json()['user']['hidden_apps'] == ['notes']
+
+
+def test_update_app_preferences_writes_only_a_change(user):
+    assert update_app_preferences(user, order=['todo', 'notes'], hidden=['notes']) is True
+    saved = User.objects.get(pk=user.pk)
+
+    assert update_app_preferences(saved, order=['todo', 'notes'], hidden=['notes']) is False
+    assert update_app_preferences(saved, hidden=['notes']) is False
+    assert update_app_preferences(saved) is False
+    assert update_app_preferences(saved, hidden=[]) is True
+    assert stored_app_preferences(saved)[1] == []
+
+
+def test_put_account_still_applies_the_other_fields_with_the_lists(client, user):
+    response = _api_put(
+        client,
+        user,
+        {
+            'name': 'Both',
+            'timezone': 'Asia/Tokyo',
+            'date_format': 'dmy',
+            'time_format': '24h',
+            'app_order': ['notes'],
+            'hidden_apps': ['todo'],
+        },
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert (user.name, user.timezone) == ('Both', 'Asia/Tokyo')
+    assert (user.date_format, user.time_format) == ('dmy', '24h')
+    assert user.app_order[0] == 'notes'
+    assert user.hidden_apps == ['todo']
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [
+        {'app_order': 'todo'},
+        {'hidden_apps': 'todo'},
+        {'app_order': [1, 2]},
+        {'app_order': {'todo': True}},
+        {'app_order': ['x' * 65]},
+        {'hidden_apps': ['todo'] * 101},
+    ],
+)
+def test_put_account_refuses_a_malformed_list_with_a_422(client, user, payload):
+    response = _api_put(client, user, payload)
+
+    assert response.status_code == 422
+    user.refresh_from_db()
+    assert (user.app_order, user.hidden_apps) == ([], [])
+
+
+def test_put_account_apps_need_a_token(client):
+    response = client.put('/api/account', {'app_order': ['todo']}, content_type='application/json')
+
+    assert response.status_code == 401
+
+
+def test_put_account_does_not_touch_another_users_apps(client, user, regular_user):
+    _api_put(client, user, {'app_order': ['notes'], 'hidden_apps': ['todo']})
+
+    regular_user.refresh_from_db()
+    assert (regular_user.app_order, regular_user.hidden_apps) == ([], [])
+
+
+def test_api_and_web_agree_on_what_they_store(client, user):
+    """The same choice, made either way, is stored the same."""
+    _api_put(client, user, {'app_order': ['todo', 'qr_code'], 'hidden_apps': ['qr_code']})
+    via_api = User.objects.get(pk=user.pk)
+    set_app_preferences(user, ['todo', 'qr_code'], _except('qr_code'))
+    via_web = User.objects.get(pk=user.pk)
+
+    assert (via_api.app_order, via_api.hidden_apps) == (via_web.app_order, via_web.hidden_apps)

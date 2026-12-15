@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -6,6 +6,13 @@ from ..validators import UNKNOWN_TIMEZONE_MESSAGE, is_valid_timezone
 
 #: `User.name`'s `max_length` (a test keeps the two equal).
 NAME_MAX_LENGTH = 255
+
+#: A product label in a request (`app_order`, `hidden_apps`) and how many a list may hold: far
+#: more than there are products, so an unknown label is ignored rather than refused, but a body
+#: can't be padded.
+APP_LABEL_MAX_LENGTH = 64
+APP_LIST_MAX_ITEMS = 100
+AppLabel = Annotated[str, Field(max_length=APP_LABEL_MAX_LENGTH)]
 
 
 class AccountSchema(BaseModel):
@@ -19,6 +26,26 @@ class AccountSchema(BaseModel):
     # How the site writes this user's dates and times (issue #245).
     date_format: Literal['mdy', 'dmy']
     time_format: Literal['12h', '24h']
+    # The apps the user has chosen to see (issue #425; the account page's "Apps" section): the
+    # product labels (`todo`, `notes`, `receipts`, ...) in the user's order, and the ones switched
+    # off. Only registered products, each once. Both empty = never chosen: use the registry order
+    # with every app on. A registered product missing from `app_order` (added since the user
+    # saved) counts as last and on.
+    app_order: list[str] = Field(
+        description=(
+            'Product labels (`todo`, `notes`, `receipts`, ...) in the order the user wants their '
+            'apps. Only registered products, each once. `[]` while the user never chose: use the '
+            'registry order. A registered product missing from the list (added since the user '
+            'saved) counts as last and on.'
+        )
+    )
+    hidden_apps: list[str] = Field(
+        description=(
+            'The product labels the user has switched off. Only registered products, each once. '
+            '`[]` while the user never chose: every app is on. A switched-off app leaves the web '
+            'menu and the home page; nothing in it is deleted.'
+        )
+    )
 
 
 class AccountUpdateRequest(BaseModel):
@@ -37,6 +64,32 @@ class AccountUpdateRequest(BaseModel):
     # in (issue #245). Not security-relevant, so no password; an unknown value is a 422.
     date_format: Literal['mdy', 'dmy'] | None = None
     time_format: Literal['12h', '24h'] | None = None
+    # Which apps the user sees and in what order (issue #425), as `GET /api/account` shows them.
+    # Not security-relevant, so no password. Left out or `null` = unchanged. A label that is not a
+    # registered product is ignored (never an error) and a repeat counts once. `app_order` is the
+    # order (a registered product it leaves out goes last, in registry order, so `[]` means the
+    # registry order); `hidden_apps` is exactly the apps switched off, whether or not they are in
+    # `app_order`, and a product in neither list is shown. Sent alone, `app_order` keeps the apps
+    # that are switched off and `hidden_apps` keeps the order.
+    app_order: list[AppLabel] | None = Field(
+        None,
+        max_length=APP_LIST_MAX_ITEMS,
+        description=(
+            'The order of the apps, as product labels. Left out or `null`: unchanged. A label '
+            'that is not a registered product is ignored, and a repeat counts once. A registered '
+            'product the list leaves out goes last, in registry order, so `[]` means the registry '
+            'order. Sent alone it keeps the apps already switched off.'
+        ),
+    )
+    hidden_apps: list[AppLabel] | None = Field(
+        None,
+        max_length=APP_LIST_MAX_ITEMS,
+        description=(
+            'The apps switched off, as product labels: exactly these, whether or not they are in '
+            '`app_order`; a product in neither list is shown. Left out or `null`: unchanged. '
+            'Unknown labels are ignored. Sent alone it keeps the current order.'
+        ),
+    )
 
     @field_validator('timezone')
     @classmethod

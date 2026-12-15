@@ -33,7 +33,7 @@ The `apps/accounts` web UI, all under `/account/` unless noted:
   (Appearance, applied without a reload), the date and time format (Appearance: `mm/dd/yyyy` or
   `dd/mm/yyyy`, 12-hour or 24-hour, saved on the account and applied across the site; ACC-46), the
   Apps section (switching product apps off and on, putting them in order by drag and by keyboard,
-  issue #246), the per-app **App actions** area under it (ACC-55), the promo code form's presence, change password (every
+  issue #246; the same two lists through `GET`/`PUT /api/account`, ACC-71), the per-app **App actions** area under it (ACC-55), the promo code form's presence, change password (every
   refusal, Django's validators), the "password changed" email and its forgot-password link, other
   sessions signed out; what persists on the account across a new session and another browser.
 - **Your data** (issue #416): the account page's "Your data" section, the "Download your data" dialog (formats,
@@ -1203,6 +1203,26 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 | 9 | `curl -s -X POST -H "Authorization: Bearer $T" $BASE/api/delegations/$G/stop` (no header); reload Context A's page. | 204; the line no longer says "(not stopped)". Sending it again is 204 too; with `$Q` (QA User is not the delegate) it is 404; with the header it is 403. |
 | 10 | Context A removes B's access; repeat step 2. | 403 `{"detail": "You can no longer act as this account."}`; step 1 now answers `[]`. |
 
+### ACC-71 Apps through the JWT API (curl)
+
+**Purpose:** `GET /api/account` shows the apps the user has chosen (`app_order`, `hidden_apps`) and `PUT /api/account` changes them, the same two lists the Apps section of the account page saves (ACC-45); unknown labels are ignored, not refused (issue #425).
+**Preconditions:** MAIN exists, is confirmed and has password P5 (end of ACC-39), and has not customised the Apps section (or ACC-45 step 14 ran). `curl` and a shell; write `$BASE` for `http://localhost:8765`. Log in as MAIN (`POST /api/auth/login`, ACC-47 step 1) and write `$T` for the access token. Context A is signed in as MAIN on `/account/`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `curl -s -H "Authorization: Bearer $T" $BASE/api/account`. | 200 with `id`, `name`, `email`, `timezone`, `date_format`, `time_format` and **`"app_order": []`, `"hidden_apps": []`** (never chosen: registry order, every app on). |
+| 2 | `curl -s -X PUT -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d '{"app_order":["todo","notes"],"hidden_apps":["notes"]}' $BASE/api/account`. | 200, `message` `Profile updated successfully`, and `user` has `app_order` starting `["todo","notes"` followed by **every other app** in registry order (`qr_code`, `file_transfer`, `receipts`, `short_url`, `world_time`, `w9`), and `hidden_apps` `["notes"]`. No password was needed. |
+| 3 | In Context A reload `/account/`. | The Apps section lists `To-do` first, then `Notes` (unchecked), then the others; the header menu has `To-do` first and no `Notes`. The same state as ACC-45 saves. |
+| 4 | `curl -s -H "Authorization: Bearer $T" $BASE/api/account`. | The same two lists as step 2's `user`. |
+| 5 | `curl -s -X PUT ... -d '{"hidden_apps":["w9"]}'` (only `hidden_apps`). | 200; `app_order` is unchanged and `hidden_apps` is `["w9"]` (`notes` is on again, `w9` off). Reload Context A: `Notes` is checked, `W-9 Tracker` is not, the order is unchanged. |
+| 6 | `curl -s -X PUT ... -d '{"app_order":["w9","todo"]}'` (only `app_order`). | 200; `app_order` starts `["w9","todo"` and holds every app once; `hidden_apps` is still `["w9"]`. |
+| 7 | `curl -s -X PUT ... -d '{"app_order":["retired_app","todo","todo","<script>"],"hidden_apps":["gone","qr_code","qr_code"]}'`. | 200, **not** a 422 or 500: `app_order` starts `["todo"` and holds every registered app once, `hidden_apps` is `["qr_code"]`; neither list has `retired_app`, `gone` or `<script>`. |
+| 8 | `curl -s -X PUT ... -d '{"app_order":"todo"}'`, then `-d '{"hidden_apps":[1]}'`, then a list of 101 labels. | Each 422 (ninja's list-valued `detail`); nothing changed (GET as in step 4 is as after step 7). |
+| 9 | `curl -s -X PUT ... -d '{"name":"Acc Renamed <run>"}'` (no list). | 200; the name changes and the lists in `user` are as after step 7. `{"app_order":null,"hidden_apps":null}` changes nothing either. |
+| 10 | `curl -s -X PUT ... -d '{"app_order":[],"hidden_apps":[]}'`. | 200; `hidden_apps` is `[]` and `app_order` is the registry order (`qr_code`, `file_transfer`, `receipts`, `short_url`, `todo`, `notes`, `world_time`, `w9`): every app on, in the default order. Reload Context A: all checked in the default order. |
+| 11 | Without the `Authorization` header: `curl -s -o /dev/null -w '%{http_code}' $BASE/api/account` and the same with `-X PUT -d '{"app_order":["todo"]}'`. | 401 both. |
+| 12 | Restore: nothing else to undo (step 10 left the defaults). | - |
+
 ## Out of scope
 
 - "Sign in with Google" / "Sign in with Microsoft" flows (real identity providers), and the
@@ -1212,8 +1232,8 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 - The Turnstile captcha and every rate limit (`REFRESH_USER` (a 429 from refresh), `LOGIN_*`, `LOGIN_OTP_*`, `CHANGE_PASSWORD_USER`,
   `SIGNUP_EXISTING_EMAIL*`, `ACCOUNT_TIMEZONE_USER`, ...): switched off on this server, unit-tested.
 - The JWT API (`/api/auth/...`, `PUT /api/account`) apart from ACC-47 (refresh token rotation, by
-  `curl`), ACC-48 (the native Google endpoint's off state) and the `PUT /api/account` steps of
-  ACC-46, so also the user-facing email change and its "Your ZipTrigo email address was changed"
+  `curl`), ACC-48 (the native Google endpoint's off state), ACC-71 (the apps lists of
+  `GET`/`PUT /api/account`) and the `PUT /api/account` steps of ACC-46, so also the user-facing email change and its "Your ZipTrigo email address was changed"
   notice, which only that endpoint triggers. A password change revoking rotated refresh tokens is
   unit-tested.
 - Link expiry by time (48 hours for a confirmation link, 4 hours for a reset link): too long to
