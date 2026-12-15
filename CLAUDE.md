@@ -32,8 +32,10 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   pages pass it to `usePageSeo({ jsonLd })`, which adds it with `composables/useJsonLd.ts` (escapes
   `<`, so no text can end the script early; the FAQ goes the same way). Home: `Organization` +
   `WebSite` in one `@graph` (`/#organization`, `/#website`). Each app page: a `SoftwareApplication`
-  (`operatingSystem: Web`, a free `Offer`, screenshots as absolute URLs, `applicationCategory` from
-  the app's optional `category`, default `UtilitiesApplication`, publisher the Organization `@id`).
+  (`operatingSystem: Web`, a free `Offer`, screenshots as absolute URLs, `image` the first one's still
+  frame, `applicationCategory` from the app's optional `category`, default `UtilitiesApplication`,
+  `isPartOf` the WebSite `@id`, `publisher` the full Organization node inline, as validators read
+  one page at a time; the FAQ's JSON-LD is in `data/faq.ts`).
   Check changes with Google's Rich Results test / the schema.org validator.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
   fsevents no); npm skips any other.

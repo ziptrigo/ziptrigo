@@ -49,7 +49,11 @@ export interface Screenshot {
   stillSrc?: string
 }
 
-/** The schema.org values Google accepts for `applicationCategory` of a `SoftwareApplication`. */
+/**
+ * The subset of Google's `applicationCategory` values (of a `SoftwareApplication`) this site uses.
+ * Google accepts more (DeveloperApplication, EducationalApplication, SecurityApplication...): add
+ * one here when an app needs it.
+ */
 export type AppCategory =
   | 'BusinessApplication'
   | 'CommunicationApplication'
