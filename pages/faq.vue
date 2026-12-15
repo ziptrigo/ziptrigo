@@ -17,8 +17,7 @@ usePageSeo({
     'Answers to what people ask before they sign up for ZipTrigo: costs and credits, your data, '
     + 'privacy and how the apps work together.',
   path: '/faq',
+  // The same questions and answers as the page shows, for search engines.
+  jsonLd: faqPageJsonLd(),
 })
-
-// The same questions and answers as the page shows, for search engines.
-useJsonLd(faqPageJsonLd())
 </script>

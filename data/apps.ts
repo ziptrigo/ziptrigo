@@ -49,6 +49,18 @@ export interface Screenshot {
   stillSrc?: string
 }
 
+/** The schema.org values Google accepts for `applicationCategory` of a `SoftwareApplication`. */
+export type AppCategory =
+  | 'BusinessApplication'
+  | 'CommunicationApplication'
+  | 'FinanceApplication'
+  | 'LifestyleApplication'
+  | 'ReferenceApplication'
+  | 'UtilitiesApplication'
+
+/** Used for an app that sets no `category`. */
+export const DEFAULT_APP_CATEGORY: AppCategory = 'UtilitiesApplication'
+
 export interface ZipTrigoApp {
   slug: string
   name: string
@@ -63,6 +75,8 @@ export interface ZipTrigoApp {
   useCases: string[]
   free: string[]
   paid: string[]
+  /** Optional: the app's `applicationCategory` in structured data; DEFAULT_APP_CATEGORY when unset. */
+  category?: AppCategory
   /** Optional: an app without screenshots simply has no "See it in action" section. */
   screenshots?: Screenshot[]
 }
@@ -130,6 +144,7 @@ export const apps: ZipTrigoApp[] = [
   },
   {
     slug: 'notes',
+    category: 'BusinessApplication',
     name: 'Notes',
     icon: StickyNote,
     appPath: '/notes/',
@@ -190,6 +205,7 @@ export const apps: ZipTrigoApp[] = [
   },
   {
     slug: 'todo',
+    category: 'BusinessApplication',
     name: 'To-do',
     icon: ListTodo,
     appPath: '/todo/',
@@ -250,6 +266,7 @@ export const apps: ZipTrigoApp[] = [
   },
   {
     slug: 'receipts',
+    category: 'FinanceApplication',
     name: 'Receipts',
     icon: Receipt,
     appPath: '/receipts/',
@@ -470,6 +487,7 @@ export const apps: ZipTrigoApp[] = [
   },
   {
     slug: 'w9-tracker',
+    category: 'FinanceApplication',
     name: 'W-9 Tracker',
     icon: FileSignature,
     appPath: '/w9/',

@@ -123,6 +123,7 @@
 import { computed } from 'vue'
 import { ArrowLeft, Check, Coins } from '@lucide/vue'
 import { apps, findApp } from '~/data/apps'
+import { appJsonLd } from '~/data/jsonLd'
 
 const route = useRoute()
 const slug = String(route.params.slug)
@@ -132,7 +133,7 @@ if (!app) {
   throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
 }
 
-const { appUrl, registerUrl } = useSite()
+const { appUrl, registerUrl, siteUrl } = useSite()
 
 const otherApps = computed(() => {
   // The four apps that follow this one, wrapping round, so every page suggests different ones.
@@ -140,9 +141,12 @@ const otherApps = computed(() => {
   return Array.from({ length: Math.min(4, apps.length - 1) }, (_, i) => apps[(index + 1 + i) % apps.length]!)
 })
 
+const description = `${app.tagline} ${app.intro.split('. ')[0]}.`
+
 usePageSeo({
   title: app.name,
-  description: `${app.tagline} ${app.intro.split('. ')[0]}.`,
+  description,
   path: `/apps/${app.slug}`,
+  jsonLd: appJsonLd(app, siteUrl, description),
 })
 </script>

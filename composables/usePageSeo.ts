@@ -1,10 +1,16 @@
 export const HOME_TITLE = 'ZipTrigo — Everyday online tools, one account'
 
 /**
- * Title, description, canonical URL and social tags of one page. `title` is the page's own
- * name ("Notes"); the home page passes none and gets HOME_TITLE.
+ * Title, description, canonical URL and social tags of one page, and its structured data when
+ * `jsonLd` is given (see `data/jsonLd.ts`). `title` is the page's own name ("Notes"); the home page
+ * passes none and gets HOME_TITLE.
  */
-export function usePageSeo(options: { title?: string; description: string; path: string }) {
+export function usePageSeo(options: {
+  title?: string
+  description: string
+  path: string
+  jsonLd?: Record<string, unknown>
+}) {
   const { siteUrl } = useSite()
   const url = `${siteUrl}${options.path}`
   const image = `${siteUrl}/ziptrigo_logo.png`
@@ -22,4 +28,6 @@ export function usePageSeo(options: { title?: string; description: string; path:
     twitterDescription: options.description,
     twitterImage: image,
   })
+
+  if (options.jsonLd) useJsonLd(options.jsonLd)
 }
