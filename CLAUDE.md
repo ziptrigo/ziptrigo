@@ -11929,7 +11929,7 @@ Label every issue with the app(s) it applies to: `Users` (accounts), `Billing`, 
 4. Add it to the products layer of the import-linter contract in `pyproject.toml`.
 5. For a product: add it to `data/apps.ts` in the website's repository (`ziptrigo/ziptrigo`), the
    site's hand-written list of apps. Update that file too when a product is removed or changes its
-   name, path, what it does or what it costs.
+   name, icon, path, what it does or what it costs.
 
 ## Design system
 
