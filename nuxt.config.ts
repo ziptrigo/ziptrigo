@@ -5,7 +5,8 @@ import tailwindcss from '@tailwindcss/vite'
 const siteUrl = process.env.NUXT_PUBLIC_SITE_URL ?? 'https://ziptrigo.com'
 
 // Where the apps live: sign-up, sign-in and every "Open" button.
-// Override at build time with NUXT_PUBLIC_APP_URL (staging: https://app-staging.ziptrigo.com).
+// Override at build time with NUXT_PUBLIC_APP_URL, or on the Docker container, where
+// docker/40-site-urls.sh rewrites these two defaults at start (keep its copies of them in step).
 const appUrl = process.env.NUXT_PUBLIC_APP_URL ?? 'https://app.ziptrigo.com'
 
 export default defineNuxtConfig({

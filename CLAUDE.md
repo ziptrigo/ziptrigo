@@ -39,8 +39,12 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   Check changes with Google's Rich Results test / the schema.org validator.
 - `allowScripts` in `package.json` lists the dependency install scripts npm may run (esbuild yes,
   fsevents no); npm skips any other.
-- `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`);
-  `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
+- `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`).
+  Staging and prod run one image, built with the prod URLs: `docker/40-site-urls.sh` rewrites them
+  in the `.html`, `.xml` and `.txt` files when a container sets the variables. So take the URLs from
+  `useSite()` or the runtime config, never from `process.env` in code that ends up in a script, and
+  keep both URLs out of files of any other type.
+- `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
 - `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files.
 - The `card` and `focus-ring` utilities are in `assets/css/tailwind.css`.
 - `npm run typecheck` must pass; `npm audit` must be clean (build-time vulnerabilities are pinned

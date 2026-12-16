@@ -77,6 +77,19 @@ Run (container listens on port 8005):
 docker run --rm -p 8005:8005 ziptrigo-landing
 ```
 
+Staging and production run the same image. It is built with the production URLs, and a container
+that sets `NUXT_PUBLIC_SITE_URL` or `NUXT_PUBLIC_APP_URL` rewrites them in its pages, sitemap and
+robots.txt when it starts (`docker/40-site-urls.sh`). Each must be an origin, without a path:
+
+```bash
+docker run --rm -p 8005:8005 \
+  -e NUXT_PUBLIC_SITE_URL=https://staging.ziptrigo.com \
+  -e NUXT_PUBLIC_APP_URL=https://app-staging.ziptrigo.com ziptrigo-landing
+```
+
+The deployed containers get theirs from the compose file in the infra repository, and the staging
+host's nginx there keeps staging out of search engines.
+
 Open `http://localhost:8005`. The image exposes `/healthz` and declares a `HEALTHCHECK`
 against it. Hashed assets under `/_nuxt/` are served with a one-year immutable cache.
 
