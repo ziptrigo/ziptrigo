@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Comments and docs about Docker use this word; no page uses the class. */
+@source not inline("container");
+
 /*
  * Web fonts, self-hosted (latin subset, SIL Open Font License; the same files the apps use). The
  * files are in assets/fonts, so the build hashes them and nginx caches them for a year. Figtree is

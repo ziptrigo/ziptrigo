@@ -15,6 +15,8 @@ RUN npm run generate
 FROM nginx:1.30-alpine AS runtime
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Rewrites the production URLs at start when the container sets others (staging).
+COPY --chmod=755 docker/40-site-urls.sh /docker-entrypoint.d/
 COPY --from=build /app/.output/public /usr/share/nginx/html
 
 EXPOSE 8005
