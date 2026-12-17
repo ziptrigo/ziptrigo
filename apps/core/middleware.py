@@ -63,3 +63,35 @@ def _current_page(request: HttpRequest) -> str:
         parts = urlsplit(current)
         return parts.path + (f'?{parts.query}' if parts.query else '')
     return '/'
+
+
+ROBOTS_NOINDEX = 'noindex, nofollow'
+
+
+@sync_and_async_middleware
+def NoindexPathsMiddleware(get_response):
+    """`X-Robots-Tag: noindex, nofollow` on every answer under `settings.NOINDEX_PATH_PREFIXES` (#430).
+
+    The website's robots.txt leaves the public capability-link pages crawlable on purpose: a
+    `Disallow` would hide this header and let a bare URL be indexed. Doing it here, outside the
+    URL resolver, covers what a view never returns: a raised `Http404`, a CSRF 403, the
+    `APPEND_SLASH` redirect, a 405 and a 500. A header a view already set is kept. The prefixes
+    are read on every request so a test can override the setting.
+    """
+    if inspect.iscoroutinefunction(get_response):
+
+        async def amiddleware(request: HttpRequest) -> HttpResponse:
+            return _mark(request, await get_response(request))
+
+        return amiddleware
+
+    def middleware(request: HttpRequest) -> HttpResponse:
+        return _mark(request, get_response(request))
+
+    return middleware
+
+
+def _mark(request: HttpRequest, response: HttpResponse) -> HttpResponse:
+    if request.path.startswith(tuple(settings.NOINDEX_PATH_PREFIXES)):
+        response.headers.setdefault('X-Robots-Tag', ROBOTS_NOINDEX)
+    return response

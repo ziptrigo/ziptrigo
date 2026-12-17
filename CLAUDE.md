@@ -976,7 +976,7 @@ touches `request.user` (a session and a user query) for a path starting with one
 `settings.TIMEZONE_MIDDLEWARE_SKIP_PREFIXES` = `('/go/', '/s/', '/t/', '/n/', '/w/', '/q/', '/w9s/', '/w9r/', '/static/', '/api/', ...)`: the
 public redirects, download page and shared notes, static files and the JWT API, none of which has a session
 zone, so they render in `TIME_ZONE` (UTC) even for a signed-in owner (a visitor's browser-side
-`{% local_time %}` is unaffected). A new hot public prefix goes in that setting. **Behaviour change
+`{% local_time %}` is unaffected). A new hot public prefix goes in that setting. (`settings.NOINDEX_PATH_PREFIXES`, `('/t/',)`, is the same kind of list for `NoindexPathsMiddleware`.) **Behaviour change
 for existing users once they have a zone:** everything that asks Django for "now" or "today" while
 a request is active follows the saved zone, notably file transfer's end-of-day expiry picker (a
 bare date means the end of *that* day in the user's zone) and Receipts' date-range presets ("This
@@ -3483,9 +3483,12 @@ The options form (recipients, message, expiry, max downloads, password) that fin
 a normal HTMX form and follows the 422 convention. The public download page (`/t/<slug>/`,
 `apps/file_transfer/download_urls.py`) needs no login and never explains *why* a transfer isn't
 available (expired, disabled, suspended, deleted, or its download limit reached all render the same
-neutral page). **Every `/t/` answer sends `X-Robots-Tag: noindex, nofollow`** (issue #430: `download_urls.py` wraps each route
-with `views.robots.noindex`, the HTML pages also carry a `noindex` meta; the website's robots.txt leaves `/t/` crawlable
-so crawlers see it; `tests/test_robots_header.py`). A password gates the download links (including "download all", below), not the
+neutral page). **Every `/t/` answer sends `X-Robots-Tag: noindex, nofollow`** (issue #430): `apps.core.middleware.NoindexPathsMiddleware`
+(first in `MIDDLEWARE` after `SecurityMiddleware`, so it wraps CSRF and `CommonMiddleware`) sets it on every response whose
+path starts with a prefix of `settings.NOINDEX_PATH_PREFIXES` (default `('/t/',)`), a raised 404, a CSRF 403, the slash redirect,
+a 405 and a 500 included, and keeps a header a view already set; the HTML pages also carry a `noindex` meta (in
+`core/base.html`'s `{% block extra_head %}`, which the public pages of other products use too). The website's robots.txt leaves
+`/t/` crawlable so crawlers see it, so a new public capability-link prefix is added to that setting. `tests/test_robots_header.py`. A password gates the download links (including "download all", below), not the
 file list itself. **QR code** (issue #267): a subtle `QR code` button opens an Alpine popup (the
 confirmation modal's look, `role="dialog"`, focus on Close, Escape / backdrop / Close return focus to the
 button) with a black-on-white code of the page's own link, `Transfer.absolute_download_url`
@@ -12027,7 +12030,7 @@ Label every issue with the app(s) it applies to: `Users` (accounts), `Billing`, 
 6. A new top-level URL prefix is the website's neighbour on one host: it must not collide with the website's paths
    (`apps/core/tests/test_website_paths.py`, see "Single host (issue #430)") and, when it is a signed-in area, is
    added to the `Disallow` list of `server/routes/robots.txt.ts` in `ziptrigo/ziptrigo`; when it is a public
-   capability link it stays crawlable there and every answer sends `X-Robots-Tag: noindex, nofollow` instead.
+   capability link it stays crawlable there and goes into `settings.NOINDEX_PATH_PREFIXES` so every answer sends `X-Robots-Tag: noindex, nofollow` instead.
 
 ## Design system
 
