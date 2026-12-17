@@ -109,13 +109,13 @@ class TestCreate:
         assert response.status_code == 201
         body = response.json()
         assert set(body) == TASK_KEYS | {'parsed'}
-        assert body['title'] == 'Buy milk' and body['number'] == 1000
+        assert body['title'] == 'Buy milk' and body['number'] == 1
         assert body['source'] == 'api' and body['parent'] is None
         assert body['priority'] == 0 and body['due_date'] is None and body['due_at'] is None
         assert body['recurrence'] is None and body['reminders'] == [] and body['labels'] == []
         assert body['subtask_count'] == body['comment_count'] == body['attachment_count'] == 0
         assert body['unpaid'] is False and body['parsed'] is None
-        assert Task.objects.get(number=1000).source == 'api'
+        assert Task.objects.get(number=1).source == 'api'
 
     def test_every_field(self, client, auth, funded_user, wednesday):
         label = make_label(funded_user, 'Home', color='#336699')
@@ -124,7 +124,7 @@ class TestCreate:
             client,
             auth,
             'Pay rent',
-            description='See **terms** and #1001',
+            description='See **terms** and #2',
             priority=2,
             due_date='2026-11-01',
             due_time='09:30',
@@ -188,7 +188,7 @@ class TestCreate:
         assert 'due date' in response.json()['detail']
         assert not Task.objects.filter(title='x').exists()
         assert get_balance(funded_user) == before
-        assert get_account(funded_user).next_task_number == 1002
+        assert get_account(funded_user).next_task_number == 3
 
     def test_a_subtask(self, client, auth, funded_user):
         parent = create_task(funded_user, title='Parent')

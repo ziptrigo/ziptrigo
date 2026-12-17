@@ -66,7 +66,7 @@ MUTED_STATES = frozenset({TaskState.ON_HOLD, TaskState.BLOCKED})
 class Task(models.Model):
     """One task, or a subtask (one level deep: a subtask's parent has no parent).
 
-    `number` is the user's own, from 1000, never reused: `#1234` and `/todo/1234/` name the task.
+    `number` is the user's own, from 1, never reused: `#1234` and `/todo/1234/` name the task.
     The due date and time are a local date and wall-clock time, not an instant:
     `services.dates.due_at` turns them into one with the user's time zone. Trash is `deleted_at`,
     not a status. `title_text` and `description_text` are the normalised copies search runs over

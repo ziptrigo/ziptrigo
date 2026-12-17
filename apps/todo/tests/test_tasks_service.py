@@ -146,7 +146,7 @@ class TestCreateValidation:
         errors(create_task, user, title='')
 
         assert not Task.objects.exists()
-        assert get_account(user).next_task_number == 1000
+        assert get_account(user).next_task_number == 1
 
     def test_no_manual_order_means_position_zero_everywhere(self, user, config, wednesday):
         first = create_task(user, title='A', due_date=wednesday)

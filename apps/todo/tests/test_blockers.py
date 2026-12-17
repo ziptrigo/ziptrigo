@@ -342,7 +342,7 @@ class TestCreatingWithBlockers:
         }
 
         assert Task.objects.count() == before
-        assert get_account(funded_user).next_task_number == before + 1000
+        assert get_account(funded_user).next_task_number == before + 1
 
     def test_the_cap(self, funded_user):
         numbers = [make(funded_user, f'B{i}').number for i in range(MAX_BLOCKERS_PER_TASK + 1)]

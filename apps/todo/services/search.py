@@ -11,7 +11,7 @@ the same way and matched against text that is already lower-case. Two dialects, 
   The dialect is what Python's `re` and PostgreSQL's engine share: no backreferences, no
   lookarounds. The DB runs it (`__regex`: `~` on PostgreSQL, a Python `REGEXP` function on SQLite),
   never `__iregex`: the text is already lower-case. The pattern is always a query parameter.
-- **task number**: a glob query that is only a task number (`1000`, `#1000`) also finds the task
+- **task number**: a glob query that is only a task number (`12`, `#12`) also finds the task
   with that exact number (`PreparedQuery.number`), next to everything whose text contains it.
 
 On PostgreSQL the query runs under a 1 second `statement_timeout` (`search_guard`), the guard

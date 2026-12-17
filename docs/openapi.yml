@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.5.0
+  version: 3.5.1
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -14307,7 +14307,7 @@ components:
       description: 'One task, as every task endpoint returns it.
 
 
-        `number` is the user''s own (from 1000) and what the other endpoints take; `id` is the row''s
+        `number` is the user''s own (from 1) and what the other endpoints take; `id` is the row''s
 
         UUID. `description_html` is the Markdown description rendered and sanitised, with `#1234` and
 
