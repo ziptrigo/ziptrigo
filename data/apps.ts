@@ -69,7 +69,7 @@ export interface ZipTrigoApp {
   slug: string
   name: string
   icon: Component
-  /** Path of the app inside app.ziptrigo.com. */
+  /** Path of the app on the shared host (the apps and this site are both at ziptrigo.com). */
   appPath: string
   /** One line, shown on cards and as the page's subtitle. */
   tagline: string

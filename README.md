@@ -2,7 +2,19 @@
 
 Marketing site for ZipTrigo: a home page and a page per app (File Transfer, Notes, To-do, Receipts,
 Short URLs, QR Codes, World Time, W-9 Tracker). The apps themselves live in the `ziptrigo-apps`
-repository and run at `app.ziptrigo.com`.
+repository. Both share one host, `ziptrigo.com` (staging: `staging.ziptrigo.com`); see "One host" below.
+
+## One host
+
+The host's nginx (in the infra repository) sends this site's own paths to this site's container:
+`/faq`, `/apps/...`, `/_nuxt/...`, `/screenshots/...`, `/sitemap.xml`, `/robots.txt`, `/favicon.ico`,
+`/icon-32.png`, `/ziptrigo_logo.png`, `/ziptrigo_logo.webp` and `/not-found`; everything else goes to
+Django. `/` goes to Django too: a signed-in visitor gets the apps' home, a signed-out one is handed
+back to nginx, which serves this site's `index.html`. So the app links here (sign up, sign in, "Open")
+are on the same origin, and `robots.txt` disallows the apps' paths. A new top-level path on this site
+needs the nginx config in the infra repository **and** the guard test
+`apps/core/tests/test_website_paths.py` in `ziptrigo-apps` changed together. `app.ziptrigo.com`
+forwards to `ziptrigo.com` for a few months, then goes away.
 
 ## Requirements
 
@@ -28,12 +40,13 @@ npm run generate
 Static files will be generated under `.output/public`.
 
 Absolute URLs in the canonical and Open Graph tags, the sitemap and robots.txt default to
-`https://ziptrigo.com`; links to sign up, sign in and open an app default to
-`https://app.ziptrigo.com`. Override both for other environments:
+`https://ziptrigo.com`; links to sign up, sign in and open an app default to the same origin, since
+the apps share the host. Override for other environments (`NUXT_PUBLIC_APP_URL` defaults to the
+site URL, so it is only needed for a build whose apps are elsewhere, such as local development
+against another host):
 
 ```bash
-NUXT_PUBLIC_SITE_URL=https://staging.example.com \
-NUXT_PUBLIC_APP_URL=https://app-staging.ziptrigo.com npm run generate
+NUXT_PUBLIC_SITE_URL=https://staging.ziptrigo.com npm run generate
 ```
 
 ## Checks
@@ -78,13 +91,14 @@ docker run --rm -p 8005:8005 ziptrigo-landing
 ```
 
 Staging and production run the same image. It is built with the production URLs, and a container
-that sets `NUXT_PUBLIC_SITE_URL` or `NUXT_PUBLIC_APP_URL` rewrites them in its pages, sitemap and
-robots.txt when it starts (`docker/40-site-urls.sh`). Each must be an origin, without a path:
+that sets `NUXT_PUBLIC_SITE_URL` rewrites it in its pages, sitemap and robots.txt when it starts
+(`docker/40-site-urls.sh`). It must be an origin, without a path. The apps' links follow it, as they
+are on the same host; `NUXT_PUBLIC_APP_URL` is accepted only when it equals it, otherwise the
+container refuses to start:
 
 ```bash
 docker run --rm -p 8005:8005 \
-  -e NUXT_PUBLIC_SITE_URL=https://staging.ziptrigo.com \
-  -e NUXT_PUBLIC_APP_URL=https://app-staging.ziptrigo.com ziptrigo-landing
+  -e NUXT_PUBLIC_SITE_URL=https://staging.ziptrigo.com ziptrigo-landing
 ```
 
 The deployed containers get theirs from the compose file in the infra repository, and the staging
