@@ -11,7 +11,8 @@ set, and after `LEGACY_HOST_UNTIL` (the last day the old host works) has passed 
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from datetime import timezone as dt_timezone
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -26,9 +27,16 @@ class HostMove:
 
     @property
     def created_before(self) -> datetime:
-        """The instant anything created before is "from before the move": the start of
-        `moved_on` in the active zone."""
-        return timezone.make_aware(datetime.combine(self.moved_on, time.min))
+        """The instant anything created before is "from before the move": the end of `moved_on`
+        anywhere on Earth, i.e. midnight starting the next day in UTC-12.
+
+        It is the same instant for every viewer (not the viewer's own midnight), and it errs on the
+        side of counting: a code or link made on the day of the move, before the cutover, still
+        names the old host, and telling an owner about one made just after it costs nothing, while
+        missing one would leave a printed code to break silently.
+        """
+        tz = dt_timezone(timedelta(hours=-12))
+        return datetime.combine(self.moved_on + timedelta(days=1), time.min, tzinfo=tz)
 
 
 def legacy_host() -> str | None:

@@ -27,7 +27,7 @@ def _share_to_open(request: MaybeAuthenticatedHttpRequest, user) -> UUID | None:
 
 
 def _host_move_notice(user) -> dict | None:
-    """The banner for owners of tracked codes printed before the site changed host (issue #430),
+    """The banner for owners of tracked codes made on or before the day the site changed host (issue #430),
     or None: the notice is off, or none of the user's codes is older than the move. One query, and
     only while the notice is on."""
     move = host_move.notice()
@@ -43,7 +43,7 @@ def _host_move_notice(user) -> dict | None:
         return None
     return {
         'key': 'zt-host-move-qr',
-        'lead': f'QR codes printed before {format_date(move.moved_on)} point at {move.host}, '
+        'lead': f'QR codes made on or before {format_date(move.moved_on)} point at {move.host}, '
         f'which stops working on {format_date(move.until)}.',
         'text': 'Download them again and reprint them.',
     }

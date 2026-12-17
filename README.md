@@ -667,23 +667,40 @@ together with the infra nginx config).
   signed-out visitor with an empty response and `X-Accel-Redirect: /_website/`, and nginx serves the
   static website from that internal location. Both answers carry `Cache-Control: private, no-store`
   and `Vary: Cookie`, so Cloudflare never caches one visitor's `/` for another. Unset (local runs,
-  tests) `/` is the apps' home page for everyone, as before.
+  tests) `/` is the apps' home page for everyone, as before. Only `GET` and `HEAD` are answered
+  (anything else is a 405). nginx's `/_website/` location must **not** add `expires` or a
+  `Cache-Control` of its own, or the `private, no-store` above is overridden or doubled.
+- **Cutover checklist for `/`**: after the nginx change, `curl -sI https://staging.ziptrigo.com/`
+  signed out and then with `-H 'Cookie: sessionid=<a signed-in session>'` must each show
+  `Cache-Control: private, no-store` exactly once (no second, cacheable one, no `Expires`) and
+  `Vary: Cookie`. The signed-out answer is the website's home page, the other the apps' home.
+- **Everyone is signed out once.** Session cookies are host-only, so a session made on
+  `app.ziptrigo.com` is never sent to `ziptrigo.com`: every web user signs in again at the
+  cutover. A `?next=` address that names the old host is not honoured after sign-in (it falls back
+  to the home page).
 - **The old host** (`app.ziptrigo.com`, staging `app-staging.ziptrigo.com`) answers `308` to the new
   host for everything, `/go/`, `/s/` and `/api/` included, for three months, then goes away.
   Anything printed or shared before the move keeps working until then.
 - **`LEGACY_BASE_URLS`** (deployed prod `https://app.ziptrigo.com`, staging
   `https://app-staging.ziptrigo.com`) lists the old hosts. A link to one of them in stored text (a
-  task description, a note) is shown as a path on the current host, still finds its task, and a
+  task description, a note) is shown as the same address on the current host (absolute, so it also
+  works in an emailed description), still finds its task, and a
   short link can't point at an old host's `/s/` or `/go/`. Links the site builds (emails, share
   links, QR codes) use `BASE_URL` only.
 - **The notice**: with `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` (ISO dates) set,
-  the QR codes and Short URLs pages tell owners of codes and links made before the move to reprint
-  or share them again, until the old host stops forwarding.
+  the QR codes and Short URLs pages tell owners of codes and links made on or before the day of the move
+  (until the end of that day anywhere on Earth) to reprint or share them again, until the old host
+  stops forwarding. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
+  `LEGACY_BASE_URLS` entry, one equal to `BASE_URL`, one of the two dates missing or in the wrong
+  order, and a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`.
 - **Push notifications** belong to the browser's origin, so every subscription made on the old host
   is dead after the move. Right after deploying, run once per environment
-  `./manage.py push_forget_all` (add `--dry-run` to see the counts first, `--yes` to skip the
-  question): it deletes every subscription and leaves each affected user a notification asking them
-  to turn notifications on again (and to add the site to the Home Screen again on an iPhone).
+  `./manage.py push_forget_all --before <cutover>` (`<cutover>` is the instant of the switch, an ISO
+  datetime with an offset such as `2027-01-05T14:00:00+00:00`, or a date meaning the start of that
+  day in UTC; it is required; add `--dry-run` to see the counts first, `--yes` to skip the
+  question): it deletes only the subscriptions made before that instant (ones made on the new host
+  are kept) and leaves each user who lost their last one a notification asking them to turn
+  notifications on again (and to add the site to the Home Screen again on an iPhone).
 - Cleanup, three months after the move: remove the forward in nginx, then `LEGACY_BASE_URLS`,
   `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` from the env files.
 

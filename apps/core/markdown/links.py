@@ -13,6 +13,8 @@ import re
 from enum import StrEnum
 from urllib.parse import urlsplit
 
+from django.conf import settings
+
 from apps.core.hosts import legacy_authorities, site_authorities
 
 _SCHEME = re.compile(r'^([a-zA-Z][a-zA-Z0-9+.\-]*):')
@@ -48,11 +50,14 @@ def _is_same_site(href: str) -> bool:
     return _on_hosts(href, site_authorities())
 
 
-def site_relative_href(href: str) -> str:
-    """`href` as a site-relative path when it is on an old host (`LEGACY_BASE_URLS`), else as is.
+def current_host_href(href: str) -> str:
+    """`href` on the site's current host when it is on an old host (`LEGACY_BASE_URLS`), else as is.
 
-    `https://app.ziptrigo.com/todo/1234/?a=1#x` becomes `/todo/1234/?a=1#x`, so an old link stored
-    in a document opens on the site's current host. `BASE_URL`'s own host is left as written.
+    `https://app.ziptrigo.com/todo/1234/?a=1#x` becomes `<BASE_URL>/todo/1234/?a=1#x`, so an old
+    link stored in a document opens on the site's current host. It is absolute, not a bare path, on
+    purpose: the same rendered text is shown on pages and put into emails (a reminder's
+    description), where a relative `href` goes nowhere. `BASE_URL`'s own host is left as written.
+    Without a usable `BASE_URL` (no scheme or host) the site-relative path is the fallback.
     """
     if not _on_hosts(href, legacy_authorities()):
         return href
@@ -61,7 +66,14 @@ def site_relative_href(href: str) -> str:
     path = '/' + parts.path.lstrip('/\\')
     query = f'?{parts.query}' if parts.query else ''
     fragment = f'#{parts.fragment}' if parts.fragment else ''
-    return path + query + fragment
+    try:
+        base = urlsplit(getattr(settings, 'BASE_URL', ''))
+    except ValueError:
+        base = None
+    prefix = ''
+    if base is not None and base.scheme.lower() in ('http', 'https') and base.netloc:
+        prefix = f'{base.scheme.lower()}://{base.netloc}'
+    return prefix + path + query + fragment
 
 
 def classify_href(href: str) -> LinkKind | None:

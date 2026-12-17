@@ -722,7 +722,7 @@ python tests_e2e/ai/manage.py shell -c "import io, zipfile; from apps.core.model
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Open `/qr/`. | An amber notice above the search box: `QR codes printed before <moved date> point at app.ziptrigo.com, which stops working on <until date>.` and `Download them again and reprint them.`, with a **Dismiss** button. Both dates are in the account's date format (set the format to `dd/mm/yyyy` on the account page and reload to see it change). |
+| 1 | Open `/qr/`. | An amber notice above the search box: `QR codes made on or before <moved date> point at app.ziptrigo.com, which stops working on <until date>.` and `Download them again and reprint them.`, with a **Dismiss** button. Both dates are in the account's date format (set the format to `dd/mm/yyyy` on the account page and reload to see it change). |
 | 2 | Press **Dismiss**, then reload. | The notice disappears at once and stays hidden after the reload (remembered in the browser's `localStorage` under `zt-host-move-qr`). Clearing that storage key brings it back. |
 | 3 | Delete the tracked code (or age none of them: make `qa.other` open `/qr/` with no old tracked codes). | No notice: only a non-deleted tracked code made before the move counts; a plain text code and another user's code don't. |
 | 4 | Restart the server with `LEGACY_HOST_UNTIL=<yesterday>`, then again with none of the three variables. | No notice in either case. |

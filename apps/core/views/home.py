@@ -2,10 +2,12 @@ from django.conf import settings
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils.cache import patch_cache_control, patch_vary_headers
+from django.views.decorators.http import require_safe
 
 from apps.core.http import MaybeAuthenticatedHttpRequest
 
 
+@require_safe
 def home(request: MaybeAuthenticatedHttpRequest) -> HttpResponse:
     """The root page (issue #430): the apps' home for a signed-in user, the website for anyone else.
 
@@ -14,6 +16,9 @@ def home(request: MaybeAuthenticatedHttpRequest) -> HttpResponse:
     empty response whose `X-Accel-Redirect` names that internal nginx location, which serves the
     website's home page. With it empty (local runs, tests) everyone gets the apps' home page, as
     before, and no header is added.
+
+    Only `GET` and `HEAD` are answered (`require_safe`: anything else is a 405): nothing posts to `/`,
+    and nginx must only ever be handed a safe request by the accel branch.
 
     With it set, both answers say `Cache-Control: private, no-store` and `Vary: Cookie`: the same
     URL shows two different pages, and a shared cache (Cloudflare) must never hand one visitor's

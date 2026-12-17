@@ -1278,14 +1278,18 @@ def moved(settings):
     settings.LEGACY_BASE_URLS = ['https://old.example.com']
 
 
-def test_a_link_on_an_old_host_is_shown_as_a_path_on_this_one(moved):
+def test_a_link_on_an_old_host_is_shown_on_this_one(moved):
     html = render('[go](https://old.example.com/notes/abc/?a=1&b=2#top)')
-    assert html.strip() == '<p><a href="/notes/abc/?a=1&amp;b=2#top">go</a></p>'
+    assert html.strip() == (
+        '<p><a href="https://app.example.com/notes/abc/?a=1&amp;b=2#top">go</a></p>'
+    )
 
 
-def test_a_bare_old_url_keeps_its_text_but_points_at_the_path(moved):
+def test_a_bare_old_url_keeps_its_text_but_points_at_the_current_host(moved):
     html = render('see https://OLD.example.com/todo/9/')
-    assert html.strip() == '<p>see <a href="/todo/9/">https://OLD.example.com/todo/9/</a></p>'
+    assert html.strip() == (
+        '<p>see <a href="https://app.example.com/todo/9/">https://OLD.example.com/todo/9/</a></p>'
+    )
 
 
 def test_the_current_host_is_left_as_written(moved):
@@ -1294,12 +1298,13 @@ def test_the_current_host_is_left_as_written(moved):
 
 
 def test_a_bare_old_host_becomes_the_root(moved):
-    assert render('[go](https://old.example.com)').strip() == '<p><a href="/">go</a></p>'
+    html = render('[go](https://old.example.com)')
+    assert html.strip() == '<p><a href="https://app.example.com/">go</a></p>'
 
 
 def test_an_old_link_cannot_become_protocol_relative(moved):
     html = render('[go](https://old.example.com//evil.com/x)')
-    assert 'href="/evil.com/x"' in html and 'href="//' not in html
+    assert 'href="https://app.example.com/evil.com/x"' in html and 'href="//' not in html
 
 
 @pytest.mark.parametrize(
@@ -1328,6 +1333,13 @@ def test_a_task_url_on_an_old_host_is_a_task_reference(moved):
     assert extract_references(
         'https://old.example.com/todo/1234/ and #1300', task_url_path=TASK_PATH
     ) == [1234, 1300]
+
+
+def test_an_old_link_without_a_usable_base_url_falls_back_to_the_path(settings):
+    settings.BASE_URL = 'localhost'
+    settings.LEGACY_BASE_URLS = ['https://old.example.com']
+    html = render('[go](https://old.example.com/todo/9/)')
+    assert html.strip() == '<p><a href="/todo/9/">go</a></p>'
 
 
 def test_old_hosts_are_ignored_without_the_setting(settings):

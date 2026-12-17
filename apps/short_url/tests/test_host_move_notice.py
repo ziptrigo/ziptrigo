@@ -47,6 +47,16 @@ def test_it_shows_for_a_link_made_before_the_move(web, funded_user, moved):
     assert 'Share their new address instead.' in html
 
 
+def test_a_link_made_on_the_day_of_the_move_counts(web, funded_user, moved):
+    moved.HOST_MOVED_ON = timezone.localdate()
+    create_link(funded_user)
+
+    html = page(web)
+
+    assert MARKER in html
+    assert 'Short links made on or before' in html
+
+
 def test_a_disabled_link_counts_too(web, funded_user, moved):
     old_link(funded_user, status=LinkStatus.DISABLED)
 

@@ -433,9 +433,16 @@ before.
   `X-Accel-Redirect: <that path>`** and nginx serves the static website from its internal location. With it set,
   **both answers** carry `Cache-Control: private, no-store` and `Vary: Cookie` (Cloudflare must never serve one visitor's
   `/` to another); with it empty (the default) `/` is exactly today's page for everyone and no header is added. A
-  session cookie that names no session is a signed-out visitor. The acting middleware (it allows `core:home`), the terms
+  session cookie that names no session is a signed-out visitor. **Only `GET` and `HEAD` are answered** (`require_safe`:
+  any other method is a 405, so nothing but a safe request is ever handed to nginx; nothing posts to `/`).
+  **nginx's `/_website/` location must not add `expires` or a `Cache-Control` of its own**: the `private, no-store` set here has to
+  reach the client exactly once. Verify after the cutover with `curl -sI https://staging.ziptrigo.com/` signed out and with a session
+  cookie (AI case CORE-28 step 9): `Cache-Control: private, no-store` once, `Vary: Cookie`, no second cacheable header. The acting middleware (it allows `core:home`), the terms
   gate (a signed-in user who has to accept goes to the accept page; a visitor is never gated) and
   `TimezoneMiddleware` need no change; logging out redirects to `/` (`logout_page`), so it lands on the website.
+  **One-time sign-out:** session cookies are host-only, so every web user is signed out once at the cutover (a session made on
+  `app.ziptrigo.com` is never sent to `ziptrigo.com`), and a `?next=` URL naming the old host isn't honoured by
+  `accounts.views.redirects.redirect_target` (it only allows the request's own host), so such a sign-in lands on the home page.
   Tests: `apps/core/tests/test_home_page.py`, AI case CORE-28.
 - **Old hosts in stored text** (`settings.LEGACY_BASE_URLS`, comma-separated `scheme://host`, empty by default; deployed prod
   `https://app.ziptrigo.com`, staging `https://app-staging.ziptrigo.com`; `apps/core/hosts.py`: `site_authorities`,
@@ -448,13 +455,21 @@ before.
 - **The notice** (`HOST_MOVED_ON` and `LEGACY_HOST_UNTIL`, ISO dates, empty = off; a malformed one is `ImproperlyConfigured`;
   `apps/core/services/host_move.py`: `notice()` is None unless `LEGACY_BASE_URLS` and both dates are set and today, in the active
   zone, is not after `LEGACY_HOST_UNTIL`). While on, the QR codes dashboard (a non-deleted tracked code, `use_url_shortening`, made
-  before the start of `HOST_MOVED_ON`) and the Short URLs dashboard (a link not deleted, made before it) show a dismissible amber
+  on or before `HOST_MOVED_ON`) and the Short URLs dashboard (a link not deleted, made on or before it) show a dismissible amber
   banner (`core/partials/host_move_notice.html`, docs/ui-design 10.14; dismissal in `localStorage` under `zt-host-move-qr` /
   `zt-host-move-links`, so per browser; the dates in the user's format through `format_date`). One extra query per page while the notice is
-  on and none when it is off. Tests: `apps/qr_code/tests/test_host_move_notice.py`, `apps/short_url/tests/test_host_move_notice.py`,
+  on and none when it is off. **"On or before" is `HostMove.created_before`: the end of `HOST_MOVED_ON` anywhere on Earth** (midnight starting
+  the next day in UTC-12), the same instant for every viewer and not the viewer's own midnight: a code or link made on the day of the move,
+  before the cutover, still names the old host, and over-including one made just after costs nothing while missing one leaves a printed code to
+  break silently. Tests: `apps/qr_code/tests/test_host_move_notice.py`, `apps/short_url/tests/test_host_move_notice.py`,
   AI cases QR-45 and SU-36.
+- **System checks** (`apps/core/host_checks.py`, loaded in every process from `CoreConfig.ready()` like `push_checks`; Warnings only, since
+  `migrate` runs the checks): `core.W025` a `LEGACY_BASE_URLS` entry that isn't `http(s)://host` (it is ignored), `core.W026` an entry on
+  `BASE_URL`'s own host, `core.W027` only one of `HOST_MOVED_ON` / `LEGACY_HOST_UNTIL` set (the notice stays off), `core.W028`
+  `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`, `core.W029` a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`. Tests:
+  `apps/core/tests/test_host_checks.py`.
 - **Other**: the Google message for an unknown account reads "Create one at ziptrigo.com first."; push subscriptions
-  must be redone (see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
+  must be redone (`push_forget_all --before <cutover>`, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
   are infra/console changes. After the three months: remove the nginx forward, then `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and
   `LEGACY_HOST_UNTIL` from the env files (the code needs no change; the hosts helper and the notice then do nothing).
 
@@ -1925,10 +1940,14 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
   timeout).
 - **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead
   (its service worker can't answer a button: the relative `/push/action/` gets a cross-origin 308; it goes with the old host). Right after the
-  deploy run once per environment `./manage.py push_forget_all` (`--dry-run` for the counts, `--yes` to skip the question; without a terminal
-  it refuses unless `--yes`): one transaction deletes every `PushSubscription` and writes one in-app notice (source `core`, key
-  `core_push_moved`, "Turn notifications on again", url `/account/#push-settings`) per **active** user (`is_deliverable`) who had one; a
-  second run finds nothing and writes nothing. An iPhone user also has to add the site to the Home Screen again from the new host. Tests:
+  deploy run once per environment `./manage.py push_forget_all --before <cutover>` (`--before` is **required**, also with `--dry-run`: an ISO
+  8601 datetime with an offset, e.g. `2027-01-05T14:00:00+00:00`, or a date meaning the start of that day in UTC; a naive datetime or a
+  missing value is a `CommandError`; `--dry-run` for the counts, `--yes` to skip the question, without a terminal it refuses unless `--yes`).
+  It deletes only subscriptions **created before** that instant, so ones made on the new host (users who already turned notifications back on,
+  or a late or repeated run) are never deleted, and in the same transaction writes one in-app notice (source `core`, key `core_push_moved`,
+  "Turn notifications on again", url `/account/#push-settings`) per **active** user (`is_deliverable`) who lost a subscription **and has none
+  left**; a second run finds nothing and writes nothing. The dry run reports the subscriptions to delete, the newer ones kept and the users
+  that would be notified. An iPhone user also has to add the site to the Home Screen again from the new host. Tests:
   `apps/core/tests/test_push_forget_all.py`, AI case NOTIF-44.
 - **Not done**: no `pushsubscriptionchange` re-subscription in the worker, no per-user preferences,
   no JWT API, no push from `notify` (To-do reminders push on their own), no Declarative Web Push
@@ -2316,10 +2335,13 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   (the old hosts, issue #430), case-insensitive; a different port, a
   userinfo or a longer name like `app.example.com.evil.com` is another site) renders like a
   relative one, no `target`, no `rel`; its `href` is unchanged, **except on a legacy host, where it is
-  rewritten to the site-relative path** (`links.site_relative_href`, written once in
-  `renderer._anchor_open`: `https://app.ziptrigo.com/todo/1234/?a=1#x` is `<a href="/todo/1234/?a=1#x">`,
-  the link text, a bare autolinked URL included, untouched; leading slashes are collapsed so an old
-  `https://old//evil.com` never becomes the protocol-relative `//evil.com`). `task_number_from_href`
+  rewritten to the same path on the current host, absolute** (`links.current_host_href`, written once in
+  `renderer._anchor_open`: `https://app.ziptrigo.com/todo/1234/?a=1#x` is
+  `<a href="<BASE_URL>/todo/1234/?a=1#x">`, the link text, a bare autolinked URL included, untouched;
+  absolute rather than a bare path because the same rendered text is emailed, e.g. a reminder's
+  description, where a relative `href` goes nowhere; leading slashes are collapsed so an old
+  `https://old//evil.com` never becomes the protocol-relative `//evil.com`; with a `BASE_URL` that has
+  no scheme and host it falls back to the site-relative path). `task_number_from_href`
   recognises task URLs on legacy hosts too, so `extract_references` and To-do's `TaskReference` sync
   still find them. The URL is only what markdown-it's
   `normalizeLink` makes of it. **Bare URLs** (`parser._configure_linkify`): linkify-it's

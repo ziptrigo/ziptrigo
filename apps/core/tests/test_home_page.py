@@ -50,6 +50,9 @@ class TestWithoutTheSetting:
         assert 'Welcome to ZipTrigo' in response.content.decode()
         assert 'X-Accel-Redirect' not in response
 
+    def test_a_post_is_a_405(self, client):
+        assert client.post('/').status_code == 405
+
     def test_nothing_is_added_to_the_headers(self, client, user):
         client.force_login(user)
 
@@ -67,6 +70,20 @@ class TestWithTheSetting:
         assert response.status_code == 200
         assert response['X-Accel-Redirect'] == ACCEL
         assert response.content == b''
+
+    def test_head_is_handed_to_nginx_too(self, client, website):
+        response = client.head('/')
+
+        assert response.status_code == 200
+        assert response['X-Accel-Redirect'] == ACCEL
+
+    @pytest.mark.parametrize('method', ['post', 'put', 'patch', 'delete'])
+    def test_only_get_and_head_are_answered(self, client, website, method):
+        response = getattr(client, method)('/')
+
+        assert response.status_code == 405
+        assert 'X-Accel-Redirect' not in response
+        assert 'GET' in response['Allow'] and 'HEAD' in response['Allow']
 
     def test_a_signed_in_user_gets_the_apps_home(self, client, website, user):
         client.force_login(user)

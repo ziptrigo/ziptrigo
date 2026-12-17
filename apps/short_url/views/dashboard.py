@@ -122,7 +122,7 @@ def _list_context(request: AuthenticatedHttpRequest, parsed: ParsedFilters) -> d
 
 
 def _host_move_notice(user) -> dict | None:
-    """The banner for owners of links shared before the site changed host (issue #430), or None:
+    """The banner for owners of links made on or before the day the site changed host (issue #430), or None:
     the notice is off, or none of the user's links is older than the move. One query, and only
     while the notice is on."""
     move = host_move.notice()
@@ -135,7 +135,7 @@ def _host_move_notice(user) -> dict | None:
         return None
     return {
         'key': 'zt-host-move-links',
-        'lead': f'Short links shared before {format_date(move.moved_on)} as {move.host}/s/... '
+        'lead': f'Short links made on or before {format_date(move.moved_on)} ({move.host}/s/...) '
         f'stop working on {format_date(move.until)}.',
         'text': 'Share their new address instead.',
     }

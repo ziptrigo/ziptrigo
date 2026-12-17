@@ -3,13 +3,15 @@
 from datetime import timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.services.display_formats import set_display_formats
 from apps.qr_code.models import QRCode
 
-from .share_support import make_qrcode
+from .share_support import make_qrcode, make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -84,6 +86,16 @@ def test_codes_that_dont_point_at_the_old_host_dont_count(client, user, moved, f
     assert MARKER not in page(client, user)
 
 
+def test_a_code_made_on_the_day_of_the_move_counts(client, user, moved):
+    moved.HOST_MOVED_ON = timezone.localdate()
+    make_qrcode(user, use_url_shortening=True)
+
+    html = page(client, user)
+
+    assert MARKER in html
+    assert 'QR codes made on or before' in html
+
+
 def test_a_code_made_after_the_move_doesnt_count(client, user, moved):
     make_qrcode(user, use_url_shortening=True)
 
@@ -91,17 +103,12 @@ def test_a_code_made_after_the_move_doesnt_count(client, user, moved):
 
 
 def test_another_users_old_code_doesnt_count(client, user, moved):
-    from .share_support import make_user
-
     old_code(make_user())
 
     assert MARKER not in page(client, user)
 
 
-def test_it_costs_one_query_and_none_when_off(client, user, moved, django_assert_num_queries):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
+def test_it_costs_one_query_and_none_when_off(client, user, moved):
     old_code(user)
     client.force_login(user)
     url = reverse('qr_code:dashboard')

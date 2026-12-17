@@ -661,7 +661,7 @@ browser's time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Open `/links/`. | An amber notice above the tabs: `Short links shared before <moved date> as app.ziptrigo.com/s/... stop working on <until date>.` and `Share their new address instead.`, with **Dismiss**; dates in the account's date format. Searching and switching tabs (htmx) does not duplicate or remove it. |
+| 1 | Open `/links/`. | An amber notice above the tabs: `Short links made on or before <moved date> (app.ziptrigo.com/s/...) stop working on <until date>.` and `Share their new address instead.`, with **Dismiss**; dates in the account's date format. Searching and switching tabs (htmx) does not duplicate or remove it. |
 | 2 | Press **Dismiss** and reload. | Gone, and stays gone (`localStorage` key `zt-host-move-links`). |
 | 3 | Delete the only link, or make a new link (made after the move) with nothing older. | No notice: deleted links and links made after the move don't count. |
 | 4 | Restart with `LEGACY_HOST_UNTIL=<yesterday>`, then with none of the three variables. | No notice. |

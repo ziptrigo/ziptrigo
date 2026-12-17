@@ -426,18 +426,21 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 | 5 | Press **Logout** in the account menu. | You land on `/` (`302` to `/`); the following request is the signed-out answer of step 3. |
 | 6 | Sign in again, delete only the `sessionid` cookie's value (set it to a made-up one) and reload `/`. | Treated as signed out: the `X-Accel-Redirect` answer of step 3 (an unknown session never shows the apps' home). |
 | 7 | Open `/faq`, `/apps/`, `/sitemap.xml` on this server. | `404` from Django: these paths belong to the website, which nginx serves in a deployment; Django has no page there (`apps/core/tests/test_website_paths.py`). |
+| 8 | With the same server (setting on), `curl -si -X POST $BASE/` and `curl -si -X PUT $BASE/`. | `405` with `Allow: GET, HEAD`, no `X-Accel-Redirect` (only safe requests are handed to nginx). `curl -sI $BASE/` (HEAD) is `200` with `X-Accel-Redirect: /_website/`. |
+| 9 | **In a deployment (staging, not this server, which has no nginx):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public` from the `/_website/` location, and no `Expires`) and `Vary: Cookie`; the signed-out answer is the website's home page, the other the apps' home. This checks that the headers survive nginx's internal redirect; if one is wrong, fix the `/_website/` location (it must not add `expires` or its own `Cache-Control`). |
 
 ### CORE-29 Old host links in stored text (issue #430)
 
-**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as a path on the current host.
+**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email).
 **Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com` (and the usual `BASE_URL`); `qa.user` has a To-do task #1000 and a note.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | In the description of another task write `https://app.ziptrigo.com/todo/1000/` and `[old](https://app.ziptrigo.com/notes/)`, and save. | The bare address keeps showing its text `https://app.ziptrigo.com/todo/1000/` but is a task reference link (`href="/todo/1000/"`, clicking it stays on this server); the second link's `href` is `/notes/` (no new tab, no `rel`). Task #1000's page lists the other task under **Referenced by**. |
+| 1 | In the description of another task write `https://app.ziptrigo.com/todo/1000/` and `[old](https://app.ziptrigo.com/notes/)`, and save. | The bare address keeps showing its text `https://app.ziptrigo.com/todo/1000/` but is a task reference link (`href="/todo/1000/"`, clicking it stays on this server); the second link's `href` is `<BASE_URL>/notes/` (the server's own `BASE_URL`, absolute; no new tab, no `rel`). Task #1000's page lists the other task under **Referenced by**. |
 | 2 | Write `https://app.ziptrigo.com.evil.example/todo/1000/` and `https://app.ziptrigo.com:8443/x`. | Both are ordinary external links (new tab, `rel="noopener noreferrer nofollow ugc"`), not rewritten. |
 | 3 | Create a short link whose destination is `https://app.ziptrigo.com/s/abc`. | Refused like any address on this site's `/s/` or `/go/`: `destination` error, nothing created. |
 | 4 | Restart the server without `LEGACY_BASE_URLS` and reload the description. | The old-host links are ordinary external links again. |
+| 5 | (Before step 4, with a task due today and a reminder by email) put `[old](https://app.ziptrigo.com/notes/)` in its description and open the reminder email at `/__e2e__/mail/`. | The link in the email is `<BASE_URL>/notes/`, absolute: a bare `/notes/` would go nowhere in a mail client. |
 
 ## Out of scope
 

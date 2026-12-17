@@ -1,6 +1,6 @@
 """When the host move notice is on (issue #430), and the helpers that say which hosts are the site's."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from django.utils import timezone
@@ -47,21 +47,17 @@ def test_it_is_on_through_the_last_day_and_off_after_it(moved):
     assert host_move.notice() is None
 
 
-def test_created_before_is_the_start_of_the_day_it_moved(moved):
+def test_created_before_is_the_end_of_the_day_it_moved_anywhere_on_earth(moved):
     moved.HOST_MOVED_ON = date(2026, 12, 20)
 
     move = host_move.notice()
     assert move is not None
-    cutoff = move.created_before
 
-    assert (cutoff.year, cutoff.month, cutoff.day, cutoff.hour, cutoff.minute) == (
-        2026,
-        12,
-        20,
-        0,
-        0,
-    )
-    assert cutoff.tzinfo is not None
+    # Midnight starting 12/21 in UTC-12: 12:00 UTC on 12/21, whatever the viewer's zone.
+    assert move.created_before == datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+    assert move.created_before.utcoffset() == timedelta(hours=-12)
+    with timezone.override('Asia/Tokyo'):
+        assert move.created_before == datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
 
 
 def test_site_authorities_are_the_base_url_and_the_old_hosts(settings):
