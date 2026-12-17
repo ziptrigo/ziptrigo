@@ -12,7 +12,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test": "sh docker/40-site-urls.test.sh"
+    "test": "sh docker/40-site-urls.test.sh && node --test tests/"
   },
   "dependencies": {
     "@lucide/vue": "^1.90.0",
