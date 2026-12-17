@@ -79,7 +79,7 @@ def task_number_from_href(href: str, task_url_path: re.Pattern[str] | None) -> i
     """The task number a link points at, if it is a link to a task page.
 
     `task_url_path` is the caller's pattern for the task page's site-relative path, with a named
-    group `number` (e.g. `^/todo/(?P<number>[0-9]{1,9})/?$`); it has to match the whole path
+    group `number` (e.g. `^/todo/(?P<number>[1-9][0-9]{0,8})/?$`); it has to match the whole path
     (`fullmatch`). The link may be that path itself or an absolute URL with the host of
     `settings.BASE_URL` and that path; a query or fragment makes it an ordinary link. With no
     pattern nothing is a task link.

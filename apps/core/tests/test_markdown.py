@@ -338,7 +338,22 @@ def test_resolver_is_not_called_without_references():
 
 @pytest.mark.parametrize(
     'source',
-    ['#0', '#007', '#01', '#99999999999', 'ticket#1234', 'ticket#12', '# 12', '#12a', '#1-2'],
+    [
+        '#0',
+        '#007',
+        '#01',
+        '#99999999999',
+        'ticket#1234',
+        'ticket#12',
+        '# 12',
+        '#12a',
+        '#1-2',
+        '#1.5',
+        '#2,000',
+        '#3.x',
+        '#4;x',
+        '#5:x',
+    ],
 )
 def test_these_are_not_references(source):
     resolve = resolver({n: f'/todo/{n}/' for n in (0, 1, 7, 12, 1234, 99999999999)})
@@ -412,6 +427,7 @@ def test_a_hash_and_digits_without_a_space_is_no_heading():
         '#1234; ok',
         '#1234: ok',
         '#1234! #1234?',
+        'see #1234.\nnext',
         'a\n#1234',
         '- #1234',
         '# Heading #1234',

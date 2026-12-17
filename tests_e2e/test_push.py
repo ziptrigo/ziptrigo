@@ -176,7 +176,7 @@ async ({ source, status, body }) => {
     notification: {
       title: 'Water the plants',
       tag: 'todo-task-1',
-      data: { url: '/todo/1000/', action_url: '/push/action/', action_token: 'signed' },
+      data: { url: '/todo/12/', action_url: '/push/action/', action_token: 'signed' },
       close: () => { closed = true; },
     },
     waitUntil: (promise) => waits.push(promise),

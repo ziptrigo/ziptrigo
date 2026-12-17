@@ -15,12 +15,12 @@ def extract_references(
 ) -> list[int]:
     """The task numbers `markdown` mentions, once each, in order of appearance.
 
-    The very traversal `render` does to find what to hand its resolver: `#` plus 1 to 9 digits (no leading zero)
-    (not inside code or a link's text) and, when the caller passes `task_url_path` (its pattern
-    for a task page's site-relative path, with a named group `number`, as for `render`), links to
-    a task page, relative or absolute on the host of `settings.BASE_URL`. Without a pattern URLs
-    are never task references. Raises `ValueError('Document too long')` over
-    `MAX_MARKDOWN_CHARS`, and for a pattern with no `number` group.
+    The very traversal `render` does to find what to hand its resolver: `#` plus 1 to 9 digits (no
+    leading zero; not inside code or a link's text) and, when the caller passes `task_url_path`
+    (its pattern for a task page's site-relative path, with a named group `number`, as for
+    `render`), links to a task page, relative or absolute on the host of `settings.BASE_URL`.
+    Without a pattern URLs are never task references. Raises `ValueError('Document too long')`
+    over `MAX_MARKDOWN_CHARS`, and for a pattern with no `number` group.
     """
     check_profile(profile)
     check_length(markdown)

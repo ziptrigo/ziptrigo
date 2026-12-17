@@ -2168,8 +2168,8 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   or text share one contract; `normalize_for_search` takes plain text, not a document, and has none, and the
   checklist functions don't either (the caller has validated what it stored). `task_url_path` is
   the caller's `re.Pattern` for a task page's site-relative path, with a named group `number` and
-  matching the whole path (`fullmatch`; `^/todo/(?P<number>[0-9]{1,9})/?$` for the To-do app --
-  use `[0-9]`, not `\d`, which matches other scripts' digits); a pattern without the group is a
+  matching the whole path (`fullmatch`; `^/todo/(?P<number>[1-9][0-9]{0,8})/?$` for the To-do app --
+  use `[0-9]`, not `\d`, which matches other scripts' digits, and no leading zero, as the inline rule); a pattern without the group is a
   `ValueError`. **Core knows no task URL itself**: with `None`, URLs are never task references.
   `task_number_from_href(href, task_url_path)` (exported) is the function behind it, for a caller
   that needs the same recognition elsewhere. `extract_references(markdown, *, task_url_path=None)
@@ -2273,7 +2273,10 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   mapped to the URL each links to; a number missing from the result stays plain text. What counts
   as a mention: `#` plus 1 to 9 digits with no leading zero (`#0` and `#007` never; numbers start at 1, issue #431: a `# Heading` has a space, a reference has none, and a number the resolver doesn't know stays text) at the start
   of the text or after whitespace or one of `( [ { " ' , * _`, with the end of the text,
-  whitespace or one of `) ] } " ' , . ; : ! ? * _` right after (`references.task_reference`, an
+  whitespace or one of `) ] } " ' , . ; : ! ? * _` right after (`. , ; :` only when whitespace or the end of
+  the text follows them, so `#1.5`, `#2,000` and `#3.x` are text, while `#12.` ends a sentence; an
+  ordinary mention such as "Step #1" or "Order #5" in a description, a comment or an emailed body links when
+  the user has that task number: accepted, issue #431) (`references.task_reference`, an
   inline rule before `emphasis`, which is why `**#1234**` and `_#1234_` are references: it sees
   the raw `*`/`_`; never inside a code span or block, nor inside a link's text,
   `state.linkLevel`); and a bare or `[text](...)` link whose path matches the caller's

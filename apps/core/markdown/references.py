@@ -25,6 +25,9 @@ from .links import task_number_from_href
 _BEFORE = frozenset('([{"\',*_')
 #: Beside whitespace and the end of the text, what may come right after the digits.
 _AFTER = frozenset(')]}"\',.;:!?*_')
+#: Of those, the ones that also appear inside numbers and words (`#1.5`, `#2,000`, `#3.x`): they end
+#: a reference only when whitespace or the end of the text follows them.
+_PUNCTUATION = frozenset('.,;:')
 #: `env` key holding the caller's `re.Pattern` for a task page's path (see `links`).
 TASK_URL_PATH = 'task_url_path'
 _DIGITS = re.compile(r'[1-9][0-9]{0,8}')
@@ -49,6 +52,8 @@ def task_reference(state: StateInline, silent: bool) -> bool:
     if end < state.posMax:
         after = state.src[end]
         if not (after.isspace() or after in _AFTER):
+            return False
+        if after in _PUNCTUATION and end + 1 < state.posMax and not state.src[end + 1].isspace():
             return False
     if not silent:
         token = state.push('task_reference', '', 0)
