@@ -1,7 +1,7 @@
 <template>
   <header class="sticky top-0 z-50 border-b border-ziptrigo-ink/10 bg-ziptrigo-sage/80 backdrop-blur">
     <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
-      <NuxtLink to="/" class="flex items-center gap-3 rounded-md focus-ring">
+      <NuxtLink to="/" external class="flex items-center gap-3 rounded-md focus-ring">
         <img
           src="/ziptrigo_logo.webp"
           alt=""
@@ -18,6 +18,7 @@
           :key="item.to"
           class="rounded-md opacity-85 hover:opacity-100 focus-ring"
           :to="item.to"
+          :external="isHome(item.to)"
         >
           {{ item.label }}
         </NuxtLink>
@@ -60,6 +61,8 @@
           :key="item.to"
           class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring"
           :to="item.to"
+          @click="open = false"
+          :external="isHome(item.to)"
         >
           {{ item.label }}
         </NuxtLink>
@@ -81,6 +84,11 @@ const links = [
   { to: '/#why', label: 'Why ZipTrigo' },
   { to: '/faq', label: 'FAQ' },
 ]
+
+// A link to the home page is a real page load (`external`), never a client-side navigation: `/` is
+// answered by Django, which gives a signed-in visitor the apps' home, so clicking the logo must
+// behave like a reload. On the home page itself a `/#apps` link only scrolls.
+const isHome = (to: string) => to === '/' || to.startsWith('/#')
 
 const open = ref(false)
 

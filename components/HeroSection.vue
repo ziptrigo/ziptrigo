@@ -32,6 +32,7 @@
           </a>
           <NuxtLink
             to="/#apps"
+            external
             class="inline-flex items-center justify-center rounded-full border border-ziptrigo-ink/20 px-6 py-3 text-sm font-semibold transition hover:bg-ziptrigo-mist/30 focus-ring"
           >
             See the apps

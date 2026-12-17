@@ -8,6 +8,7 @@
     <div class="mt-8">
       <NuxtLink
         to="/"
+        external
         class="inline-flex items-center justify-center rounded-full bg-ziptrigo-ink px-6 py-3 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
       >
         Go to the home page
