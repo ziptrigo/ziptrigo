@@ -14,7 +14,11 @@ back to nginx, which serves this site's `index.html`. So the app links here (sig
 are on the same origin, and `robots.txt` disallows the apps' paths. A new top-level path on this site
 needs the nginx config in the infra repository **and** the guard test
 `apps/core/tests/test_website_paths.py` in `ziptrigo-apps` changed together. `app.ziptrigo.com`
-forwards to `ziptrigo.com` for a few months, then goes away.
+forwards to `ziptrigo.com` for a few months, then goes away. `/_website/` is reserved: it is the
+internal nginx location Django's `X-Accel-Redirect` hands signed-out visitors on `/` to, and must
+never become a page of this site. Links to `/` and `/#...` are real page loads (`external`), so
+Django chooses the home page each time, as it does on a reload. The build writes no
+`_payload.json` files (`experimental.payloadExtraction` is off), as nginx would not route them here.
 
 ## Requirements
 
@@ -93,8 +97,9 @@ docker run --rm -p 8005:8005 ziptrigo-landing
 Staging and production run the same image. It is built with the production URLs, and a container
 that sets `NUXT_PUBLIC_SITE_URL` rewrites it in its pages, sitemap and robots.txt when it starts
 (`docker/40-site-urls.sh`). It must be an origin, without a path. The apps' links follow it, as they
-are on the same host; `NUXT_PUBLIC_APP_URL` is accepted only when it equals it, otherwise the
-container refuses to start:
+are on the same host; a `NUXT_PUBLIC_APP_URL` that differs from it is ignored with a warning (an
+older compose file may still set one), never a reason to stop. `npm test` runs the script's test
+(`docker/40-site-urls.test.sh`):
 
 ```bash
 docker run --rm -p 8005:8005 \

@@ -11,7 +11,8 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "typecheck": "nuxt typecheck"
+    "typecheck": "nuxt typecheck",
+    "test": "sh docker/40-site-urls.test.sh"
   },
   "dependencies": {
     "@lucide/vue": "^1.90.0",

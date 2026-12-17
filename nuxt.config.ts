@@ -38,6 +38,13 @@ export default defineNuxtConfig({
     '/not-found': { noScripts: true },
   },
 
+  // No _payload.json files: the generated pages would preload them, but the host's nginx routes only
+  // this site's listed paths here (issue #430), so a payload URL would reach Django and 404. No page
+  // uses useAsyncData, so nothing needs one. (Nuxt warns about this at build time: expected.)
+  experimental: {
+    payloadExtraction: false,
+  },
+
   runtimeConfig: {
     public: {
       siteUrl,

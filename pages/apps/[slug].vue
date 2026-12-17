@@ -2,7 +2,7 @@
   <main v-if="app" id="main">
     <section class="mx-auto max-w-6xl px-6 pt-10 pb-12 sm:pt-14">
       <nav aria-label="Breadcrumb" class="text-sm">
-        <NuxtLink to="/#apps" class="inline-flex items-center gap-1 rounded-sm opacity-85 hover:opacity-100 focus-ring">
+        <NuxtLink to="/#apps" external class="inline-flex items-center gap-1 rounded-sm opacity-85 hover:opacity-100 focus-ring">
           <ArrowLeft class="h-4 w-4" aria-hidden="true" />
           All apps
         </NuxtLink>

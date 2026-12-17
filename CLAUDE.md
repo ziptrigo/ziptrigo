@@ -46,14 +46,21 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   goes to Django too, which hands a signed-out visitor back to nginx to serve our `index.html`. **A
   new top-level path on this site needs the infra nginx config and the guard test
   `apps/core/tests/test_website_paths.py` in `ziptrigo-apps` changed together**, and must not
-  collide with an app path (`server/routes/robots.txt.ts` lists the app paths it disallows). Links
-  to the apps are plain `<a href>` on the same origin (no `target="_blank"`). `app.ziptrigo.com`
-  only forwards here for a while.
+  collide with an app path (`server/routes/robots.txt.ts` lists the signed-in app paths it
+  disallows, and says why the public capability links are not in it). `/_website/` is reserved:
+  the internal nginx location of Django's `X-Accel-Redirect` for `/`, never a page of this site.
+  Links to the apps are plain `<a href>` on the same origin (no `target="_blank"`). Links to `/` or
+  `/#...` use `external` on `NuxtLink` (a real page load, so Django chooses the home page like on a
+  reload; the logo of a signed-in visitor must not stay on the marketing page). The build emits no
+  `_payload.json` (`experimental.payloadExtraction: false`): nginx routes only the listed paths
+  here, so a payload URL would reach Django. `app.ziptrigo.com` only forwards here for a while.
 - `composables/useSite.ts`: the site and app URLs (`NUXT_PUBLIC_SITE_URL`, `NUXT_PUBLIC_APP_URL`,
   which defaults to the site URL). Staging and prod run one image, built with the prod URL:
   `docker/40-site-urls.sh` rewrites it in the `.html`, `.xml` and `.txt` files when a container sets
   `NUXT_PUBLIC_SITE_URL` (the app URL is the same origin, so there is one replacement; a differing
-  `NUXT_PUBLIC_APP_URL` makes the container refuse to start). So take the URLs from `useSite()` or
+  `NUXT_PUBLIC_APP_URL` is ignored with a warning, never fatal, since an older compose file sets
+  one). `npm test` runs `docker/40-site-urls.test.sh`; keep the script portable (busybox and BSD
+  sed). So take the URLs from `useSite()` or
   the runtime config, never from `process.env` in code that ends up in a script, and keep the URL
   out of files of any other type.
 - `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
