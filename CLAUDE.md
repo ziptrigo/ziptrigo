@@ -89,7 +89,7 @@ apps/short_url/       Short URLs (issue #162): links with editable destinations,
                       tooling, one-off billing of its extras, dashboard/stats pages, the JWT API
                       (`/api/s/`) and the `admin/shorturl.py` CLI (see "Short URLs").
 apps/todo/            To-do (issue #161, foundation #178): tasks and subtasks with per-user numbers
-                      from 1000, labels, due dates in the user's time zone, task states and
+                      from 1, labels, due dates in the user's time zone, task states and
                       resolutions (#272), Today / Upcoming / All / Closed / Trash pages, task billing (a monthly free allowance, then a price),
                       projects (#314: a task is in at most one, sections, a manual order, archive and delete),
                       tasks added by email, image attachments shrunk to smaller WebP files (#403, see "To-do" >
@@ -2271,7 +2271,7 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   str]]` is called **once per render** (not at all when the document mentions no task) with every
   task number found, deduplicated, in order of appearance, and returns the numbers it recognises
   mapped to the URL each links to; a number missing from the result stays plain text. What counts
-  as a mention: `#` plus 4 to 9 digits (`#1` to `#999` never; numbers start at 1000) at the start
+  as a mention: `#` plus 1 to 9 digits with no leading zero (`#0` and `#007` never; numbers start at 1, issue #431: a `# Heading` has a space, a reference has none, and a number the resolver doesn't know stays text) at the start
   of the text or after whitespace or one of `( [ { " ' , * _`, with the end of the text,
   whitespace or one of `) ] } " ' , . ; : ! ? * _` right after (`references.task_reference`, an
   inline rule before `emphasis`, which is why `**#1234**` and `_#1234_` are references: it sees
@@ -6672,7 +6672,7 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
 - **Constants** (`apps/todo/limits.py`, re-exported by `services/limits.py`: the models need them
   and a model can't import the `services` package, whose `__init__` imports the models):
   `TITLE_MAX` 500, `DESCRIPTION_MAX` 20,000, `LABEL_NAME_MAX` 50, `LABEL_DESCRIPTION_MAX` 255,
-  `FIRST_TASK_NUMBER` 1000.
+  `FIRST_TASK_NUMBER` 1 (it was 1000, so that `#1` to `#999` were never references; issue #431 dropped that: `todo.0023` only changes `TodoAccount.next_task_number`'s default, a Python-side change with no SQL, so **existing accounts keep their counters** and only new accounts start at 1).
 - **Models.** `TodoSettings` (a `SingletonSettingsAdmin` singleton, `/admin/todo/todosettings/`):
   `free_tasks_per_month` (10), `task_price` (10 credits; 0 makes tasks free), `trash_days` (30),
   `max_open_tasks_per_user` (10,000, a hard cap on non-trashed open tasks) and `max_labels_per_user`
@@ -7728,7 +7728,7 @@ Issue #180 (`models/comment.py`, `models/reference.py`, `services/comments.py`,
   page and in the admin.
 - **References.** `services.references.extract_task_numbers(markdown)` is
   `apps.core.markdown.extract_references(markdown, task_url_path=TASK_URL_PATH)`: the very
-  traversal `render` does to find what to hand its resolver (`#` plus 4-9 digits not in code or a
+  traversal `render` does to find what to hand its resolver (`#` plus 1-9 digits with no leading zero, not in code or a
   link's text, and links to `/todo/<n>/`, site-relative or on `BASE_URL`'s host), once each, in
   order; a text over the Markdown size guard mentions nothing. (**Judgement call:** the issue wrote
   `extract_references(markdown)`; core knows no task URL, so, like `render`, it takes the caller's
@@ -8682,10 +8682,10 @@ Issue #181 (`services/search.py`, `services/filters.py`, `services/saved_filters
   restore). **Not searched:** deleted comments, comment revisions (they have no search column), tasks in the
   Trash, other users' tasks; completed tasks only with `include_completed`. A query is normalised the same
   way, so `Cão`, `cao` and `Pay the RENT!` find what they should. **The task number too:** a glob query
-  that is only a number (`1000` or `#1000`, ASCII digits, up to 9; `PreparedQuery.number`) also matches the
+  that is only a number (`12` or `#12`, ASCII digits, up to 9; `PreparedQuery.number`) also matches the
   task with exactly that number (`search_condition(pattern, number)`, so `filters.FilterParams.condition`
   and the saved-filter counts do as well), next to everything whose text contains it. It is an exact
-  match (`100` does not find #1000), not applied to wildcards, text around it or regex mode, and a task
+  match (`100` does not find #1000, and `1` does not find #12), not applied to wildcards, text around it or regex mode, and a task
   found only by its number has no snippet.
 - **Glob (the default) and regex.** `prepare_query(q, mode)` validates and compiles. In glob mode the query goes
   through `normalize_glob` (`normalize_for_search` except `*` and `?`, which stay wildcards; a separator next

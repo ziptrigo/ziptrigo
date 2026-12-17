@@ -81,8 +81,8 @@ instead), a real AI model.
 - `qa.user@example.com` creates far more than 10 tasks in this file (TODO-22 alone adds 51). **Before TODO-02**, as
   `qa.admin@example.com`, add **3,000** credits to `qa.user@example.com` with the credit adjustment tool, so no later
   case runs out; the cases that check balances use fresh accounts or `qa.broke@example.com`.
-- Cases run in order; later ones reuse tasks created earlier. Task numbers start at **1000** per user: the first
-  task created by `qa.user@example.com` is `#1000`.
+- Cases run in order; later ones reuse tasks created earlier. Task numbers start at **1** per user: the first
+  task created by `qa.user@example.com` is `#1`.
 - **Email** is real SMTP read back over IMAP: open `/__e2e__/mail/?to=<address>` and reload until the message
   arrives (up to a minute). Links in it are absolute (`http://localhost:8765/...`) and clickable; the HTML body is
   shown as source.
@@ -205,7 +205,7 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Go to `http://localhost:8765/todo/`. | Redirected to `/account/login/?next=/todo/`. |
-| 2 | Go to `/todo/upcoming/`, `/todo/all/`, `/todo/completed/`, `/todo/trash/`, `/todo/labels/`, `/todo/settings/`, `/todo/search/?q=rent`, `/todo/filters/`, `/todo/reminders/history/` and `/todo/1000/`. | Each redirects to the login page with its path in `next`. Nothing about any task is revealed. |
+| 2 | Go to `/todo/upcoming/`, `/todo/all/`, `/todo/completed/`, `/todo/trash/`, `/todo/labels/`, `/todo/settings/`, `/todo/search/?q=rent`, `/todo/filters/`, `/todo/reminders/history/` and `/todo/1/`. | Each redirects to the login page with its path in `next`. Nothing about any task is revealed. |
 | 3 | Sign in as `qa.user@example.com` / `QaE2e-Passw0rd!` from the `/todo/` redirect. | Lands on `/todo/today/` (`/todo/` sends you to the list chosen in Settings, Today by default; TODO-78). |
 
 ### TODO-02 Empty Today and navigation
@@ -227,10 +227,10 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Click **Add task** with the title empty. | The browser's own "fill out this field" prompt (the field is required); nothing is sent. |
-| 2 | Type `Write report`, set the date to today and Priority to **Priority 1**, click **Add task**. | The button shows a spinner and "Adding..." briefly. The task appears under "Today" with a red flag (Priority 1), a green "Today" date and `#1000` next to the title. The box is cleared (title empty, date empty, Priority None). The sidebar count beside Today becomes **1**; the free line reads "1 of 10 free tasks used this month." Record `T_REPORT`=1000. |
-| 3 | Add `Call dentist` with today's date and the time `10:30`. | Appears under Today with "Today 10:30 AM" (the Time box takes `10:30`, `10:30am` or `1030`). Count 2. `#1001`. |
-| 4 | Add `Overdue thing` with yesterday's date. | An **Overdue** section appears above Today with the task, its date in red ("<MM/DD>", and "(overdue)" for screen readers), and a **Reschedule overdue to today** button. Count 3. `#1002`. |
-| 5 | Add `Future thing` with the date 5 days from today. | It is not on Today. Count unchanged. `#1003`. |
+| 2 | Type `Write report`, set the date to today and Priority to **Priority 1**, click **Add task**. | The button shows a spinner and "Adding..." briefly. The task appears under "Today" with a red flag (Priority 1), a green "Today" date and `#1` next to the title. The box is cleared (title empty, date empty, Priority None). The sidebar count beside Today becomes **1**; the free line reads "1 of 10 free tasks used this month." Record `T_REPORT`=1. |
+| 3 | Add `Call dentist` with today's date and the time `10:30`. | Appears under Today with "Today 10:30 AM" (the Time box takes `10:30`, `10:30am` or `1030`). Count 2. `#2`. |
+| 4 | Add `Overdue thing` with yesterday's date. | An **Overdue** section appears above Today with the task, its date in red ("<MM/DD>", and "(overdue)" for screen readers), and a **Reschedule overdue to today** button. Count 3. `#3`. |
+| 5 | Add `Future thing` with the date 5 days from today. | It is not on Today. Count unchanged. `#4`. |
 | 6 | Type only a time (`9am`, then Tab: the box shows `9:00 AM`) with no date and a title `Time only`, click **Add task**. | A red message above the fields: "Time: A time needs a date." Nothing is added; what you typed stays. |
 | 7 | Type a title of 501 characters (paste), click **Add task**. | The browser stops it (`maxlength` 500) or a red "Title: ..." line appears; nothing is added. |
 | 8 | Reload the page. | The same tasks, in the same order: Overdue; then Today: `Write report`, `Call dentist` (undated-time ordering: date-only before timed, so Write report first). |
@@ -238,16 +238,16 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 ### TODO-04 The task page
 
 **Purpose:** every field of a task can be edited on its page.
-**Preconditions:** TODO-03 done (`Write report` is `#1000`).
+**Preconditions:** TODO-03 done (`Write report` is `#1`).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Click `Write report` in the list. | `/todo/1000/`: a back link "All tasks"; "#1000"; the title as a heading; then, in this order, a **Description** section with **Edit** and "No description."; the buttons **Complete**, **Close as won't do**, a state chip ("To do" with a chevron), **Postpone**, **Move to trash**; a **Details** section (an "Or type a date" box with the placeholder "Type a date... (every Monday at 9am)", then Date today, Time empty, Priority 1, "Add labels", **Repeat**, and no Save button: the details save themselves); **Reminders**; a **Subtasks** section with a "New subtask" box; and, at the bottom, **Attachments** and **Comments** (a **Referenced by** section sits between Subtasks and Attachments once another task mentions this one). |
+| 1 | Click `Write report` in the list. | `/todo/1/`: a back link "All tasks"; "#1"; the title as a heading; then, in this order, a **Description** section with **Edit** and "No description."; the buttons **Complete**, **Close as won't do**, a state chip ("To do" with a chevron), **Postpone**, **Move to trash**; a **Details** section (an "Or type a date" box with the placeholder "Type a date... (every Monday at 9am)", then Date today, Time empty, Priority 1, "Add labels", **Repeat**, and no Save button: the details save themselves); **Reminders**; a **Subtasks** section with a "New subtask" box; and, at the bottom, **Attachments** and **Comments** (a **Referenced by** section sits between Subtasks and Attachments once another task mentions this one). |
 | 2 | Click the pencil beside the title, change it to `Write the report`, press the check button. | The heading becomes `Write the report` (the whole panel re-renders; no page reload) and the browser tab title becomes `Write the report - To-do - ZipTrigo`. Press Escape (or the X) while editing instead: it cancels, and opening the editor again shows the saved title, not what you typed. |
 | 3 | Click **Edit** on the description. | A textarea (monospace) with a hint line listing the Markdown syntax (bold, italic, code, headings, lists, checklists, quotes, links, `#1234`). **Cancel** and **Save**. Type something extra and press **Cancel** or Escape: reopening shows the saved text. |
-| 4 | Enter `Plan:` then a blank line, then `- [ ] outline`, `- [ ] draft`, a blank line, `See #1001 and https://example.com and **bold**`; click **Save**. | The description renders: "Plan:", two unchecked boxes (outline, draft), "See" with `#1001` as a link, `https://example.com` as a link, **bold** in bold. |
+| 4 | Enter `Plan:` then a blank line, then `- [ ] outline`, `- [ ] draft`, a blank line, `See #2 and https://example.com and **bold**`; click **Save**. | The description renders: "Plan:", two unchecked boxes (outline, draft), "See" with `#2` as a link, `https://example.com` as a link, **bold** in bold. |
 | 5 | Click the `draft` checkbox. | It becomes checked without reloading the page. Click **Edit**: the text now reads `- [x] draft`. Cancel. Reload: still checked. |
-| 6 | Click the `#1001` link. | Opens `/todo/1001/` (`Call dentist`). Go back. |
+| 6 | Click the `#2` link. | Opens `/todo/2/` (`Call dentist`). Go back. |
 | 7 | Hover `https://example.com`; click it. | It opens in a new tab (`target=_blank`); close it. |
 | 8 | In Details, set the time to `14:00` (Tab), then Priority to **Priority 3**. | Each change saves at once, with no button: "Saving…" then "Saved" next to the fields, and the panel re-renders with the value. A reload keeps both. The list (open `/todo/`) shows a blue flag and "Today 2:00 PM" for the task. |
 | 9 | Clear the Date field (leave the time) and press Tab. | It saves at once: date and time are both empty afterwards (clearing the date clears the time). The task leaves Today. Set the date back to today (it saves on Tab). On a task with no date, typing a time first saves nothing and the status line says "Choose a date to save the time."; choosing a date then saves both. While a save is on its way, text typed into the Time box is kept. Typing in a field takes an earlier "Saved" away. |
@@ -266,7 +266,7 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | 1 | Click the circle beside `Call dentist`. | The row disappears from Today without a reload; the sidebar count drops by one. |
 | 2 | Open **Closed**. | `Call dentist` with a filled circle, struck through, a green "Done" pill and "Closed <date>". |
 | 3 | Click its filled circle (tooltip "Uncomplete"). | The row leaves Closed. Back on Today it is open again, as **To do**. |
-| 4 | Open `/todo/1001/` and click **Complete**. | The panel shows "Done <date, time>" in green and, instead of Complete/Postpone, a **Reopen** button, **Mark as won't do** and no state chip. Click **Reopen**: open again, as To do. |
+| 4 | Open `/todo/2/` and click **Complete**. | The panel shows "Done <date, time>" in green and, instead of Complete/Postpone, a **Reopen** button, **Mark as won't do** and no state chip. Click **Reopen**: open again, as To do. |
 
 ### TODO-06 Postpone and reschedule overdue
 
@@ -277,7 +277,7 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 |---|---|---|
 | 1 | On Today click the calendar-plus icon on `Write report`. | A menu: Tomorrow, Next week, Next weekend, and a "Pick a date" box with **Set**. |
 | 2 | Click **Tomorrow**. | The row leaves Today (count drops). In **Upcoming** it is under "Tomorrow, <MM/DD>" with "Tomorrow" as its badge and its time unchanged. |
-| 3 | From its page (`/todo/1000/`) use **Postpone > Next week**. | The date becomes the **next Monday after today** (a Monday today moves it 7 days). The panel shows it; the badge reads the weekday or "<MM/DD>". |
+| 3 | From its page (`/todo/1/`) use **Postpone > Next week**. | The date becomes the **next Monday after today** (a Monday today moves it 7 days). The panel shows it; the badge reads the weekday or "<MM/DD>". |
 | 4 | **Postpone > Next weekend**. | The date becomes the **next Saturday after today** (a Saturday today moves it 7 days). |
 | 5 | **Postpone**, type yesterday in the date box, **Set**. | No request is sent: "Choose <today> or later." stays under the box (red border, `aria-invalid`, announced politely) and the box takes focus; nothing changes. The calendar greys the past out (`min` = today). Clearing the box and pressing **Set** is refused too: "Enter a date." (the Postpone date is required, and its calendar has no Clear). **Escape** inside the open calendar closes only the calendar; a second Escape closes the menu. |
 | 5b | On a 375-px-wide screen open **Postpone** on a row near the right edge and the calendar button. | The 18rem calendar opens fully inside the screen (nothing cut off at the right edge). |
@@ -288,11 +288,11 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 ### TODO-07 Subtasks
 
 **Purpose:** subtasks are one level deep, ordered by hand, and closed with their parent after asking (TODO-46 has the dialog's other choices).
-**Preconditions:** TODO-04 done; open `/todo/1000/` (`T_PARENT`).
+**Preconditions:** TODO-04 done; open `/todo/1/` (`T_PARENT`).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | In **New subtask** type `Sub one` and click **Add**. Repeat for `Sub two` and `Sub three`. | Each appears in the Subtasks list (rows with a drag handle, circle, title, `#number`) and the panel re-renders. Record their numbers (`#1004`..`#1006` if nothing else was created). |
+| 1 | In **New subtask** type `Sub one` and click **Add**. Repeat for `Sub two` and `Sub three`. | Each appears in the Subtasks list (rows with a drag handle, circle, title, `#number`) and the panel re-renders. Record their numbers (`#5`..`#7` if nothing else was created). |
 | 2 | Open **All**. | `Write report` shows a subtask badge `0/3`; each subtask row shows "in Write report". |
 | 3 | Back on the task page, drag `Sub three`'s handle above `Sub one`. | The order changes at once. Reload: the order is kept. (Keyboard ordering is TODO-24.) |
 | 4 | Click the circle of `Sub one`. | It becomes a filled circle and stays in the list (struck through). The badge on All reads `1/3`. |
@@ -315,7 +315,7 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | 4 | Add a label with an empty name. | The browser's required prompt, or "Name: Name is required.". |
 | 5 | Click the pencil on `Work`, change the name to `Office`, the colour, and the description, then the check button. | The row updates. Escape or the X cancels an edit without saving. |
 | 6 | Drag `Errands` to the top. | The order changes and is kept after a reload. |
-| 7 | Open `/todo/1002/` (`Overdue thing`) and, in Details, open **Add labels**. | A panel lists the three labels as chips with checkboxes. Tick `Home` and `Office`: nothing is sent while the panel is open. Close it (click elsewhere or Escape): it saves, and the button reads "2 selected" afterwards and the chips are shown on the task's rows in every list. |
+| 7 | Open `/todo/3/` (`Overdue thing`) and, in Details, open **Add labels**. | A panel lists the three labels as chips with checkboxes. Tick `Home` and `Office`: nothing is sent while the panel is open. Close it (click elsewhere or Escape): it saves, and the button reads "2 selected" afterwards and the chips are shown on the task's rows in every list. |
 | 8 | Hover the `Home` chip in a list row. | The browser's native tooltip shows "Around the house" (nothing custom, nothing else). |
 | 9 | Open **Labels**. | `Home` and `Office` read "1 task". |
 | 10 | Click the trash icon on `Home`. | The shared confirmation dialog: "Are you sure you want to delete Home? 1 task uses it; they keep their other labels." Confirm. |
@@ -336,9 +336,9 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | 5 | Trash `Write report` (it has subtasks) from its page, then open **Trash**. | The parent and all of its subtasks are listed. Open the parent's page from there: it has no **Subtasks** section (they were trashed with it). |
 | 6 | Restore `Sub two` from the Trash. | A red message "Restore the parent task first."; it stays in the Trash. |
 | 7 | Restore the parent. | The parent and the subtasks that were trashed with it come back. |
-| 8 | Trash `Future thing` again, then click its delete-forever icon in the Trash. | A dialog "Delete forever" naming the task and "This can't be undone." Confirm: it is gone from the Trash with a message "Task deleted." Its number `#1003` is never reused: the next new task gets a higher number. |
+| 8 | Trash `Future thing` again, then click its delete-forever icon in the Trash. | A dialog "Delete forever" naming the task and "This can't be undone." Confirm: it is gone from the Trash with a message "Task deleted." Its number `#4` is never reused: the next new task gets a higher number. |
 | 9 | Open `/billing/credits/`. | The balance has not changed because of trashing or deleting (nothing is refunded). |
-| 10 | Open `/todo/1003/`. | A 404 page (the task is gone). |
+| 10 | Open `/todo/4/`. | A 404 page (the task is gone). |
 
 ### TODO-10 Sorting and the default order
 
@@ -366,7 +366,7 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Create 10 tasks (titles `Free 1` to `Free 10`) with the quick-add box. | All succeed; the free line counts up to "10 of 10 free tasks used this month."; the balance (`/billing/credits/`) is still 1,000. |
-| 2 | Create `Paid 1`. | It succeeds; the balance becomes **990**; the ledger has a line of -10 described "To-do: task #<number>" (`#1010`). |
+| 2 | Create `Paid 1`. | It succeeds; the balance becomes **990**; the ledger has a line of -10 described "To-do: task #<number>" (`#11`). |
 | 3 | Add a subtask under any task. | The balance becomes 980: subtasks count as tasks. |
 | 4 | Open **Settings**. | "**10 of 10** free tasks used this month." (never more than 10, although 12 tasks were created), the line "After that each task costs 10 credits.", and "Subtasks and every occurrence of a repeating task count. Credits are not refunded when a task is completed or deleted." A link "account page" for the time zone. |
 | 5 | Trash and delete forever `Paid 1`. | The balance is unchanged (980). Creating another task still costs 10 (the month's count never goes down): 970. |
@@ -377,14 +377,14 @@ Examples: `todoPick([{ name: 'photo.png', type: 'image/png', base64: PNG_A }])`,
 ### TODO-12 Access control
 
 **Purpose:** another user's tasks are invisible.
-**Preconditions:** `qa.user@example.com` has `#1000`; `qa.broke@example.com` has its own `#1000`.
+**Preconditions:** `qa.user@example.com` has `#1`; `qa.broke@example.com` has its own `#1`.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Logged in as `qa.broke@example.com`, open `/todo/1000/`. | Their own task `#1000` (numbers are per user), not `qa.user`'s. |
+| 1 | Logged in as `qa.broke@example.com`, open `/todo/1/`. | Their own task `#1` (numbers are per user), not `qa.user`'s. |
 | 2 | Open `/todo/9999/` and `/todo/1/`. | A 404 page for both. |
 | 3 | Open `/todo/labels/` and look for another user's labels. | Only your own labels. |
-| 4 | As `qa.user@example.com` write `#1000` in a description of a task. | The reference links to `qa.user`'s own task; as `qa.broke@example.com` a `#1500` that doesn't exist for them stays plain text. |
+| 4 | As `qa.user@example.com` write `#1` in a description of a task. | The reference links to `qa.user`'s own task; as `qa.broke@example.com` a `#500` that doesn't exist for them stays plain text. |
 
 ### TODO-13 Settings
 
@@ -419,7 +419,7 @@ reaches it (TODO-20 step 6); here it is set from the admin shell.
 |---|---|---|
 | 1 | Open `/admin/` and find the **To-do** section. | Entries (any order): Attachments, Comments, Inbound emails, Inbound messages, Labels, Recurrences, Reminder deliveries, Reminders, Saved filters, Tasks, To-do accounts, To-do settings (no "Deliverys"). |
 | 2 | Open **Tasks**. | A read-only list (user, number, title, state, resolution, due date, priority, charged credits, unpaid, source) with filters for state, resolution, priority, source, closed, trash and unpaid, and a search box (title, number, email). No "Add" button; opening a task shows no Save button; deleting is refused. |
-| 3 | Search `1000`. | The tasks numbered 1000 of every user. |
+| 3 | Search `1`. | The tasks numbered 1 of every user. |
 | 4 | Open **To-do settings**. | Straight to the one form: free tasks per month (10), task price (10), trash days (30), max open tasks per user (10000), max labels per user (200), max attachment bytes (52428800), max attachments per task (20), max inbound rows per day (500), each with its help text. Change the price to `0`, save; as `qa.user@example.com` the next task beyond the allowance costs nothing. Put it back to 10. |
 | 5 | Open **To-do accounts**. | One row per user who visited, with next task number, "Created this month", "Task creation blocked", stored bytes and "Storage frozen"; opening one shows its email address codes inline (code, active, created, retired), read-only. Filters for blocked and frozen. |
 
@@ -464,13 +464,14 @@ that has no comments.
 
 ### TODO-18 Task references
 
-**Purpose:** `#1234` and task URLs link to the task, and a task lists the tasks that mention it.
+**Purpose:** `#12` (any number from 1 to 9 digits) and task URLs link to the task, and a task lists the tasks that mention it.
+Numbers start at 1 (issue #431), so a reference is short (`#1`, `#12`); only a number of one of your own tasks becomes a link.
 **Preconditions:** logged in as `qa.user@example.com` with at least three tasks: `T_REPORT`, `T_CALL` and `T_LATE`
 (recorded earlier).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Edit the description of `T_CALL` to `Prepare for #<T_REPORT> and #999 and #8888.` and save. | The rendered description shows `#<T_REPORT>` as a link (green-ish task-ref link) to `/todo/<T_REPORT>/`; `#999` and `#8888` stay plain text (999 is below the first number, 8888 is no task of yours). |
+| 1 | Edit the description of `T_CALL` to `Prepare for #<T_REPORT> and #9999 and #8888 and #0 and #007.` and save. | The rendered description shows `#<T_REPORT>` as a link (green-ish task-ref link) to `/todo/<T_REPORT>/`; `#9999` and `#8888` stay plain text (no task of yours has those numbers), and so do `#0` and `#007` (a number has no leading zero and starts at 1). |
 | 2 | Open `/todo/<T_REPORT>/`. | A **Referenced by** section (between Subtasks and Attachments, above the Comments) lists `#<T_CALL> Call ...` as a link; no "in a comment". |
 | 3 | On `T_LATE`, add the comment `Related: http://localhost:8765/todo/<T_REPORT>/ and [that one](/todo/<T_REPORT>/)` (write the first address with the host you opened the site on: it must equal the server's base URL, e.g. `http://qr.localhost:8775` on a parallel server). | Both render as links to the task (the absolute one is not opened in a new tab). |
 | 4 | Open `T_REPORT`. | **Referenced by** now also lists `#<T_LATE> ...` followed by "in a comment"; the entries are ordered by task number. Clicking the `T_LATE` entry opens its page scrolled to that comment. |
@@ -478,7 +479,8 @@ that has no comments.
 | 6 | Edit the same comment to mention `#<T_REPORT>` again, then **Delete** it. Open `T_REPORT`. | The `T_LATE` entry is gone again (a deleted comment references nothing). **Restore** the comment: the entry returns. |
 | 7 | Move `T_CALL` to the trash. Open `T_REPORT`. | `T_CALL` is no longer listed. Restore it: it is listed again. |
 | 8 | On `T_REPORT`, add a comment `#<T_REPORT>` (itself). | It renders as a link to itself, but `T_REPORT`'s own **Referenced by** does not list `T_REPORT`. |
-| 9 | Log in as `qa.broke@example.com`, write `#<T_REPORT>` in a description of one of their tasks (they have no task with that number). | It stays plain text, and `qa.user`'s `T_REPORT` is unaffected. |
+| 9 | Log in as `qa.broke@example.com`, write in a description of one of their tasks the number of a `qa.user` task that is higher than any of theirs (for example `qa.user`'s newest task; they have no task with that number). | It stays plain text, and `qa.user`'s task is unaffected. |
+| 10 | As `qa.user@example.com` edit a description to `# Big heading` then a line `#<T_REPORT> next` (no space between `#` and the number). | `Big heading` renders as a level-1 heading (a space after `#` makes a heading) and `#<T_REPORT>` as a link, not a heading. |
 
 ### TODO-19 Repeating task, fixed schedule
 
@@ -572,7 +574,7 @@ matter): `Pay the rent` (priority 1, label `Home`, due in 2 days), `Walk the Cã
 | 15 | Search for something with more than 50 results (create 51 tasks named `bulk N` if needed) and open page 2 from the pager. | Page 2 loads in place with the rest, and the address bar shows `&page=2`; a reload shows the same page. |
 | 16 | In the results, complete a task with its circle. | The row stays in the list, shown as completed (a search keeps completed tasks it lists). |
 | 17 | Log in as `qa.broke@example.com` and search `rent`. | None of `qa.user`'s tasks appear. |
-| 18 | As `qa.user@example.com` search `1000` (then `#1000`). | The task numbered exactly `#1000` is listed (without a snippet unless its text contains `1000`), next to any task whose text contains "1000". Searching `100` finds no task by number (an exact match only), and `1000*` does not match by number either. |
+| 18 | As `qa.user@example.com` search `1` (then `#1`). | The task numbered exactly `#1` is listed (without a snippet unless its text contains `1`), next to any task whose text contains "1". Searching `11` finds no task by number unless one is numbered `11` (an exact match only), and `1*` does not match by number either. |
 
 ### TODO-23 Saved filters
 
@@ -650,7 +652,7 @@ never touch the seeded accounts.
 | 1 | On `/account/register/` create `qa.todo.<random>@example.com` (record it as `T2`), name `Todo Files`, password `TodoQa-4821!`. | The neutral "Check your email" page. |
 | 2 | Open `/__e2e__/mail/?to=<T2>` (reload until it arrives, up to a minute) and click the link of "Confirm your ZipTrigo account email"; press **Confirm my email**. | "Email Confirmed!". |
 | 3 | Sign in as `T2` and open `/todo/`. | Today is empty, "0 of 10 free tasks used this month.". The bell has the welcome notification; `/billing/credits/` shows 1,000 credits ("A gift for your new account"). `/account/` shows a Time zone: the browser's (saved by the first page after sign-in). |
-| 4 | Add `Files task` due today. Record its number as `T2_TASK` (`1000`). Open `/todo/1000/`. | Under the panel an **Attachments** section: a dashed drop zone "Drop files here, or" with an **Add files** button and "Up to 50.0 MB each, 20 per task. Stored files are billed by size, daily."; below it "No files attached.". Then **Comments**, whose add form has an **Attach files** button and "Up to 50.0 MB each; they count toward the task's 20 files and are billed by size, daily.". |
+| 4 | Add `Files task` due today. Record its number as `T2_TASK` (`1`). Open `/todo/1/`. | Under the panel an **Attachments** section: a dashed drop zone "Drop files here, or" with an **Add files** button and "Up to 50.0 MB each, 20 per task. Stored files are billed by size, daily."; below it "No files attached.". Then **Comments**, whose add form has an **Attach files** button and "Up to 50.0 MB each; they count toward the task's 20 files and are billed by size, daily.". |
 | 5 | Open **Settings**. | The "Files" section reads "No files stored." and "Files attached to your tasks are billed by size, once a day, at the same rate as the other products. Files on tasks in the trash are billed until the trash is emptied." |
 
 ### TODO-28 Attachments: upload, open in the browser or download
@@ -738,11 +740,11 @@ past its time is skipped and says so; a completed task's reminder is not sent.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Add `Email me <b>now</b>` due today at 23:30 (if it is later than 23:00 in your zone use tomorrow). Open it. Set the description to `Bring the **report** and #1000` and save. Record its number as `T2_MAIL`. | The default reminder "5 minutes before (in-app)" is listed. The title shows the angle brackets as text. |
+| 1 | Add `Email me <b>now</b>` due today at 23:30 (if it is later than 23:00 in your zone use tomorrow). Open it. Set the description to `Bring the **report** and #1` and save. Record its number as `T2_MAIL`. | The default reminder "5 minutes before (in-app)" is listed. The title shows the angle brackets as text. |
 | 2 | Remove that reminder (bin), then add **At time of task** with channel **Both**. | One reminder: "At time of task (both)", "Fires <date>, 11:30 PM". |
 | 3 | (shell step) `python tests_e2e/ai/manage.py shell -c "from datetime import timedelta; from django.utils import timezone; from apps.todo.models import Reminder; print(Reminder.objects.filter(task__user__email='<T2>', task__number=<T2_MAIL>).update(fire_at=timezone.now() - timedelta(minutes=1), sent_at=None))"` (prints `1`), then `python tests_e2e/ai/manage.py shell -c "from apps.todo.jobs import send_reminders; send_reminders()"`. | No error. |
 | 4 | As `T2` reload the page and open the bell. | A notification titled `Email me <b>now</b>` (as text, not bold) with "Due <Mon D, YYYY>, 11:30 PM" (the public wording: a notification is the same for everyone); clicking it opens `/todo/<T2_MAIL>/`. The reminder now says "Sent <date, time>"; **History** lists two rows, "In-app" and "Email", with the time sent, and "All reminder history". |
-| 5 | Open `/__e2e__/mail/?to=<T2>` (reload until it arrives). | One email "Reminder: Email me <b>now</b>". Text body: "Reminder: Email me <b>now</b>", "Due <Mon D, YYYY>, 11:30 PM (<your zone, e.g. Europe/Lisbon>)" (always this public wording, whatever the account's format), the description as written (`Bring the **report** and #1000`), "Open the task: http://localhost:8765/todo/<T2_MAIL>/" and the footer "You set this reminder on "Email me <b>now</b>". Change or remove it on the task page (...); your default for new tasks is in To-do settings (http://localhost:8765/todo/settings/)." In the HTML source the title is escaped (`&lt;b&gt;now&lt;/b&gt;`), **report** is `<strong>report</strong>` and `#1000` is plain text (no link). |
+| 5 | Open `/__e2e__/mail/?to=<T2>` (reload until it arrives). | One email "Reminder: Email me <b>now</b>". Text body: "Reminder: Email me <b>now</b>", "Due <Mon D, YYYY>, 11:30 PM (<your zone, e.g. Europe/Lisbon>)" (always this public wording, whatever the account's format), the description as written (`Bring the **report** and #1`), "Open the task: http://localhost:8765/todo/<T2_MAIL>/" and the footer "You set this reminder on "Email me <b>now</b>". Change or remove it on the task page (...); your default for new tasks is in To-do settings (http://localhost:8765/todo/settings/)." In the HTML source the title is escaped (`&lt;b&gt;now&lt;/b&gt;`), **report** is `<strong>report</strong>` and `#1` is plain text (no link). |
 | 6 | Click "Open the task", then the To-do settings link. | They open `/todo/<T2_MAIL>/` and `/todo/settings/` (signed in as `T2`). |
 | 7 | Open `/todo/reminders/history/` (Settings > **Reminder history**). | Heading "Reminder history", a back link "Settings", newest first: two rows `#<T2_MAIL> Email me <b>now</b>` (a link to the task), "In-app" and "Email", with the time. |
 | 8 | (shell step) Run the `send_reminders()` command again. | No new email, notification or history row (one delivery per firing). |

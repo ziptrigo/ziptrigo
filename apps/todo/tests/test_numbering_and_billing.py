@@ -1,4 +1,4 @@
-"""Task numbers (per user, from 1000, never reused) and what creating a task costs."""
+"""Task numbers (per user, from 1, never reused) and what creating a task costs."""
 
 from datetime import date, time
 
@@ -26,24 +26,38 @@ pytestmark = pytest.mark.django_db
 
 
 class TestNumbering:
-    def test_numbers_start_at_1000_and_count_up(self, user, config):
+    def test_numbers_start_at_1_and_count_up(self, user, config):
         first = create_task(user, title='One')
         second = create_task(user, title='Two')
 
         assert (first.number, second.number) == (FIRST_TASK_NUMBER, FIRST_TASK_NUMBER + 1)
-        assert FIRST_TASK_NUMBER == 1000
+        assert (first.number, second.number) == (1, 2)
+        assert FIRST_TASK_NUMBER == 1
+
+    def test_an_existing_account_keeps_its_counter(self, user, config):
+        """Accounts made when numbers started at 1000 keep counting from where they were (issue
+        #431): only the default of a new account changed, no data was touched."""
+        account = get_account(user)
+        account.next_task_number = 1234
+        account.save(update_fields=['next_task_number'])
+
+        first = create_task(user, title='One')
+        second = create_task(user, title='Two')
+
+        assert (first.number, second.number) == (1234, 1235)
+        assert get_account(user).next_task_number == 1236
 
     def test_numbers_are_per_user(self, user, other_user, config):
         create_task(user, title='Mine')
 
-        assert create_task(other_user, title='Theirs').number == 1000
+        assert create_task(other_user, title='Theirs').number == 1
 
     def test_a_trashed_or_purged_task_keeps_its_number_out_of_circulation(self, user, config):
         first = create_task(user, title='One')
         trash_task(first)
         first.delete()
 
-        assert create_task(user, title='Two').number == 1001
+        assert create_task(user, title='Two').number == 2
 
     def test_a_refused_creation_gives_the_number_back(self, user, config):
         """The whole creation is one transaction: a refusal rolls the allocation back too."""
@@ -51,7 +65,7 @@ class TestNumbering:
             for _ in range(5):
                 create_task(user, title='x')  # unfunded: the third costs 5
 
-        assert TodoAccount.objects.get(user=user).next_task_number == 1002
+        assert TodoAccount.objects.get(user=user).next_task_number == 3
         assert Task.objects.filter(user=user).count() == 2
 
     def test_allocation_locks_the_account_row(self, user, monkeypatch):
@@ -67,8 +81,8 @@ class TestNumbering:
         monkeypatch.setattr(QuerySet, 'select_for_update', recording)
         account = get_account(user)
 
-        assert allocate_number(account) == 1000
-        assert allocate_number(account) == 1001
+        assert allocate_number(account) == 1
+        assert allocate_number(account) == 2
         assert locked == ['TodoAccount', 'TodoAccount']
 
     def test_create_task_allocates_under_the_lock(self, user, config, monkeypatch):
@@ -89,7 +103,7 @@ class TestNumbering:
         account = get_account(user)
 
         assert get_account(user).pk == account.pk
-        assert account.next_task_number == 1000
+        assert account.next_task_number == 1
         assert account.default_due_time == time(9, 0)
         assert account.creation_blocked_at is None
 
@@ -110,7 +124,7 @@ class TestFreeAllowanceAndPrice:
         assert balance(funded_user) == 95
         transaction = funded_user.credit_transactions.latest('created_at')
         assert (transaction.amount, transaction.source) == (-5, 'todo')
-        assert transaction.description == 'To-do: task #1002'
+        assert transaction.description == 'To-do: task #3'
 
     def test_a_subtask_counts_too(self, funded_user):
         parent = create_task(funded_user, title='Parent')
@@ -194,7 +208,7 @@ class TestFreeAllowanceAndPrice:
         account.month_task_count = 2
         account.save()
 
-        assert charge_task_creation(account, config, number=1000, allow_unpaid=True) == (5, True)
+        assert charge_task_creation(account, config, number=1, allow_unpaid=True) == (5, True)
         assert account.creation_blocked_at is not None
 
 
@@ -244,7 +258,7 @@ class TestUnpaidTasks:
         descriptions = list(
             user.credit_transactions.filter(amount__lt=0).values_list('description', flat=True)
         )
-        assert sorted(descriptions) == ['To-do: task #1002', 'To-do: task #1003']
+        assert sorted(descriptions) == ['To-do: task #3', 'To-do: task #4']
 
     def test_a_partial_top_up_settles_what_it_covers_and_stays_blocked(
         self, user, config, django_capture_on_commit_callbacks
@@ -255,7 +269,7 @@ class TestUnpaidTasks:
         with django_capture_on_commit_callbacks(execute=True):
             add_credits(user, 7, description='Top-up', source='test')
 
-        first, second = Task.objects.filter(user=user, number__in=(1002, 1003)).order_by('number')
+        first, second = Task.objects.filter(user=user, number__in=(3, 4)).order_by('number')
         assert first.unpaid_at is None  # the oldest went first
         assert second.unpaid_at is not None
         assert balance(user) == 2

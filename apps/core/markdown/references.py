@@ -2,8 +2,10 @@
 
 Two parser rules, both inert until the renderer is given a resolver:
 
-* an inline rule that turns `#` plus 4 to 9 digits into a `task_reference` token (numbers start at
-  1000, so `#1` to `#999` are never references and stay text);
+* an inline rule that turns `#` plus 1 to 9 digits into a `task_reference` token (numbers start at
+  1, so there is no leading zero: `#0` and `#007` are never references and stay text). A heading
+  needs a space after its `#` (`# Title`), so `#12` and a heading never clash; whether a reference
+  becomes a link is the resolver's decision, and a number it does not know stays text;
 * a core rule, run after markdown-it's own `linkify`, that marks every link whose destination is a
   task page with `meta['task_number']`. What a task page's path looks like is the caller's
   knowledge: `render` puts its `task_url_path` pattern in `env[TASK_URL_PATH]`, and without one no
@@ -25,7 +27,7 @@ _BEFORE = frozenset('([{"\',*_')
 _AFTER = frozenset(')]}"\',.;:!?*_')
 #: `env` key holding the caller's `re.Pattern` for a task page's path (see `links`).
 TASK_URL_PATH = 'task_url_path'
-_DIGITS = re.compile(r'[0-9]{4,9}')
+_DIGITS = re.compile(r'[1-9][0-9]{0,8}')
 
 
 def task_reference(state: StateInline, silent: bool) -> bool:

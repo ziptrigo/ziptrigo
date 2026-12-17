@@ -19,6 +19,7 @@ from ..services import (
     edit_comment,
     extract_task_numbers,
     referenced_by,
+    render_markdown,
     resolver_for,
     restore_comment,
     restore_task,
@@ -57,12 +58,25 @@ class TestExtractTaskNumbers:
 
         assert extract_task_numbers(source) == [1001, 1002, 1003]
 
+    def test_short_numbers_are_references(self):
+        # Numbers start at 1 (issue #431): `#1` and `#12` are mentions like `#1234`.
+        assert extract_task_numbers('#1 then #12, #1 again and #123456789') == [1, 12, 123456789]
+
     def test_mixed_in_order_of_appearance(self):
         assert extract_task_numbers('#1002 [x](/todo/1001/) #1001') == [1002, 1001]
 
     @pytest.mark.parametrize(
         'source',
-        ['#999', '#12345678901', '`#1234`', '```\n#1234\n```', '[#1234](https://x.com)', ''],
+        [
+            '#0',
+            '#007',
+            '# 12',
+            '#12345678901',
+            '`#1234`',
+            '```\n#1234\n```',
+            '[#1234](https://x.com)',
+            '',
+        ],
     )
     def test_what_is_not_a_reference(self, source):
         assert extract_task_numbers(source) == []
@@ -77,10 +91,24 @@ class TestSyncOnTasks:
         return {n: make_task(user, number=n) for n in (1001, 1002, 1003)}
 
     def test_a_description_is_synced_on_create(self, funded_user):
-        first = create_task(funded_user, title='First')  # 1000
+        first = create_task(funded_user, title='First')  # 1
         second = create_task(funded_user, title='Second', description=f'about #{first.number}')
 
         assert pairs() == {(second.number, first.number, False)}
+
+    def test_the_first_tasks_of_a_new_account_are_short_references(self, funded_user):
+        # Numbers start at 1 (issue #431): `#1` links to the user's own first task, `#7` (no such
+        # task), `#0` and a heading's `# 1` stay text.
+        first = create_task(funded_user, title='First')
+        second = create_task(funded_user, title='Second', description='# Plan\n\nsee #1, #7 and #0')
+
+        assert (first.number, second.number) == (1, 2)
+        assert pairs() == {(2, 1, False)}
+        html = render_markdown(second.description, resolver_for(funded_user))
+        assert '<h1>Plan</h1>' in html
+        assert '<a href="/todo/1/" class="task-ref">#1</a>' in html
+        assert 'task-ref">#7' not in html and 'task-ref">#0' not in html
+        assert '#7' in html and '#0' in html
 
     def test_a_task_without_a_description_makes_no_rows(self, funded_user):
         create_task(funded_user, title='Plain')
