@@ -13,6 +13,8 @@
         </a>
     </div>
 
+    {% if host_move_notice %}{% include 'core/partials/host_move_notice.html' with notice=host_move_notice %}{% endif %}
+
     <!-- Search -->
     <div class="mb-8 flex items-center justify-between gap-4">
         <form method="get" class="relative flex-1">

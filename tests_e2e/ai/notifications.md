@@ -697,6 +697,20 @@ owner's session in another context; the bell empty of `Shared note` notices.
 | 4 | (shell step) Fail an export: mark one building, then `python tests_e2e/ai/manage.py shell -c "from apps.core.models import AccountExport; from apps.core.services.account_export import lifecycle; e = AccountExport.objects.latest('created_at'); AccountExport.objects.filter(pk=e.pk).update(status='building'); lifecycle.fail_export(e.pk, 'test')"`. | **Your data export could not be prepared**, body "Something went wrong, so we couldn't make your zip files." (no refund line: a data-only export is free). Its page says "We couldn't prepare your data." |
 | 5 | Dismiss and mark read as for any notice. | As NOTIF-02. |
 
+### NOTIF-44 Push moved host: "Turn notifications on again" (issue #430)
+
+**Purpose:** after the site moved, every push subscription (made on the old origin) is deleted and each active user who had one gets one notice (`manage.py push_forget_all`).
+**Preconditions:** push configured (NOTIF-19 to NOTIF-22 for how), `qa.user` and `qa.other` each with at least one subscription (turn notifications on, or create rows by shell); one deactivated user with a subscription.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `python tests_e2e/ai/manage.py push_forget_all --dry-run`. | `Dry run: N subscription(s) of M user(s); K active user(s) would be notified. Nothing changed.`; the subscriptions are all still there (admin: Push subscriptions). |
+| 2 | `python tests_e2e/ai/manage.py push_forget_all` and answer `n`. | `Nothing changed.` |
+| 3 | Run it again and answer `y` (or pass `--yes`). | `Deleted N subscription(s); notified K user(s).` The admin's Push subscriptions list is empty. |
+| 4 | As `qa.user` open the bell. | One notice **Turn notifications on again**, body `ZipTrigo moved to ziptrigo.com. Turn notifications on again on each device; if you added ZipTrigo to your Home Screen, add it again from ziptrigo.com.`; clicking it opens `/account/#push-settings`, where the section shows notifications **off**. |
+| 5 | Check the deactivated user and a user who never had a subscription (admin: Notifications). | No notice for either. |
+| 6 | Run the command again with `--yes`. | `There are no push subscriptions.` and still one notice per user. |
+
 ## Out of scope
 
 - Real inbound email to `todo+` addresses through SES (NOTIF-18 runs the same ingest on a local

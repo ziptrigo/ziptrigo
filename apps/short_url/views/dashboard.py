@@ -18,9 +18,12 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
 from apps.accounts.http import AuthenticatedHttpRequest
+from apps.core.datetime_format import format_date
 from apps.core.htmx import is_htmx
+from apps.core.services import host_move
 
 from ..forms import PAGE_SIZE, STATUS_TABS, ParsedFilters, parse_filters
+from ..models import LinkStatus, ShortLink
 from ..services import blocklist, destination_host, display_state, enable_costs
 from ..services.filters import filter_links, state_filter, visible_links
 from .common import render_page
@@ -118,13 +121,39 @@ def _list_context(request: AuthenticatedHttpRequest, parsed: ParsedFilters) -> d
     }
 
 
+def _host_move_notice(user) -> dict | None:
+    """The banner for owners of links shared before the site changed host (issue #430), or None:
+    the notice is off, or none of the user's links is older than the move. One query, and only
+    while the notice is on."""
+    move = host_move.notice()
+    if move is None:
+        return None
+    shared_before = ShortLink.objects.filter(
+        owner=user, created_at__lt=move.created_before
+    ).exclude(status=LinkStatus.DELETED)
+    if not shared_before.exists():
+        return None
+    return {
+        'key': 'zt-host-move-links',
+        'lead': f'Short links shared before {format_date(move.moved_on)} as {move.host}/s/... '
+        f'stop working on {format_date(move.until)}.',
+        'text': 'Share their new address instead.',
+    }
+
+
 @login_required
 @require_GET
 @ensure_csrf_cookie
 def dashboard(request: AuthenticatedHttpRequest) -> HttpResponse:
     parsed = parse_filters(request)
     context = _list_context(request, parsed)
-    context.update({'tags': owner_tags(request), 'form_values': parsed.params})
+    context.update(
+        {
+            'tags': owner_tags(request),
+            'form_values': parsed.params,
+            'host_move_notice': _host_move_notice(request.user),
+        }
+    )
     return render_page(request, 'short_url/dashboard.html', context)
 
 

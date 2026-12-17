@@ -18,7 +18,7 @@ from markdown_it.utils import EnvType, OptionsDict
 from .highlight import highlighted
 from .images import IMAGES, ImageInfo, image_id_of
 from .inline_text import inline_text
-from .links import LinkKind, classify_href
+from .links import LinkKind, classify_href, site_relative_href
 
 #: `env` key holding `{number: url}` from the caller's reference resolver.
 TASK_URLS = 'task_urls'
@@ -44,7 +44,7 @@ def _anchor_open(href: str, number: int | None, env: EnvType) -> str | None:
     if number is not None and (url := _task_url(number, env)) is not None:
         return f'<a href="{escapeHtml(url)}" class="task-ref">'
     kind = classify_href(href)
-    target = escapeHtml(href)
+    target = escapeHtml(site_relative_href(href) if kind is LinkKind.SAME_SITE else href)
     if kind is LinkKind.EXTERNAL:
         return f'<a href="{target}" target="_blank" rel="noopener noreferrer nofollow ugc">'
     if kind is LinkKind.MAIL:

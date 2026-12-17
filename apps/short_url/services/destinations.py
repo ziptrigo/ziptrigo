@@ -26,6 +26,8 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
+from apps.core.hosts import site_hostnames
+
 from .errors import field_error
 
 MAX_LENGTH = 2048
@@ -104,8 +106,9 @@ def _resolved_path(path: str) -> str:
 
 
 def _loops_back(host: str, path: str) -> bool:
-    own_host = (urlsplit(settings.BASE_URL).hostname or '').lower()
-    if not own_host or host != own_host:
+    # The site's host and the old ones that still forward (issue #430): a link to an old host's
+    # `/s/` or `/go/` loops back through the redirect just the same.
+    if not host or host not in site_hostnames():
         return False
     resolved = _resolved_path(path)
     for prefix in (settings.SHORT_URL_PATH, settings.QR_CODE_REDIRECT_PATH):

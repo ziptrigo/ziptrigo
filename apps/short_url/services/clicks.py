@@ -40,6 +40,7 @@ from django.db.models import F, Q
 from django.http import HttpRequest
 from django.utils import timezone as dj_timezone
 
+from apps.core.hosts import site_hostnames
 from apps.core.ratelimit import normalize_ip_for_key
 from apps.core.services.client_ip import client_ip
 
@@ -71,10 +72,8 @@ def visitor_hash(ip: str | None, day: date) -> str:
 
 def _own_hosts(request: HttpRequest) -> set[str]:
     hosts = {(urlsplit(f'//{request.get_host()}').hostname or '').lower()}
-    base = urlsplit(settings.BASE_URL).hostname
-    if base:
-        hosts.add(base.lower())
-    return hosts
+    # `BASE_URL`'s host and the old ones (issue #430): a visit that came from our own pages.
+    return hosts | site_hostnames()
 
 
 def referrer_host(request: HttpRequest) -> str:

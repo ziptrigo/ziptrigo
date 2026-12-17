@@ -57,6 +57,12 @@ class TestExtractTaskNumbers:
 
         assert extract_task_numbers(source) == [1001, 1002, 1003]
 
+    def test_task_urls_on_an_old_host_count_too(self, settings):
+        settings.BASE_URL = 'https://ziptrigo.example.com'
+        settings.LEGACY_BASE_URLS = ['https://app.example.com']
+
+        assert extract_task_numbers('https://app.example.com/todo/1001/ #1002') == [1001, 1002]
+
     def test_mixed_in_order_of_appearance(self):
         assert extract_task_numbers('#1002 [x](/todo/1001/) #1001') == [1002, 1001]
 

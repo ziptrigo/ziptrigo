@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.integration]
 URL = '/api/auth/google'
 CLIENT_ID = 'web-client.apps.googleusercontent.com'
 SUB = '1098765432109876543210'
-NO_ACCOUNT = 'No ZipTrigo account uses this Google account. Create one at app.ziptrigo.com first.'
+NO_ACCOUNT = 'No ZipTrigo account uses this Google account. Create one at ziptrigo.com first.'
 INVALID = 'Invalid or expired Google token.'
 
 

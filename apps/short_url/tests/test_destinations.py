@@ -205,3 +205,25 @@ class TestApplyUtm:
     def test_an_unknown_parameter_is_a_programming_error(self):
         with pytest.raises(ValueError):
             apply_utm(self.url, ref='x')
+
+
+@pytest.mark.parametrize(
+    'given',
+    [
+        'https://old.example.test/s/abc',
+        'https://OLD.example.test/go/abc12345',
+        'https://old.example.test/x/../s/abc',
+    ],
+)
+def test_loops_through_an_old_host_are_refused_too(settings, given):
+    settings.LEGACY_BASE_URLS = ['https://old.example.test']
+    with pytest.raises(ValidationError) as caught:
+        validate_destination(given)
+    assert 'destination' in caught.value.message_dict
+
+
+def test_an_old_host_is_not_special_without_the_setting(settings):
+    settings.LEGACY_BASE_URLS = []
+    assert validate_destination('https://old.example.test/s/abc')
+    settings.LEGACY_BASE_URLS = ['https://old.example.test']
+    assert validate_destination('https://old.example.test/links/')
