@@ -3,6 +3,7 @@
 
 {% block title %}{{ transfer.display_name }} - ZipTrigo{% endblock %}
 
+{% block extra_head %}<meta name="robots" content="noindex">{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="{% static 'file_transfer/css/message.css' %}">{% endblock %}
 {% block site_header %}{% endblock %}
 {% block before_footer %}{% include 'file_transfer/partials/powered_by.html' %}{% endblock %}

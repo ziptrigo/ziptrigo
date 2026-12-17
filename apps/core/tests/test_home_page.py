@@ -71,6 +71,16 @@ class TestWithTheSetting:
         assert response['X-Accel-Redirect'] == ACCEL
         assert response.content == b''
 
+    def test_a_signed_out_visit_without_a_cookie_costs_no_query(
+        self, client, website, django_assert_num_queries
+    ):
+        # Every signed-out visit to the site's root goes through gunicorn after the move (#430);
+        # the infra runbook relies on it costing no database work.
+        with django_assert_num_queries(0):
+            response = client.get('/')
+
+        assert response['X-Accel-Redirect'] == ACCEL
+
     def test_head_is_handed_to_nginx_too(self, client, website):
         response = client.head('/')
 

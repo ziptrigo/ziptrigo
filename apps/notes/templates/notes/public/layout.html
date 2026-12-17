@@ -3,8 +3,8 @@
 
 {% comment %} Shared by the shared note pages: no sidebar, a `noindex` meta (the headers say so too), the note styles and the scripts
    of the rendered note (checklist boxes, a Copy button on each code block) and of the editor. {% endcomment %}
+{% block extra_head %}<meta name="robots" content="noindex">{% endblock %}
 {% block extra_css %}
-<meta name="robots" content="noindex">
 <link rel="stylesheet" href="{% static 'notes/css/notes.css' %}">
 {% endblock %}
 

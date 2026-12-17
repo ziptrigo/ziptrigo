@@ -101,6 +101,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # `X-Robots-Tag: noindex` on every answer under `NOINDEX_PATH_PREFIXES`, errors and redirects
+    # included, so it sits outside CommonMiddleware and CSRF (issue #430).
+    'apps.core.middleware.NoindexPathsMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -145,6 +148,11 @@ TIMEZONE_MIDDLEWARE_SKIP_PREFIXES = (
     '/manifest.webmanifest',
     '/push/action/',
 )
+
+# Public capability-link pages: every answer under these prefixes (404s, CSRF refusals,
+# redirects and 500s too) says `X-Robots-Tag: noindex, nofollow`, because the website's
+# robots.txt leaves them crawlable so crawlers see it (issue #430). `NoindexPathsMiddleware`.
+NOINDEX_PATH_PREFIXES = ('/t/',)
 
 ROOT_URLCONF = 'config.urls'
 

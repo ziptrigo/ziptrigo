@@ -2,6 +2,10 @@
 `transfer/` prefix (spec section 4): `/t/<slug>/`. Short and memorable, like `/go/<code>` for QR
 codes (`apps/qr_code/redirect_urls.py`) -- this is the link that goes out in emails. The anonymous
 manage link (spec section 6) lives here too, for the same reason.
+
+Every answer under `/t/` (these routes' and the ones no view returns: a raised 404, a CSRF refusal, the
+slash redirect, a 500) gets `X-Robots-Tag: noindex, nofollow` from `apps.core.middleware.
+NoindexPathsMiddleware` (issue #430), so a new route here needs nothing; plain `django.urls.path` is used.
 """
 
 from django.urls import path
@@ -23,6 +27,7 @@ from .views import (
 from .views import manage as manage_views
 
 app_name = 't'
+
 
 urlpatterns = [
     path('t/<str:slug>/', download_page, name='download'),
