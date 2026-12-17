@@ -396,7 +396,7 @@ def _exports(context: registry.ExportContext) -> Iterator[registry.Record]:
 TASK_SCHEMA = s.obj(
     {
         'id': s.uuid(),
-        'number': s.integer(description='Yours, from 1000: what `#1234` and the task page name.'),
+        'number': s.integer(description='Yours, from 1: what `#1234` and the task page name.'),
         'title': s.string(description='Inline Markdown, as you typed it.'),
         'description': s.string(description='Markdown.'),
         'priority': s.integer(description='0 none, 1 highest to 3.'),

@@ -74,7 +74,7 @@ class TaskRefSchema(Schema):
 class TaskSchema(Schema):
     """One task, as every task endpoint returns it.
 
-    `number` is the user's own (from 1000) and what the other endpoints take; `id` is the row's
+    `number` is the user's own (from 1) and what the other endpoints take; `id` is the row's
     UUID. `description_html` is the Markdown description rendered and sanitised, with `#1234` and
     task URLs linked. The due date and time are the owner's local date and wall-clock time; `due_at`
     is the UTC instant they mean (a date-only task is due at the account's default due time).

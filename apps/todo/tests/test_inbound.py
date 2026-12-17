@@ -122,7 +122,7 @@ class TestAcceptedTask:
         assert task.description == 'Two litres, **semi-skimmed**.'
         assert task.source == TaskSource.EMAIL
         assert task.due_date is None
-        assert task.number >= 1000
+        assert task.number == 1
         assert task.unpaid_at is None
 
     def test_the_inbound_object_is_deleted(self, deliver, inbox, fake_storage):

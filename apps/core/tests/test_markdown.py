@@ -332,16 +332,84 @@ def test_resolver_is_called_once_with_deduplicated_numbers_in_order():
 
 def test_resolver_is_not_called_without_references():
     resolve = resolver(TASKS)
-    render('nothing to see, #12 and #999', reference_resolver=resolve)
+    render('nothing to see, # 12 and 999 and #0', reference_resolver=resolve)
     assert resolve.calls == []
 
 
-@pytest.mark.parametrize('source', ['#999', '#1', '#12', '#0', '#99999999999', 'ticket#1234'])
+@pytest.mark.parametrize(
+    'source',
+    [
+        '#0',
+        '#007',
+        '#01',
+        '#99999999999',
+        'ticket#1234',
+        'ticket#12',
+        '# 12',
+        '#12a',
+        '#1-2',
+        '#1.5',
+        '#2,000',
+        '#3.x',
+        '#4;x',
+        '#5:x',
+    ],
+)
 def test_these_are_not_references(source):
-    resolve = resolver({n: f'/todo/{n}/' for n in (1, 12, 999, 1234, 99999999999)})
+    resolve = resolver({n: f'/todo/{n}/' for n in (0, 1, 7, 12, 1234, 99999999999)})
     html = render(source, reference_resolver=resolve)
     assert 'task-ref' not in html
     assert resolve.calls == []
+
+
+@pytest.mark.parametrize('number', [1, 9, 12, 999, 1000])
+def test_short_numbers_are_references_when_the_resolver_knows_them(number):
+    # Numbers start at 1 (issue #431): `#1` and `#12` are references like `#1234`.
+    resolve = resolver({number: f'/todo/{number}/'})
+    html = render(f'See #{number}.', reference_resolver=resolve)
+    assert html.strip() == (f'<p>See <a href="/todo/{number}/" class="task-ref">#{number}</a>.</p>')
+    assert resolve.calls == [[number]]
+
+
+def test_a_short_number_the_resolver_omits_stays_text():
+    resolve = resolver({12: '/todo/12/'})
+    html = render('#5 and #12', reference_resolver=resolve)
+    assert resolve.calls == [[5, 12]]
+    assert html.strip() == '<p>#5 and <a href="/todo/12/" class="task-ref">#12</a></p>'
+
+
+def test_short_references_work_at_the_start_of_a_line_and_in_lists():
+    resolve = resolver({1: '/todo/1/', 2: '/todo/2/'})
+    html = render('#1 first\n\n- #2', reference_resolver=resolve)
+    assert html.count('class="task-ref"') == 2
+    assert '<h1' not in html
+
+
+@pytest.mark.parametrize(
+    ('source', 'tag'),
+    [
+        ('# 12', 'h1'),
+        ('# Heading', 'h1'),
+        ('## 12 things', 'h2'),
+        ('# Heading #12', 'h1'),
+    ],
+)
+def test_a_heading_needs_a_space_after_its_hash(source, tag):
+    # `# Heading` and `#12` do not clash: a heading has a space, a reference does not.
+    resolve = resolver({12: '/todo/12/'})
+    html = render(source, reference_resolver=resolve)
+    assert f'<{tag}>' in html
+    if source.endswith('#12'):
+        assert '<a href="/todo/12/" class="task-ref">#12</a>' in html
+    else:
+        assert 'task-ref' not in html
+        assert resolve.calls == []
+
+
+def test_a_hash_and_digits_without_a_space_is_no_heading():
+    html = render('#12 is not a heading')
+    assert '<h1' not in html
+    assert html.strip() == '<p>#12 is not a heading</p>'
 
 
 @pytest.mark.parametrize(
@@ -359,6 +427,7 @@ def test_these_are_not_references(source):
         '#1234; ok',
         '#1234: ok',
         '#1234! #1234?',
+        'see #1234.\nnext',
         'a\n#1234',
         '- #1234',
         '# Heading #1234',
@@ -1018,6 +1087,7 @@ def test_plain_text_goes_through_normalize_as_the_spec_example():
 
 def test_extract_references_lists_each_number_once_in_order():
     assert extract_references('see #1002, #1001 and #1002 again; also #1003') == [1002, 1001, 1003]
+    assert extract_references('#12, then #1 and #12, not # 5 or #0') == [12, 1]
     assert extract_references('nothing here') == []
     assert extract_references('') == []
 
@@ -1025,9 +1095,10 @@ def test_extract_references_lists_each_number_once_in_order():
 @pytest.mark.parametrize(
     'source',
     [
-        '#999',
-        '#12',
-        '`#1234`',
+        '#0',
+        '#007',
+        '# 12',
+        '`#12`',
         '```\n#1234\n```',
         '[#1234](https://example.com)',
         'a#1234',

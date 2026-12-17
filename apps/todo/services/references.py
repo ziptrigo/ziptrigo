@@ -28,7 +28,7 @@ from ..models import Comment, Task, TaskReference
 logger = logging.getLogger(__name__)
 
 #: What a task page's path looks like (`todo:task`), for links written as URLs.
-TASK_URL_PATH = re.compile(r'^/todo/(?P<number>[0-9]{1,9})/?$')
+TASK_URL_PATH = re.compile(r'^/todo/(?P<number>[1-9][0-9]{0,8})/?$')
 
 
 def resolver_for_request(request: AuthenticatedHttpRequest) -> ReferenceResolver:

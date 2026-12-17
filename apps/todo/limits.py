@@ -22,9 +22,11 @@ PROJECT_PAGE_LIMIT = 500
 #: A saved filter's name, and how many saved filters one user can have (issue #181).
 SAVED_FILTER_NAME_MAX = 50
 MAX_SAVED_FILTERS = 50
-#: Task numbers are per user and start here, so `#1` to `#999` are never task references in
-#: Markdown (`apps.core.markdown` only links numbers of 4 to 9 figures).
-FIRST_TASK_NUMBER = 1000
+#: Task numbers are per user and start here. They used to start at 1000 so that `#1` to `#999`
+#: were never task references in Markdown; that was not needed (issue #431): a reference only
+#: links when the resolver finds one of the user's own tasks with that number, and a heading needs
+#: a space after its `#`. Accounts created before keep the counter they have.
+FIRST_TASK_NUMBER = 1
 
 #: A reminder is set this many minutes before the due time, at most 30 days.
 MAX_REMINDER_MINUTES = 43_200

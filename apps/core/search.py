@@ -43,7 +43,7 @@ from django.utils.safestring import SafeString, mark_safe
 from apps.core.markdown import normalize_for_search
 
 MAX_QUERY_CHARS = 200
-#: A whole query that names a number: `1000` or `#1000` (ASCII digits, as task URLs are). To-do
+#: A whole query that names a number: `12` or `#12` (ASCII digits, as task URLs are). To-do
 #: uses it to find a task by its number; `PreparedQuery.number` is `None` for anything else.
 NUMBER_QUERY = re.compile(r'#?([0-9]{1,9})')
 MODES = ('glob', 'regex')

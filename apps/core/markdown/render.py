@@ -59,7 +59,7 @@ def render(
     `reference_resolver` turns task numbers into URLs (without one, `#1234` and links to task
     pages stay plain text and ordinary links). `task_url_path` is the caller's pattern for a task
     page's site-relative path, with a named group `number` and matching the whole path (e.g.
-    `^/todo/(?P<number>[0-9]{1,9})/?$`); a link to that path, relative or absolute on the host of
+    `^/todo/(?P<number>[1-9][0-9]{0,8})/?$`); a link to that path, relative or absolute on the host of
     `settings.BASE_URL`, counts as a mention of that task. Without it URLs are never task
     references. `ValueError` also for a pattern with no `number` group.
 

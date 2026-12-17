@@ -32,7 +32,7 @@ A single Django project (a "modular monolith") with one Django app per concern:
   (`/api/s/`) and the `admin/shorturl.py` CLI.
 - **todo** — tasks in the spirit of Todoist (#161): a Markdown description, a due date with an
   optional time (in your own time zone), a priority, coloured labels and subtasks one level deep,
-  with per-user task numbers from 1000, Today / Upcoming / All / Completed / Trash pages, manual
+  with per-user task numbers from 1, Today / Upcoming / All / Completed / Trash pages, manual
   order and postponing. The first 10 tasks of a calendar month are free, then each costs credits.
   Repeating tasks, comments with `#1234` references, search and saved filters, reminders,
   attachments, AI date parsing in the title, tasks added by email, a JWT API (`/api/todo/`) and the
