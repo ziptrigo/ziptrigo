@@ -11,7 +11,9 @@ The host's nginx (in the infra repository) sends this site's own paths to this s
 `/icon-32.png`, `/ziptrigo_logo.png`, `/ziptrigo_logo.webp` and `/not-found`; everything else goes to
 Django. `/` goes to Django too: a signed-in visitor gets the apps' home, a signed-out one is handed
 back to nginx, which serves this site's `index.html`. So the app links here (sign up, sign in, "Open")
-are on the same origin, and `robots.txt` disallows the apps' paths. A new top-level path on this site
+are on the same origin, and `robots.txt` disallows the apps' signed-in areas only: their public
+links (`/go/`, `/s/`, `/t/`, `/n/`, ...) stay crawlable so crawlers see their `noindex` header
+(`data/robots.ts`). A new top-level path on this site
 needs the nginx config in the infra repository **and** the guard test
 `apps/core/tests/test_website_paths.py` in `ziptrigo-apps` changed together. `app.ziptrigo.com`
 forwards to `ziptrigo.com` for a few months, then goes away. `/_website/` is reserved: it is the

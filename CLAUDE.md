@@ -46,8 +46,9 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   goes to Django too, which hands a signed-out visitor back to nginx to serve our `index.html`. **A
   new top-level path on this site needs the infra nginx config and the guard test
   `apps/core/tests/test_website_paths.py` in `ziptrigo-apps` changed together**, and must not
-  collide with an app path (`server/routes/robots.txt.ts` lists the signed-in app paths it
-  disallows, and says why the public capability links are not in it). `/_website/` is reserved:
+  collide with an app path (`data/robots.ts` lists the signed-in app paths robots.txt
+  disallows, and says why the public capability links are not in it; `tests/robots.test.mjs`
+  fails if one of them, or a page of this site, is ever disallowed). `/_website/` is reserved:
   the internal nginx location of Django's `X-Accel-Redirect` for `/`, never a page of this site.
   Links to the apps are plain `<a href>` on the same origin (no `target="_blank"`). Links to `/` or
   `/#...` use `external` on `NuxtLink` (a real page load, so Django chooses the home page like on a
@@ -59,12 +60,13 @@ Nginx in Docker. Node 26 (`.node-version`, Dockerfile), nginx 1.30.
   `docker/40-site-urls.sh` rewrites it in the `.html`, `.xml` and `.txt` files when a container sets
   `NUXT_PUBLIC_SITE_URL` (the app URL is the same origin, so there is one replacement; a differing
   `NUXT_PUBLIC_APP_URL` is ignored with a warning, never fatal, since an older compose file sets
-  one). `npm test` runs `docker/40-site-urls.test.sh`; keep the script portable (busybox and BSD
+  one). `npm test` runs `docker/40-site-urls.test.sh` and `node --test tests/`; keep the script portable (busybox and BSD
   sed). So take the URLs from `useSite()` or
   the runtime config, never from `process.env` in code that ends up in a script, and keep the URL
   out of files of any other type.
 - `composables/usePageSeo.ts`: title, description, canonical and social tags of a page.
-- `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files.
+- `server/routes/sitemap.xml.ts`, `robots.txt.ts`: prerendered into static files (robots.txt's
+  list is `data/robots.ts`).
 - The `card` and `focus-ring` utilities are in `assets/css/tailwind.css`.
 - `npm run typecheck` must pass; `npm audit` must be clean (build-time vulnerabilities are pinned
   with `overrides` in `package.json`).
