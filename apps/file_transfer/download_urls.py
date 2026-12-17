@@ -4,7 +4,7 @@ codes (`apps/qr_code/redirect_urls.py`) -- this is the link that goes out in ema
 manage link (spec section 6) lives here too, for the same reason.
 """
 
-from django.urls import path
+from django.urls import path as _path
 
 from .views import (
     download_file,
@@ -21,8 +21,15 @@ from .views import (
     zip_status,
 )
 from .views import manage as manage_views
+from .views.robots import noindex
 
 app_name = 't'
+
+
+def path(route, view, name):
+    """`django.urls.path` with the view wrapped in `noindex` (every `/t/` answer says so)."""
+    return _path(route, noindex(view), name=name)
+
 
 urlpatterns = [
     path('t/<str:slug>/', download_page, name='download'),

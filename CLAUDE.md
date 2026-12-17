@@ -3483,7 +3483,9 @@ The options form (recipients, message, expiry, max downloads, password) that fin
 a normal HTMX form and follows the 422 convention. The public download page (`/t/<slug>/`,
 `apps/file_transfer/download_urls.py`) needs no login and never explains *why* a transfer isn't
 available (expired, disabled, suspended, deleted, or its download limit reached all render the same
-neutral page). A password gates the download links (including "download all", below), not the
+neutral page). **Every `/t/` answer sends `X-Robots-Tag: noindex, nofollow`** (issue #430: `download_urls.py` wraps each route
+with `views.robots.noindex`, the HTML pages also carry a `noindex` meta; the website's robots.txt leaves `/t/` crawlable
+so crawlers see it; `tests/test_robots_header.py`). A password gates the download links (including "download all", below), not the
 file list itself. **QR code** (issue #267): a subtle `QR code` button opens an Alpine popup (the
 confirmation modal's look, `role="dialog"`, focus on Close, Escape / backdrop / Close return focus to the
 button) with a black-on-white code of the page's own link, `Transfer.absolute_download_url`
@@ -12022,6 +12024,10 @@ Label every issue with the app(s) it applies to: `Users` (accounts), `Billing`, 
 5. For a product: add it to `data/apps.ts` in the website's repository (`ziptrigo/ziptrigo`), the
    site's hand-written list of apps. Update that file too when a product is removed or changes its
    name, icon, path, what it does or what it costs.
+6. A new top-level URL prefix is the website's neighbour on one host: it must not collide with the website's paths
+   (`apps/core/tests/test_website_paths.py`, see "Single host (issue #430)") and, when it is a signed-in area, is
+   added to the `Disallow` list of `server/routes/robots.txt.ts` in `ziptrigo/ziptrigo`; when it is a public
+   capability link it stays crawlable there and every answer sends `X-Robots-Tag: noindex, nofollow` instead.
 
 ## Design system
 
