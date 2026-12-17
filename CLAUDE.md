@@ -33,6 +33,8 @@ apps/core/            Site shell: base.html, landing page, the Privacy Policy an
                       the request-channel context variable and its middleware
                       (`apps.core.request_channel`, issue #274: which entry point a change came
                       in through, read by To-do's activity log),
+                      and the root page and the hosts (issue #430: `views/home.py`, `hosts.py`,
+                      `services/host_move.py`, see "Single host"),
                       and the Alpine components every product
                       shares (`core/js/components.js`: `copyText`, `confirmModal`,
                       `notificationBell`; `core/js/fragment_modal.js`: `fragmentModal`),
@@ -410,6 +412,66 @@ Each app may import only from layers below it. Enforced by the import-linter con
 - Cross-app links in templates (a `{% url 'core:privacy' %}` in a file_transfer template)
   are fine; they aren't imports. A link to the Credits page is built by `apps.billing.services.credits_url`
   or `{% credits_url %}`, never by hand (see "Credit usage report").
+
+### Single host (issue #430)
+
+The apps lived at `app.ziptrigo.com` and the website (Nuxt, its own repository and container) at
+`ziptrigo.com`; both are now at **`ziptrigo.com`** (staging: `staging.ziptrigo.com`). The nginx, website,
+Android and infra changes are other repositories'; this repository's part is below. **Nothing changes
+until the deployment's env file sets the new settings**: local runs, tests and the e2e servers behave as
+before.
+
+- **nginx's side, for reference.** The website's paths (`/faq`, `/apps/...`, `/_nuxt/`, `/screenshots/`,
+  `/sitemap.xml`, `/robots.txt`, `/favicon.ico`, `/icon-32.png`, `/ziptrigo_logo.png`/`.webp`, `/not-found`)
+  go to the Nuxt container and everything else to Django; `/_website/` is an internal location serving the
+  website's home page. `app.ziptrigo.com` (staging: `app-staging.ziptrigo.com`) answers **308 to the new host
+  for everything** (`/go/`, `/s/` and `/api/` included) for three months, then is removed (a ticket tracks it).
+  `apps/core/tests/test_website_paths.py` fails when a Django route takes one of the website's paths; **its list
+  must change together with the infra nginx config**.
+- **`/` decides** (`apps/core/views/home.py`). A signed-in user gets the apps' home (`core/home.html`). With
+  `WEBSITE_ROOT_ACCEL_PATH` set (deployed `/_website/`), a signed-out visitor gets an **empty response with
+  `X-Accel-Redirect: <that path>`** and nginx serves the static website from its internal location. With it set,
+  **both answers** carry `Cache-Control: private, no-store` and `Vary: Cookie` (Cloudflare must never serve one visitor's
+  `/` to another); with it empty (the default) `/` is exactly today's page for everyone and no header is added. A
+  session cookie that names no session is a signed-out visitor. **Only `GET` and `HEAD` are answered** (`require_safe`:
+  any other method is a 405, so nothing but a safe request is ever handed to nginx; nothing posts to `/`).
+  **nginx's `/_website/` location must not add `expires` or a `Cache-Control` of its own**: the `private, no-store` set here has to
+  reach the client exactly once. Verify after the cutover with `curl -sI https://staging.ziptrigo.com/` signed out and with a session
+  cookie (AI case CORE-28 step 9): `Cache-Control: private, no-store` once, `Vary: Cookie`, no second cacheable header. The acting middleware (it allows `core:home`), the terms
+  gate (a signed-in user who has to accept goes to the accept page; a visitor is never gated) and
+  `TimezoneMiddleware` need no change; logging out redirects to `/` (`logout_page`), so it lands on the website.
+  **One-time sign-out:** session cookies are host-only, so every web user is signed out once at the cutover (a session made on
+  `app.ziptrigo.com` is never sent to `ziptrigo.com`), and a `?next=` URL naming the old host isn't honoured by
+  `accounts.views.redirects.redirect_target` (it only allows the request's own host), so such a sign-in lands on the home page.
+  Tests: `apps/core/tests/test_home_page.py`, AI case CORE-28.
+- **Old hosts in stored text** (`settings.LEGACY_BASE_URLS`, comma-separated `scheme://host`, empty by default; deployed prod
+  `https://app.ziptrigo.com`, staging `https://app-staging.ziptrigo.com`; `apps/core/hosts.py`: `site_authorities`,
+  `legacy_authorities`, `site_hostnames`, `legacy_hostnames`, read at call time so a settings override works). Anything that
+  **recognises** a link as this site's counts them: the Markdown renderer (above, "Markdown" > "Links"), task references, the
+  short URL loop check, and `clicks.referrer_host` (a visit from an old-host page is not a referrer). Anything that **builds** a link
+  uses `BASE_URL` only (emails, share links, QR content, short URLs). The Turnstile hostname check stays `BASE_URL`'s host
+  (`accounts.W003` too). Tests: `apps/core/tests/test_markdown.py` (the old-host section), `apps/short_url/tests/test_destinations.py`,
+  `test_clicks.py`, `apps/todo/tests/test_references.py`, `apps/core/tests/test_host_move.py`, AI case CORE-29.
+- **The notice** (`HOST_MOVED_ON` and `LEGACY_HOST_UNTIL`, ISO dates, empty = off; a malformed one is `ImproperlyConfigured`;
+  `apps/core/services/host_move.py`: `notice()` is None unless `LEGACY_BASE_URLS` and both dates are set and today, in the active
+  zone, is not after `LEGACY_HOST_UNTIL`). While on, the QR codes dashboard (a non-deleted tracked code, `use_url_shortening`, made
+  on or before `HOST_MOVED_ON`) and the Short URLs dashboard (a link not deleted, made on or before it) show a dismissible amber
+  banner (`core/partials/host_move_notice.html`, docs/ui-design 10.14; dismissal in `localStorage` under `zt-host-move-qr` /
+  `zt-host-move-links`, so per browser; the dates in the user's format through `format_date`). One extra query per page while the notice is
+  on and none when it is off. **"On or before" is `HostMove.created_before`: the end of `HOST_MOVED_ON` anywhere on Earth** (midnight starting
+  the next day in UTC-12), the same instant for every viewer and not the viewer's own midnight: a code or link made on the day of the move,
+  before the cutover, still names the old host, and over-including one made just after costs nothing while missing one leaves a printed code to
+  break silently. Tests: `apps/qr_code/tests/test_host_move_notice.py`, `apps/short_url/tests/test_host_move_notice.py`,
+  AI cases QR-45 and SU-36.
+- **System checks** (`apps/core/host_checks.py`, loaded in every process from `CoreConfig.ready()` like `push_checks`; Warnings only, since
+  `migrate` runs the checks): `core.W025` a `LEGACY_BASE_URLS` entry that isn't `http(s)://host` (it is ignored), `core.W026` an entry on
+  `BASE_URL`'s own host, `core.W027` only one of `HOST_MOVED_ON` / `LEGACY_HOST_UNTIL` set (the notice stays off), `core.W028`
+  `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`, `core.W029` a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`. Tests:
+  `apps/core/tests/test_host_checks.py`.
+- **Other**: the Google message for an unknown account reads "Create one at ziptrigo.com first."; push subscriptions
+  must be redone (`push_forget_all --before <cutover>`, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
+  are infra/console changes. After the three months: remove the nginx forward, then `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and
+  `LEGACY_HOST_UNTIL` from the env files (the code needs no change; the hosts helper and the notice then do nothing).
 
 ### Settings and environment
 
@@ -1063,7 +1125,7 @@ this Google account, ...`), an unconfirmed account (`An account with this email 
 hasn't been confirmed yet. ...`), a non-authoritative domain (`An account with this email already
 exists. Sign in with your email and password instead.`), a different linked identity (`We couldn't sign
 you in with this Google account because ...`), `User not active`, and no account (`No ZipTrigo account
-uses this Google account. Create one at app.ziptrigo.com first.`); **409** `We couldn't sign you in
+uses this Google account. Create one at ziptrigo.com first.`); **409** `We couldn't sign you in
 with Google. Please try again.` (a concurrent sign-in won a unique-constraint race, `SignInRaceLost`:
 retry); **404** `Google sign-in is not available.` while off; **422** ninja's own, for a missing
 `id_token` or one over 8,192 characters; **429** over the limit; **503** `Google sign-in is not
@@ -1876,6 +1938,17 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
   `has_send_test_permission`; **queues** it for the users of the selected rows with
   `queue_test_push`, since a request waiting on many push services could outlast the worker
   timeout).
+- **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead
+  (its service worker can't answer a button: the relative `/push/action/` gets a cross-origin 308; it goes with the old host). Right after the
+  deploy run once per environment `./manage.py push_forget_all --before <cutover>` (`--before` is **required**, also with `--dry-run`: an ISO
+  8601 datetime with an offset, e.g. `2027-01-05T14:00:00+00:00`, or a date meaning the start of that day in UTC; a naive datetime or a
+  missing value is a `CommandError`; `--dry-run` for the counts, `--yes` to skip the question, without a terminal it refuses unless `--yes`).
+  It deletes only subscriptions **created before** that instant, so ones made on the new host (users who already turned notifications back on,
+  or a late or repeated run) are never deleted, and in the same transaction writes one in-app notice (source `core`, key `core_push_moved`,
+  "Turn notifications on again", url `/account/#push-settings`) per **active** user (`is_deliverable`) who lost a subscription **and has none
+  left**; a second run finds nothing and writes nothing. The dry run reports the subscriptions to delete, the newer ones kept and the users
+  that would be notified. An iPhone user also has to add the site to the Home Screen again from the new host. Tests:
+  `apps/core/tests/test_push_forget_all.py`, AI case NOTIF-44.
 - **Not done**: no `pushsubscriptionchange` re-subscription in the worker, no per-user preferences,
   no JWT API, no push from `notify` (To-do reminders push on their own), no Declarative Web Push
   for Safari. Not
@@ -2258,9 +2331,19 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   other scheme or shape renders the link's text with no anchor. External `http`/`https` get
   `target="_blank" rel="noopener noreferrer nofollow ugc"`, `mailto` gets `rel="nofollow ugc"`, a
   site-relative link neither. **A same-site absolute link** (`LinkKind.SAME_SITE`: `http`/`https`
-  with exactly the authority of `settings.BASE_URL`, case-insensitive; a different port, a
+  with exactly the authority of `settings.BASE_URL` **or of one of `settings.LEGACY_BASE_URLS`**
+  (the old hosts, issue #430), case-insensitive; a different port, a
   userinfo or a longer name like `app.example.com.evil.com` is another site) renders like a
-  relative one, no `target`, no `rel`, its `href` unchanged. The URL is only what markdown-it's
+  relative one, no `target`, no `rel`; its `href` is unchanged, **except on a legacy host, where it is
+  rewritten to the same path on the current host, absolute** (`links.current_host_href`, written once in
+  `renderer._anchor_open`: `https://app.ziptrigo.com/todo/1234/?a=1#x` is
+  `<a href="<BASE_URL>/todo/1234/?a=1#x">`, the link text, a bare autolinked URL included, untouched;
+  absolute rather than a bare path because the same rendered text is emailed, e.g. a reminder's
+  description, where a relative `href` goes nowhere; leading slashes are collapsed so an old
+  `https://old//evil.com` never becomes the protocol-relative `//evil.com`; with a `BASE_URL` that has
+  no scheme and host it falls back to the site-relative path). `task_number_from_href`
+  recognises task URLs on legacy hosts too, so `extract_references` and To-do's `TaskReference` sync
+  still find them. The URL is only what markdown-it's
   `normalizeLink` makes of it. **Bare URLs** (`parser._configure_linkify`): linkify-it's
   `fuzzy_link` is off, so only text that names its scheme (`http://...`, `https://...`), starts
   with `www.` or is an e-mail address (`fuzzy_email` stays on: `mailto:`) becomes a link;
@@ -2516,7 +2599,8 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   existing `ResendTooSoon`.
 - **nginx** (issues #119, #170): a coarse per-IP `limit_req` sits in front of the whole site as
   defense-in-depth below the application layer. It is configured in the separate `infra` repo
-  (`apps/ziptrigo-apps/nginx.conf`, both `app.ziptrigo.com` and `app-staging.ziptrigo.com`), not
+  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`, plus the
+  temporary forward from `app.ziptrigo.com` / `app-staging.ziptrigo.com`: see "Single host"), not
   here, and is described here as designed, not as deployed (check the issue's checkboxes). Per
   environment there are two zones, routed by a pair of `map`s on the raw `$request_uri` (what
   gunicorn receives; `$uri` is normalized, so it would let `/x/../go/abc` pass for a short link):
@@ -3110,8 +3194,11 @@ package, never to `/api/`. Conventions, with helpers in `apps/core/htmx.py`:
     `tests_e2e/test_list_skeleton.py`.
 
 QR code specifics: a tracked code encodes `<BASE_URL>/go/<code>`, so in prod every printed code
-reads `https://app.ziptrigo.com/go/...` -- the chosen short-link host (issue #49; there is no
-separate short-link setting), and prod's `BASE_URL` must never change once codes are out.
+reads `https://ziptrigo.com/go/...` -- the chosen short-link host (issue #49; there is no
+separate short-link setting), and prod's `BASE_URL` must never change once codes are out. The site
+moved from `app.ziptrigo.com` to `ziptrigo.com` in issue #430: codes printed before that name the old
+host, which nginx forwards (308) for three months, and the QR codes dashboard says so (see "Single
+host" > "The notice").
 Previews are returned as PNG `data:` URIs and never written to disk. A saved code's image is
 rendered on demand from its row (`qr_code:image`, `/qr/image/<id>/`, and `GET /api/qr/{id}/image`
 for JWT clients; `QRCodeGenerator.render_png`), because the `image_file` that `create_qrcode` still
@@ -3673,8 +3760,9 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
   After it the dialog says "This counted as a download." and offers **Open in new tab** (below). The Download buttons hold no request in the Blob path, so a stolen link isn't needed;
   the session record cannot be forged by a visitor (it is in the server-side session and only set by a request that passed the gates).
 - *The bucket's CORS* (the `infra` repo, `apps/ziptrigo-apps/main.tf`) already allows **`GET`** (with `PUT` and `HEAD`) from each
-  environment's origin (`app.ziptrigo.com`, `app-staging.ziptrigo.com`), checked on the live buckets on 2026-11-16, so the Blob path works in
-  both; nothing was changed there. The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
+  environment's origin (then `app.ziptrigo.com`, `app-staging.ziptrigo.com`), checked on the live buckets on 2026-11-16, so the Blob path works in
+  both; nothing was changed there. **Since the move to one host (issue #430) the origins are `ziptrigo.com` and `staging.ziptrigo.com`: the
+  `infra` repo's CORS rule must allow them** (the old ones can go with the forward). The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
   the file transferred twice) only applies if that rule is ever narrowed. The e2e fake bucket answers `GET, PUT` CORS and the browser test
   covers both paths.
 - *Open in new tab.* Once the whole image or PDF shows, the footer has **Open in new tab** (`#preview-open-tab`, a `target="_blank"
@@ -6333,7 +6421,8 @@ Layout like `receipts`: `models/`, `services/`, `views/`, `forms/`, `api/`, `sch
   through, web and API): `http`/`https` only, at most 2,048 characters, a syntactically valid public
   host (IP literals in loopback/private/link-local/multicast/reserved ranges, `localhost`, `.local`/
   `.internal` names and hosts a browser would read as an IP, like `2130706433`, are refused), no
-  credentials in the URL, and **no loops**: a destination on this site's own `/s/` or `/go/` paths is
+  credentials in the URL, and **no loops**: a destination on this site's own `/s/` or `/go/` paths
+  (on `BASE_URL`'s host or an old one in `LEGACY_BASE_URLS`: `apps.core.hosts.site_hostnames`) is
   refused after percent-decoding and resolving dot segments. Stored in normalized form (IDNA host,
   percent-encoded path). The UTM builder (`apply_utm`) merges `utm_source/medium/campaign/term/content`
   into the query first and the result is validated as a whole; an empty value never removes a

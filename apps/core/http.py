@@ -1,6 +1,6 @@
 """Typed `HttpRequest` for `core`'s own logged-in views."""
 
-from django.contrib.auth.models import PermissionsMixin
+from django.contrib.auth.models import AbstractBaseUser, AnonymousUser, PermissionsMixin
 from django.contrib.sessions.backends.base import SessionBase
 from django.http import HttpRequest
 
@@ -15,4 +15,11 @@ class AuthenticatedHttpRequest(HttpRequest):
     """
 
     user: PermissionsMixin
+    session: SessionBase
+
+
+class MaybeAuthenticatedHttpRequest(HttpRequest):
+    """`HttpRequest` for a public view that tells signed-in users from visitors by `.user`."""
+
+    user: AbstractBaseUser | AnonymousUser
     session: SessionBase

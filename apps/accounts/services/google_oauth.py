@@ -54,7 +54,7 @@ EXISTING_ACCOUNT_MESSAGE = (
     'An account with this email already exists. Sign in with your email and password instead.'
 )
 NO_ACCOUNT_MESSAGE = (
-    'No ZipTrigo account uses this Google account. Create one at app.ziptrigo.com first.'
+    'No ZipTrigo account uses this Google account. Create one at ziptrigo.com first.'
 )
 #: Domains Google itself hosts: for these, and only these, `email_verified` is authoritative.
 GOOGLE_MAIL_DOMAINS = frozenset({'gmail.com', 'googlemail.com'})

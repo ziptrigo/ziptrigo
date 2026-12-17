@@ -412,6 +412,36 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 | 7 | On `/privacy/` find the **W-9 Tracker** bullet in section 1.1 and the **W-9s** line in section 5 (issue #360). | The bullet says a W-9 contains a taxpayer identification number, that the file is stored as it is, that from what you type in **only the last 4 digits** of the number are kept and the whole number is never entered into a field, and that 1099 decisions per vendor and tax year are kept. Section 5: W-9s are kept until deleted, the Trash period, decisions kept until the vendor is deleted, storage billed. The terms' "You own your content" bullet lists `W-9s`. **Phase 4:** the same bullet also says that you can keep **accounting contacts** and, when you send W-9s to accounting, that the share, your message, the addresses it was emailed to and a **download log** (with the IP address) are kept, that the email carries a link not the files and a code is emailed before the files open; section 4 of the Privacy Policy says the link to W-9s opens only for the people it was emailed to; section 5 says a share stops when it expires (14 days) or is revoked and is deleted about 90 days after it expired, the IP in the log after 90 days; the Terms' section 4 has a **Sending W-9s to accounting** bullet. The effective date is `Nov 30, 2026` on both pages. |
 | 8 | On `/privacy/` find the **Data exports** line in section 1.1, section 5 and the "download a copy of your data" line of section 8 (issue #416). | Section 1.1 says that when you download your data we keep a record of the export (when, the options, the credits, the status) and the zip for a short period (7 days unless stated otherwise in the Service). Section 5 says the zip files are kept for the period shown in the Service (7 days unless stated otherwise) or until you delete the export, are not billed as storage, and that the code we email is deleted with the other email codes. Section 8 says you can download a copy of your data yourself from the **Account** page ("Your data"), after a one-time emailed code, that it is prepared in the background and kept for the period shown on its page (7 days unless stated otherwise), and that it holds the addresses of links you shared (so keep it safe); deletion is still by writing to `info@ziptrigo.com`. The effective date is unchanged. |
 
+### CORE-28 The root page: the apps' home, or the website (issue #430)
+
+**Purpose:** `/` is Django's and decides between the apps' home page and the static website; with nothing configured it is the apps' home for everyone, as before.
+**Preconditions:** the plan's server, started as usual (`WEBSITE_ROOT_ACCEL_PATH` is **not** set). Signed out, then `qa.user@example.com`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Signed out, `curl -si $BASE/`. | `200` with the apps' home page (`Welcome to ZipTrigo`); **no** `X-Accel-Redirect`, and no `Cache-Control: no-store` added by this view (the setting is empty, so nothing changes locally). |
+| 2 | Sign in as `qa.user` and open `/`. | The same page with the product cards, as in CORE-01. |
+| 3 | Stop the server and start it again with `WEBSITE_ROOT_ACCEL_PATH=/_website/ python tests_e2e/ai/serve.py` (the server inherits the shell's environment). Signed out, `curl -si $BASE/`. | `200`, an **empty body**, `X-Accel-Redirect: /_website/`, `Cache-Control` containing `private` and `no-store`, and `Vary` containing `Cookie`. (In a deployment nginx replaces this answer with the website's home page from its internal `/_website/` location; this server has no nginx, so the empty body is what a browser would show here: that is expected, not a bug.) |
+| 4 | With the same server, open `/` signed in as `qa.user` (browser). | The apps' home page, `Cache-Control` with `private` and `no-store`, `Vary: Cookie`, and no `X-Accel-Redirect`. |
+| 5 | Press **Logout** in the account menu. | You land on `/` (`302` to `/`); the following request is the signed-out answer of step 3. |
+| 6 | Sign in again, delete only the `sessionid` cookie's value (set it to a made-up one) and reload `/`. | Treated as signed out: the `X-Accel-Redirect` answer of step 3 (an unknown session never shows the apps' home). |
+| 7 | Open `/faq`, `/apps/`, `/sitemap.xml` on this server. | `404` from Django: these paths belong to the website, which nginx serves in a deployment; Django has no page there (`apps/core/tests/test_website_paths.py`). |
+| 8 | With the same server (setting on), `curl -si -X POST $BASE/` and `curl -si -X PUT $BASE/`. | `405` with `Allow: GET, HEAD`, no `X-Accel-Redirect` (only safe requests are handed to nginx). `curl -sI $BASE/` (HEAD) is `200` with `X-Accel-Redirect: /_website/`. |
+| 9 | **In a deployment (staging, not this server, which has no nginx):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public` from the `/_website/` location, and no `Expires`) and `Vary: Cookie`; the signed-out answer is the website's home page, the other the apps' home. This checks that the headers survive nginx's internal redirect; if one is wrong, fix the `/_website/` location (it must not add `expires` or its own `Cache-Control`). |
+
+### CORE-29 Old host links in stored text (issue #430)
+
+**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email).
+**Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com` (and the usual `BASE_URL`); `qa.user` has a To-do task #1000 and a note.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | In the description of another task write `https://app.ziptrigo.com/todo/1000/` and `[old](https://app.ziptrigo.com/notes/)`, and save. | The bare address keeps showing its text `https://app.ziptrigo.com/todo/1000/` but is a task reference link (`href="/todo/1000/"`, clicking it stays on this server); the second link's `href` is `<BASE_URL>/notes/` (the server's own `BASE_URL`, absolute; no new tab, no `rel`). Task #1000's page lists the other task under **Referenced by**. |
+| 2 | Write `https://app.ziptrigo.com.evil.example/todo/1000/` and `https://app.ziptrigo.com:8443/x`. | Both are ordinary external links (new tab, `rel="noopener noreferrer nofollow ugc"`), not rewritten. |
+| 3 | Create a short link whose destination is `https://app.ziptrigo.com/s/abc`. | Refused like any address on this site's `/s/` or `/go/`: `destination` error, nothing created. |
+| 4 | Restart the server without `LEGACY_BASE_URLS` and reload the description. | The old-host links are ordinary external links again. |
+| 5 | (Before step 4, with a task due today and a reminder by email) put `[old](https://app.ziptrigo.com/notes/)` in its description and open the reminder email at `/__e2e__/mail/`. | The link in the email is `<BASE_URL>/notes/`, absolute: a bare `/notes/` would go nowhere in a mail client. |
+
 ## Out of scope
 
 - A branded 404 page: the project has none (CORE-10 records Django's page as an observation).

@@ -14,7 +14,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -974,7 +974,7 @@ LOGIN_URL = 'accounts:login'
 # so an environment without a Google OAuth client (production, today) needs no code or config
 # change. `GOOGLE_REDIRECT_URI` must match, character for character, an "Authorized redirect URI"
 # of the OAuth client in Google Cloud, and be this site's `/auth/google/callback` (no trailing
-# slash), e.g. `https://app-staging.ziptrigo.com/auth/google/callback`. A partial configuration is
+# slash), e.g. `https://staging.ziptrigo.com/auth/google/callback`. A partial configuration is
 # almost certainly a mistake, so `apps.accounts.checks` warns about it at startup.
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '').strip()
@@ -1016,8 +1016,47 @@ TURNSTILE_SITE_KEY = os.getenv('TURNSTILE_SITE_KEY', '').strip()
 TURNSTILE_SECRET_KEY = os.getenv('TURNSTILE_SECRET_KEY', '').strip()
 
 # Base URL used to build absolute links (emails, QR code redirects). It is printed on every tracked
-# QR code (`<BASE_URL>/go/<code>`), so prod's stays `https://app.ziptrigo.com` (issue #49).
+# QR code (`<BASE_URL>/go/<code>`). The site moved from `app.ziptrigo.com` to `ziptrigo.com`
+# (issue #430): codes printed before that point at the old host, which nginx forwards for three
+# months (see `LEGACY_BASE_URLS`); from then on a printed code can't be changed, so neither can this.
 BASE_URL = os.getenv('BASE_URL', 'http://localhost:8000')
+
+# The old hosts (issue #430), comma-separated `scheme://host`, empty by default: deployed prod
+# `https://app.ziptrigo.com`, staging `https://app-staging.ziptrigo.com`. Anything that
+# *recognises* a link as this site's (the Markdown renderer, task references, the short URL loop
+# check, referrer filtering) counts them too; anything that *builds* a link uses `BASE_URL` only.
+# See `apps.core.hosts`.
+LEGACY_BASE_URLS = [
+    url.strip().rstrip('/')
+    for url in os.getenv('LEGACY_BASE_URLS', '').split(',')
+    if url.strip().rstrip('/')
+]
+
+# Where the apps' home page tells a signed-out visitor about the website (issue #430). When set
+# (deployed: `/_website/`), `/` answers a signed-out visitor with an empty response whose
+# `X-Accel-Redirect` is this internal nginx location, which serves the static website; signed-in
+# users get the apps' home as always. Empty (the default, and what tests and local runs use) leaves
+# `/` exactly as before, with no cache headers added.
+WEBSITE_ROOT_ACCEL_PATH = os.getenv('WEBSITE_ROOT_ACCEL_PATH', '').strip()
+
+
+def _env_date(name: str) -> date | None:
+    value = os.getenv(name, '').strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ImproperlyConfigured(
+            f'{name} must be an ISO date (YYYY-MM-DD), got {value!r}.'
+        ) from None
+
+
+# The host move notice (issue #430): the day the site moved and the day the old host stops
+# forwarding. With both set and `LEGACY_BASE_URLS` non-empty, the QR codes and Short URLs
+# dashboards tell owners of what was printed or shared earlier to reprint or share it again.
+HOST_MOVED_ON = _env_date('HOST_MOVED_ON')
+LEGACY_HOST_UNTIL = _env_date('LEGACY_HOST_UNTIL')
 
 # Deployed behind nginx, which terminates TLS and always sets `X-Forwarded-Proto`. Without this,
 # Django sees every request as plain HTTP, and the CSRF check rejects HTTPS form posts because their

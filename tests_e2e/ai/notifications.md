@@ -697,6 +697,21 @@ owner's session in another context; the bell empty of `Shared note` notices.
 | 4 | (shell step) Fail an export: mark one building, then `python tests_e2e/ai/manage.py shell -c "from apps.core.models import AccountExport; from apps.core.services.account_export import lifecycle; e = AccountExport.objects.latest('created_at'); AccountExport.objects.filter(pk=e.pk).update(status='building'); lifecycle.fail_export(e.pk, 'test')"`. | **Your data export could not be prepared**, body "Something went wrong, so we couldn't make your zip files." (no refund line: a data-only export is free). Its page says "We couldn't prepare your data." |
 | 5 | Dismiss and mark read as for any notice. | As NOTIF-02. |
 
+### NOTIF-44 Push moved host: "Turn notifications on again" (issue #430)
+
+**Purpose:** after the site moved, every push subscription made before the cutover (on the old origin) is deleted and each active user left with none gets one notice (`manage.py push_forget_all --before <cutover>`); one made after the cutover is never touched.
+**Preconditions:** push configured (NOTIF-19 to NOTIF-22 for how), `qa.user` and `qa.other` each with at least one subscription (turn notifications on, or create rows by shell); one deactivated user with a subscription; `<cutover>` is an ISO instant with an offset after those were made (e.g. `date -u +%Y-%m-%dT%H:%M:%S+00:00` taken now). Then, **after** taking `<cutover>`, give `qa.other` one more subscription (turn notifications on again, or a shell-created row), so it has one made after the cutover.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `python tests_e2e/ai/manage.py push_forget_all --dry-run`, then with `--before 2027-01-05T14:00:00` (no offset), then with `--before nonsense`. | Each is refused with a `CommandError`: `--before is required...`, `... has no UTC offset...`, `... is not an ISO 8601 date or datetime...`; nothing changed. |
+| 2 | `python tests_e2e/ai/manage.py push_forget_all --before <cutover> --dry-run`. | `Dry run: N subscription(s) made before <cutover> of M user(s) would be deleted; 1 newer one(s) are kept; K active user(s) with none left would be notified. Nothing changed.`; K excludes `qa.other` (it keeps the newer one) and the deactivated user; the subscriptions are all still there (admin: Push subscriptions). |
+| 3 | `python tests_e2e/ai/manage.py push_forget_all --before <cutover>` and answer `n`. | `Nothing changed.` |
+| 4 | Run it again and answer `y` (or pass `--yes`). | `Deleted N subscription(s); notified K user(s).` The admin's Push subscriptions list holds only `qa.other`'s newer subscription. |
+| 5 | As `qa.user` open the bell. | One notice **Turn notifications on again**, body `ZipTrigo moved to ziptrigo.com. Turn notifications on again on each device; if you added ZipTrigo to your Home Screen, add it again from ziptrigo.com.`; clicking it opens `/account/#push-settings`, where the section shows notifications **off**. |
+| 6 | Check `qa.other`, the deactivated user and a user who never had a subscription (admin: Notifications). | No notice for any of them (`qa.other` still has a working subscription). |
+| 7 | Run the command again with `--yes`. | `There are no push subscriptions made before <cutover> (1 newer one(s) kept).` and still one notice for `qa.user`. |
+
 ## Out of scope
 
 - Real inbound email to `todo+` addresses through SES (NOTIF-18 runs the same ingest on a local

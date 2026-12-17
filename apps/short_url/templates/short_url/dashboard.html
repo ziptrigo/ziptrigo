@@ -13,6 +13,8 @@
     </a>
 </div>
 
+{% if host_move_notice %}{% include 'core/partials/host_move_notice.html' with notice=host_move_notice %}{% endif %}
+
 {% include 'short_url/partials/tabs.html' %}
 
 <form id="link-filters" method="get" action="{% url 'short_url:dashboard' %}"

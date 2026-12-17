@@ -1,7 +1,7 @@
 """Which link destinations the Markdown renderer lets through, and which are task links.
 
 A destination is one of four kinds: an external `http`/`https` URL, an `http`/`https` URL on this
-site's own host (`settings.BASE_URL`'s), a `mailto:` one, or a site-relative path (one leading
+site's own host (`settings.BASE_URL`'s, or an old one from `settings.LEGACY_BASE_URLS`: issue #430), a `mailto:` one, or a site-relative path (one leading
 `/`). Anything else (`javascript:`, `data:`, `vbscript:`, a protocol-relative `//host`, a bare
 word) is not a link at all and the renderer writes its text without an anchor.
 
@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
+from apps.core.hosts import legacy_authorities, site_authorities
+
 _SCHEME = re.compile(r'^([a-zA-Z][a-zA-Z0-9+.\-]*):')
 _UNSAFE_CHARS = re.compile(r'[\x00-\x20\x7f]')
 
@@ -27,29 +29,51 @@ class LinkKind(StrEnum):
     RELATIVE = 'relative'
 
 
-def _site_netloc() -> str | None:
-    """The lower-cased host (and port) of `settings.BASE_URL`, if it has one."""
-    try:
-        return urlsplit(getattr(settings, 'BASE_URL', '')).netloc.lower() or None
-    except ValueError:
-        return None
-
-
-def _is_same_site(href: str) -> bool:
-    """Whether `href` is an `http`/`https` URL whose host is exactly this site's.
+def _on_hosts(href: str, authorities: frozenset[str]) -> bool:
+    """Whether `href` is an `http`/`https` URL whose whole authority is one of `authorities`.
 
     The comparison is on the whole authority, so a different port, a userinfo
     (`https://app.example.com@evil.com`) or a longer name (`app.example.com.evil.com`) is another
     site.
     """
-    site = _site_netloc()
-    if site is None:
+    if not authorities:
         return False
     try:
         parts = urlsplit(href)
     except ValueError:
         return False
-    return parts.scheme.lower() in ('http', 'https') and parts.netloc.lower() == site
+    return parts.scheme.lower() in ('http', 'https') and parts.netloc.lower() in authorities
+
+
+def _is_same_site(href: str) -> bool:
+    """Whether `href` is an `http`/`https` URL on this site's host or an old one."""
+    return _on_hosts(href, site_authorities())
+
+
+def current_host_href(href: str) -> str:
+    """`href` on the site's current host when it is on an old host (`LEGACY_BASE_URLS`), else as is.
+
+    `https://app.ziptrigo.com/todo/1234/?a=1#x` becomes `<BASE_URL>/todo/1234/?a=1#x`, so an old
+    link stored in a document opens on the site's current host. It is absolute, not a bare path, on
+    purpose: the same rendered text is shown on pages and put into emails (a reminder's
+    description), where a relative `href` goes nowhere. `BASE_URL`'s own host is left as written.
+    Without a usable `BASE_URL` (no scheme or host) the site-relative path is the fallback.
+    """
+    if not _on_hosts(href, legacy_authorities()):
+        return href
+    parts = urlsplit(href)
+    # `https://old//evil.com` must not become the protocol-relative `//evil.com`.
+    path = '/' + parts.path.lstrip('/\\')
+    query = f'?{parts.query}' if parts.query else ''
+    fragment = f'#{parts.fragment}' if parts.fragment else ''
+    try:
+        base = urlsplit(getattr(settings, 'BASE_URL', ''))
+    except ValueError:
+        base = None
+    prefix = ''
+    if base is not None and base.scheme.lower() in ('http', 'https') and base.netloc:
+        prefix = f'{base.scheme.lower()}://{base.netloc}'
+    return prefix + path + query + fragment
 
 
 def classify_href(href: str) -> LinkKind | None:
@@ -81,7 +105,7 @@ def task_number_from_href(href: str, task_url_path: re.Pattern[str] | None) -> i
     `task_url_path` is the caller's pattern for the task page's site-relative path, with a named
     group `number` (e.g. `^/todo/(?P<number>[1-9][0-9]{0,8})/?$`); it has to match the whole path
     (`fullmatch`). The link may be that path itself or an absolute URL with the host of
-    `settings.BASE_URL` and that path; a query or fragment makes it an ordinary link. With no
+    `settings.BASE_URL` (or an old one, `LEGACY_BASE_URLS`) and that path; a query or fragment makes it an ordinary link. With no
     pattern nothing is a task link.
     """
     if task_url_path is None:

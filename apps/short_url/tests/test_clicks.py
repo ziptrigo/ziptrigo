@@ -231,3 +231,10 @@ class TestReferrerHost:
         assert referrer_host(request_for(referer='https://app.example.test/s/abc/unlock/')) == ''
         settings.BASE_URL = 'https://other.example.test'
         assert referrer_host(request_for(referer='https://other.example.test/s/abc+')) == ''
+
+    def test_an_old_host_of_ours_is_not_a_referrer_either(self, settings):
+        settings.LEGACY_BASE_URLS = ['https://old.example.test']
+        assert referrer_host(request_for(referer='https://old.example.test/s/abc/unlock/')) == ''
+        assert (
+            referrer_host(request_for(referer='https://other.example.org/x')) == 'other.example.org'
+        )

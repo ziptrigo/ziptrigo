@@ -8,6 +8,8 @@ from django.shortcuts import redirect, render
 from django.utils.text import slugify
 
 from apps.accounts.http import MaybeAuthenticatedHttpRequest
+from apps.core.datetime_format import format_date
+from apps.core.services import host_move
 
 from ..models import QRCode
 from ..services import QRCodeGenerator, share
@@ -22,6 +24,29 @@ def _share_to_open(request: MaybeAuthenticatedHttpRequest, user) -> UUID | None:
         return None
     owned = QRCode.objects.filter(id=qr_id, created_by=user, deleted_at__isnull=True)
     return qr_id if owned.exists() else None
+
+
+def _host_move_notice(user) -> dict | None:
+    """The banner for owners of tracked codes made on or before the day the site changed host (issue #430),
+    or None: the notice is off, or none of the user's codes is older than the move. One query, and
+    only while the notice is on."""
+    move = host_move.notice()
+    if move is None:
+        return None
+    printed_before = QRCode.objects.filter(
+        created_by=user,
+        deleted_at__isnull=True,
+        use_url_shortening=True,
+        created_at__lt=move.created_before,
+    )
+    if not printed_before.exists():
+        return None
+    return {
+        'key': 'zt-host-move-qr',
+        'lead': f'QR codes made on or before {format_date(move.moved_on)} point at {move.host}, '
+        f'which stops working on {format_date(move.until)}.',
+        'text': 'Download them again and reprint them.',
+    }
 
 
 @login_required
@@ -49,6 +74,7 @@ def dashboard(request: MaybeAuthenticatedHttpRequest) -> HttpResponse:
     context = {
         'qrcodes': share.with_active_link_flag(qrcodes),
         'open_share': _share_to_open(request, user),
+        'host_move_notice': _host_move_notice(user),
         'query': query,
         'sort': 'name' if sort == 'name' else 'newest',
         'sort_options': [('newest', 'Newest'), ('name', 'Name')],

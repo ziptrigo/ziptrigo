@@ -58,6 +58,12 @@ class TestExtractTaskNumbers:
 
         assert extract_task_numbers(source) == [1001, 1002, 1003]
 
+    def test_task_urls_on_an_old_host_count_too(self, settings):
+        settings.BASE_URL = 'https://ziptrigo.example.com'
+        settings.LEGACY_BASE_URLS = ['https://app.example.com']
+
+        assert extract_task_numbers('https://app.example.com/todo/1001/ #1002') == [1001, 1002]
+
     def test_short_numbers_are_references(self):
         # Numbers start at 1 (issue #431): `#1` and `#12` are mentions like `#1234`.
         assert extract_task_numbers('#1 then #12, #1 again and #123456789') == [1, 12, 123456789]
