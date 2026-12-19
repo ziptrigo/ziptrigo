@@ -55,6 +55,7 @@ document.addEventListener('alpine:init', function () {
             fullFailedMessage: '',
             // Files this page has counted as a download through View full, and the Blobs kept.
             counted: new Set(),
+            owner: false,
             blobs: new Map(),
             objectUrl: '',
             trigger: null,
@@ -63,6 +64,8 @@ document.addEventListener('alpine:init', function () {
             init() {
                 const data = document.getElementById('ft-previews');
                 this.files = data ? JSON.parse(data.textContent) : [];
+                // The sender looking at their own page (issue #437): the server counts nothing.
+                this.owner = !!(this.$root && this.$root.dataset && this.$root.dataset.owner);
             },
 
             get current() { return this.files[this.index] || {}; },
@@ -75,7 +78,8 @@ document.addEventListener('alpine:init', function () {
             get hasPageNav() { return this.isPdf && this.pages.length > 1 && this.fullState !== 'ready'; },
             get cutPages() { return this.isPdf && this.totalPages > this.pages.length; },
             get fullShowing() { return this.fullState === 'ready'; },
-            get wasCounted() { return !!this.current.id && this.counted.has(this.current.id); },
+            get wasCounted() { return !this.owner && !!this.current.id && this.counted.has(this.current.id); },
+            get wasViewedUncounted() { return this.owner && !!this.current.id && this.counted.has(this.current.id); },
             // The button: offered while the whole file is not already showing.
             get canViewFull() { return !!this.current.full_url && this.fullState !== 'ready'; },
             get sampleOnly() { return this.isText && this.current.sample_cut && this.fullState !== 'ready'; },

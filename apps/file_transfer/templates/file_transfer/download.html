@@ -51,7 +51,7 @@
             <i class="fas fa-eye mr-1.5" aria-hidden="true"></i>{{ preview_hint }}
         </p>
         {% endif %}
-        <div{% if previews %} x-data="ftPreview" @keydown.window="onKey($event)"{% endif %}>
+        <div{% if previews %} x-data="ftPreview" @keydown.window="onKey($event)"{% if owner_viewing %} data-owner="1"{% endif %}{% endif %}>
         <ul class="divide-y divide-gray-200 dark:divide-gray-700 mb-6">
             {% for row in rows %}
             {% with file=row.file %}

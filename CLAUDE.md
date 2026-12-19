@@ -3842,8 +3842,7 @@ unavailable transfer can't be downloaded or previewed by anyone, the owner inclu
 the reason (`services.unavailable_reason`, one sentence per state) and a link back to the dashboard, while everyone else gets it byte
 for byte as before. A file request's owner keeps today's behaviour (owner downloads are logged). Entry points: **View page**
 (`[data-view-page]`, new tab) on the dashboard rows of sends and requests while not ended, and **View the page your recipients see**
-on the sent page; the anonymous sender's manage page has none (it would count as a visit). The page now reads `request.user`, so its
-answer has `Vary: Cookie`. While **acting as another account** (#422) `/t/` runs as the real user, so a delegate is a recipient
+on the sent page; the anonymous sender's manage page has none (there is no signed-in owner to recognise, so their downloads there would be counted). The page now reads `request.user`: the owner's answers (page and 404) carry `Cache-Control: private, no-store` and `Vary: Cookie` (recipients' answers are unchanged), and the preview dialog gets `data-owner="1"` so after View full it says "Not counted: you sent this transfer." instead of "This counted as a download.". While **acting as another account** (#422) `/t/` runs as the real user, so a delegate is a recipient
 there (accepted). Not in the API or CLI. Tests: `apps/file_transfer/tests/test_owner_view.py`; AI case FT-75.
 
 **Titles** (issue #318). A send and a request can both have an optional title: `Transfer.title` (100, blank

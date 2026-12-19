@@ -110,11 +110,19 @@ class TestUnavailableReason:
             ({'status': TransferStatus.EXPIRED}, 'expired'),
             ({'held_for_review_at': timezone.now()}, 'on hold'),
             ({'expires_at': timezone.now() - timedelta(minutes=1)}, 'expired'),
+            ({'status': TransferStatus.DRAFT}, "hasn't been sent yet"),
+            ({'status': TransferStatus.PENDING_CONFIRMATION}, "hasn't been sent yet"),
         ],
     )
     def test_one_sentence_per_state(self, draft_transfer, overrides, word):
         _active(draft_transfer, **overrides)
         assert word in downloads.unavailable_reason(draft_transfer)
+
+    def test_an_unknown_state_is_not_called_expired(self, draft_transfer):
+        _active(draft_transfer, status='something_new')
+        reason = downloads.unavailable_reason(draft_transfer)
+        assert 'no longer available' in reason
+        assert 'expired' not in reason
 
     def test_limit_reached(self, draft_transfer, uploaded_file):
         _active(draft_transfer, max_downloads=1)
@@ -178,7 +186,26 @@ class TestThePage:
         _active(draft_transfer)
         response = owner_client.get(_page(draft_transfer))
         assert 'Cookie' in response.get('Vary', '')
-        assert 'public' not in response.get('Cache-Control', '')
+        assert response['Cache-Control'] == 'private, no-store'
+
+    def test_the_owners_unavailable_answer_is_not_cached_either(self, owner_client, draft_transfer):
+        _active(draft_transfer, status=TransferStatus.DISABLED)
+        response = owner_client.get(_page(draft_transfer))
+        assert response.status_code == 404
+        assert response['Cache-Control'] == 'private, no-store'
+        assert 'Cookie' in response.get('Vary', '')
+
+    def test_the_preview_dialog_knows_the_owner_does_not_count(
+        self, owner_client, client, draft_transfer, uploaded_file
+    ):
+        _active(draft_transfer)
+        type(uploaded_file).objects.filter(pk=uploaded_file.pk).update(preview_type='text/plain')
+        owner_page = owner_client.get(_page(draft_transfer)).content.decode()
+        recipient_page = Client().get(_page(draft_transfer)).content.decode()
+        assert 'x-data="ftPreview"' in owner_page
+        assert 'data-owner="1"' in owner_page
+        assert 'x-data="ftPreview"' in recipient_page
+        assert 'data-owner' not in recipient_page
 
 
 class TestNothingIsCounted:

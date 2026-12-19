@@ -63,6 +63,8 @@ def unavailable_reason(transfer: Transfer) -> str:
     already sees the state on the dashboard. Empty when the transfer is available."""
     if is_available(transfer):
         return ''
+    if transfer.status in (TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION):
+        return "This transfer hasn't been sent yet, so the link shows this page to everyone."
     if transfer.status == TransferStatus.TAKEN_DOWN:
         return 'This transfer was taken down, so the link shows this page to everyone.'
     if transfer.status == TransferStatus.DELETED:
@@ -76,7 +78,11 @@ def unavailable_reason(transfer: Transfer) -> str:
     remaining = transfer.downloads_remaining
     if remaining is not None and remaining <= 0:
         return 'This transfer reached its download limit, so the link shows this page to everyone.'
-    return 'This transfer has expired, so the link shows this page to everyone.'
+    if transfer.status == TransferStatus.EXPIRED or (
+        transfer.expires_at and transfer.expires_at <= timezone.now()
+    ):
+        return 'This transfer has expired, so the link shows this page to everyone.'
+    return 'This transfer is no longer available, so the link shows this page to everyone.'
 
 
 def _counted_key(transfer_id: object, file_id: object) -> str:

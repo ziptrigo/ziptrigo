@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
@@ -42,6 +43,14 @@ def owner_viewing(request: HttpRequest, transfer: Transfer) -> bool:
     page (issue #437). Not for a file request (its owner has its own rules, `request_access`) and
     never for an anonymous transfer (no owner)."""
     return not transfer.is_request and is_owner(transfer, getattr(request, 'user', None))
+
+
+def _owner_only(response: HttpResponse) -> HttpResponse:
+    """The owner's answers differ per user (banner, no password form, the reason), so no cache may
+    keep them (issue #437; the root page of #430 does the same)."""
+    patch_cache_control(response, private=True, no_store=True)
+    patch_vary_headers(response, ('Cookie',))
+    return response
 
 
 def _became_unavailable(request: HttpRequest) -> HttpResponse:
@@ -167,14 +176,17 @@ def download_page(request: PublicHttpRequest, slug: str) -> HttpResponse:
     if not services.is_available(transfer):
         if owner_viewing(request, transfer):
             # Only the sender is told why (issue #437); the status and the page stay the same.
-            return _unavailable(request, {'owner_reason': services.unavailable_reason(transfer)})
+            return _owner_only(
+                _unavailable(request, {'owner_reason': services.unavailable_reason(transfer)})
+            )
         return _unavailable(request)
 
     if transfer.is_request:
         return request_public.render_request_page(request, transfer)
-    return render(
+    response = render(
         request, 'file_transfer/download.html', _context(request, transfer, DownloadPasswordForm())
     )
+    return _owner_only(response) if owner_viewing(request, transfer) else response
 
 
 def _render_unlock(

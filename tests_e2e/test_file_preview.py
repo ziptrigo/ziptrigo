@@ -321,3 +321,36 @@ def test_a_preview_is_a_sample_and_view_full_is_one_download(
     finally:
         visitor_context.close()
         receipts_server.shell(CLEANUP)
+
+
+def test_the_sender_views_the_page_without_counting(page: Page, receipts_server: ReceiptsServer):
+    """Issue #437: the sender opens the recipients' page, downloads and views a file in full,
+    and nothing is counted."""
+    receipts_server.shell(CLEANUP)
+    try:
+        receipts_server.login(page)
+        page.goto(f'{receipts_server.url}/transfer/send/')
+        page.set_input_files('#file-input', [_file('e2e-preview-owner.txt', b'hello\n' * 20_000)])
+        expect(page.locator('#file-list li .fa-check')).to_have_count(1)
+        page.fill('#id_max_downloads', '3')
+        page.click('#send-submit-btn')
+        page.wait_for_url(re.compile(r'/transfer/sent/'))
+        link = page.locator('#download-url-input').input_value()
+
+        page.goto(link)
+        expect(page.locator('[data-owner-banner]')).to_be_visible()
+        with page.expect_download() as download_info:
+            page.get_by_role('link', name=re.compile('Download')).first.click()
+        assert download_info.value.suggested_filename == 'e2e-preview-owner.txt'
+
+        page.get_by_role('button', name='Preview e2e-preview-owner.txt').click()
+        expect(page.locator('#preview-text')).to_contain_text('hello')
+        page.click('#preview-view-full')
+        expect(page.locator('#preview-not-counted')).to_have_text(
+            'Not counted: you sent this transfer.'
+        )
+        expect(page.locator('#preview-counted')).to_have_count(0)
+
+        assert _events(receipts_server, 'e2e-preview-owner.txt') == 0
+    finally:
+        receipts_server.shell(CLEANUP)

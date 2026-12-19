@@ -149,6 +149,9 @@
                 <template x-if="wasCounted">
                     <p class="text-xs font-medium text-gray-700 dark:text-gray-200" id="preview-counted" role="status">This counted as a download.</p>
                 </template>
+                <template x-if="wasViewedUncounted">
+                    <p class="text-xs font-medium text-gray-700 dark:text-gray-200" id="preview-not-counted" role="status">Not counted: you sent this transfer.</p>
+                </template>
                 <p class="text-xs text-red-700 dark:text-red-300" id="preview-full-error" role="alert" x-show="fullFailedMessage" x-text="fullFailedMessage"></p>
             </div>
             <button type="button" id="preview-view-full" x-show="canViewFull" x-cloak style="display: none" @click="viewFull()" :disabled="fullState === 'loading'"
