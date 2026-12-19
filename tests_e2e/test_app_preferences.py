@@ -21,6 +21,12 @@ def _nav_names(page: Page) -> list[str]:
     )
 
 
+def _app_box(page: Page, name: str):
+    # The account page also has an "Apps they can use" group (account delegation, issue #422)
+    # with a checkbox per app, so the box has to be looked up inside "Show these apps".
+    return page.get_by_role('group', name='Show these apps').get_by_role('checkbox', name=name)
+
+
 def test_switch_an_app_off_and_reorder_with_the_keyboard(
     page: Page, receipts_server: ReceiptsServer
 ):
@@ -44,7 +50,7 @@ def test_switch_an_app_off_and_reorder_with_the_keyboard(
 
         # Switching an app off saves at once and drops it from the header.
         with page.expect_response(lambda r: r.url.endswith('/account/apps/')) as saved:
-            page.get_by_role('checkbox', name='Receipts').uncheck()
+            _app_box(page, 'Receipts').uncheck()
         assert saved.value.status == 200
         expect(page.locator('#product-nav a[aria-label="Receipts"]')).to_have_count(0)
         assert _nav_names(page) == [
@@ -89,14 +95,14 @@ def test_switch_an_app_off_and_reorder_with_the_keyboard(
             'World Time',
             'W-9 Tracker',
         ]
-        expect(page.get_by_role('checkbox', name='Receipts')).not_to_be_checked()
-        expect(page.get_by_role('checkbox', name='To-do')).to_be_checked()
+        expect(_app_box(page, 'Receipts')).not_to_be_checked()
+        expect(_app_box(page, 'To-do')).to_be_checked()
 
         # The home page follows too, and switching the app back on restores its place.
         page.goto(f'{receipts_server.url}/')
         assert page.locator('a[href="/receipts/"]').count() == 0
         page.goto(f'{receipts_server.url}/account/')
-        page.get_by_role('checkbox', name='Receipts').check()
+        _app_box(page, 'Receipts').check()
         expect(page.locator('#product-nav a[aria-label="Receipts"]')).to_have_count(1)
         assert _nav_names(page) == [
             'To-do',
@@ -127,7 +133,7 @@ def test_home_page_when_every_app_is_off(page: Page, receipts_server: ReceiptsSe
         assert _nav_names(page) == []
         page.get_by_role('link', name='Choose your apps').click()
         page.wait_for_url('**/account/#apps')
-        expect(page.get_by_role('checkbox', name='QR Codes')).not_to_be_checked()
+        expect(_app_box(page, 'QR Codes')).not_to_be_checked()
     finally:
         receipts_server.shell(RESET)
 
@@ -158,17 +164,17 @@ def test_a_failed_save_says_so_and_shows_what_is_stored(
         page.goto(f'{receipts_server.url}/account/')
         # The save never reaches the server (a network error).
         page.route('**/account/apps/', lambda route: route.abort())
-        page.get_by_role('checkbox', name='Short URLs').uncheck()
+        _app_box(page, 'Short URLs').uncheck()
         alert = page.locator('#apps-form [role="alert"]')
         expect(alert).to_have_text("Couldn't save your apps. Try again.")
         # The tiles match the server again, and the header never changed.
-        expect(page.get_by_role('checkbox', name='Short URLs')).to_be_checked()
+        expect(_app_box(page, 'Short URLs')).to_be_checked()
         assert 'Short URLs' in _nav_names(page)
 
         # Once the network is back the next change saves and the line goes away.
         page.unroute('**/account/apps/')
         with page.expect_response(lambda r: r.url.endswith('/account/apps/')) as saved:
-            page.get_by_role('checkbox', name='Short URLs').uncheck()
+            _app_box(page, 'Short URLs').uncheck()
         assert saved.value.status == 200
         expect(page.locator('#apps-form [role="alert"]')).to_have_count(0)
         assert 'Short URLs' not in _nav_names(page)

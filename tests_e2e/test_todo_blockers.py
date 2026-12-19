@@ -186,9 +186,10 @@ def test_quick_add_takes_the_numbers_of_its_blockers(page: Page, receipts_server
         ).to_be_visible()
 
         page.get_by_label('Task title').fill('Bk refused')
-        page.get_by_label('Blocked by').fill('1')
+        # A number no account reaches (numbers start at 1 and are per user): there is no such task.
+        page.get_by_label('Blocked by').fill('987654')
         page.get_by_role('button', name='Add task').click()
-        expect(page.locator('#quick-add-msg')).to_contain_text('There is no task #1.')
+        expect(page.locator('#quick-add-msg')).to_contain_text('There is no task #987654.')
         expect(page.locator('#task-list li.task-row', has_text='Bk refused')).to_have_count(0)
     finally:
         receipts_server.shell(CLEANUP)
