@@ -18,6 +18,9 @@ everywhere, so it is written once, here:
             css_class='my-markdown',
         )
 
+- `allowed` is the caller's rate limit result. Charge it for every request that reaches the view (as the
+  example does): nothing is refused before it, so each preview spends one hit, and the rule is loose on
+  purpose (a preview is one render of text the field can hold).
 - Over the rate limit (`allowed` false) the answer is a 204, which the component turns into "The
   preview is busy..." in its pane.
 - `validate(text)` returns the text as it would be stored (stripped, line breaks normalised) or raises

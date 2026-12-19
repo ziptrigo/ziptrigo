@@ -9,9 +9,10 @@
    the form out of the request. `submit_shortcut` makes Ctrl/Cmd+Enter submit the form, also from the preview.
    The page must load core/js/markdown_field.js as a classic script (the component is `markdownField`). Without
    JavaScript the switch stays hidden and the textarea works. The pane is `data-markdown-pane`: nothing in it is
-   interactive.{% endcomment %}
+   interactive. The pane is not a live region (a preview can be thousands of characters): a separate
+   `data-markdown-status` line announces only a short status ("Preview ready", busy, error).{% endcomment %}
 <div x-data="markdownField" data-preview-url="{{ preview_url }}" data-preview-param="{{ param }}"
-     @htmx:after-request="afterRequest($event)" @htmx:before-on-load="beforeOnLoad($event)" @htmx:after-settle.window="settled($event)"
+     @htmx:after-request="afterRequest($event)" @htmx:before-on-load="beforeOnLoad($event)" @htmx:after-swap="afterSwap($event)" @htmx:after-settle.window="settled($event)"
      {% if submit_shortcut %}@keydown.ctrl.enter.prevent="submitForm()" @keydown.meta.enter.prevent="submitForm()"{% endif %}
      hx-params="{{ param }},csrfmiddlewaretoken" hx-disabled-elt="unset" hx-sync="this:replace">
     <div class="mb-1 flex justify-end" style="display: none" x-show="true">
@@ -24,7 +25,8 @@
     </div>
     <div x-show="tab === 'write'">{{ content }}</div>
     <div x-show="tab === 'preview'" style="display: none">
-        <div x-ref="pane" data-markdown-pane tabindex="-1" aria-live="polite" aria-label="{{ preview_label }}"
+        <div x-ref="pane" data-markdown-pane tabindex="-1" aria-label="{{ preview_label }}"
              class="min-h-[6rem] rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 text-sm text-gray-700 dark:text-gray-300"></div>
+        <p x-ref="status" data-markdown-status role="status" aria-live="polite" class="sr-only"></p>
     </div>
 </div>

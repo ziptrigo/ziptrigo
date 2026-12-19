@@ -61,7 +61,18 @@ class TestTemplateTag:
         assert 'style="display: none" x-show="true"' in html
         assert 'role="group" aria-label="Message view"' in html
         assert html.count(':aria-pressed=') == 2
-        assert 'aria-live="polite" aria-label="Message preview"' in html
+        assert 'aria-label="Message preview"' in html
+
+    def test_a_large_preview_is_not_read_out_but_a_short_status_is(self):
+        html = _render()
+
+        pane = re.search(r'<div x-ref="pane"[^>]*>', html)
+        status = re.search(r'<p x-ref="status"[^>]*>', html)
+        assert pane and status
+        assert 'aria-live' not in pane.group(0) and 'role=' not in pane.group(0)
+        status = status.group(0)
+        assert 'role="status"' in status and 'aria-live="polite"' in status and 'sr-only' in status
+        assert '@htmx:after-swap="afterSwap($event)"' in html
 
     def test_the_content_is_not_escaped_twice_but_its_variables_are(self):
         html = _render(text='<script>x</script>')

@@ -2435,7 +2435,11 @@ such as a title), `plain.py`, `checklist.py`, all re-exported from `__init__.py`
   save that marks the textarea `aria-invalid` while Preview shows goes back to Write, **a `reset` of the form (To-do's Cancel and Escape
   call `form.reset()`) goes back to Write**, and `submit_shortcut` makes Ctrl/Cmd+Enter submit the form from the textarea and the
   preview alike. The switch is hidden without JavaScript (the plain textarea works). The pane is `data-markdown-pane`: scripts that make
-  rendered content interactive skip it (To-do's `enableChecklist`). **The component is an Alpine scope of its own, so an `x-ref` on the
+  rendered content interactive skip it (To-do's `enableChecklist`). **The pane is not a live region** (a To-do description preview can be
+  20,000 characters): a separate `role="status"` line (`data-markdown-status`, `sr-only`) announces "Preview ready" after the swap, or the
+  busy / error / session-ended message (a validation error the server rendered is its own `role="alert"` line and sets no status). The
+  `htmx:afterSettle` listener that returns a refused save to Write stays on `window`: the message list a refused save swaps in is outside the
+  component (and often outside the form), so the event would not bubble to the component's element. **The component is an Alpine scope of its own, so an `x-ref` on the
   textarea registers on it, not on the enclosing form's scope: look the textarea up by id instead.** **Each product keeps its own
   preview endpoint** (its resolver, profile, length rule and rate limit, since `core` imports no product), a `POST` view answering
   through `apps.core.markdown_preview.markdown_preview(request, allowed=, text=, render=, validate=, css_class=, body_template=)`: 204
@@ -7034,7 +7038,8 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
   `TODO_BLOCKER_SUGGEST_USER` (120 per minute: the "Blocked by" box's suggestions; over it the box offers
   nothing, never an error; issue #273), `TODO_PREVIEW_USER` (120 per minute: the Markdown preview of the description and comment boxes,
   204 over it; issue #436); the four `TODO_EXPORT_*` rules are under "Exports" below.
-  A form is validated first and the limit charged after, so a refused form spends nothing; over the
+  A form is validated first and the limit charged after, so a refused form spends nothing (the exception is
+  `TODO_PREVIEW_USER`: every preview request spends one hit, the rule being loose on purpose); over the
   limit `ratelimit.web_response` (retargeted to the control's message slot).
 - **Admin**: `TodoSettingsAdmin` (singleton, superusers), and read-only `TaskAdmin` (search title,
   number, user email; filters for priority, source, completed, trash, unpaid), `TodoAccountAdmin`,
@@ -7929,10 +7934,11 @@ Issue #180 (`models/comment.py`, `models/reference.py`, `services/comments.py`,
   (`tasks.js` skips `[data-markdown-pane]`) and raw HTML stays escaped. The text is validated like it will be stored (`clean_description`:
   stripped, 20,000 characters, "Description is too long (at most 20,000 characters)."; `clean_comment_body`: 10,000, "Comment is too
   long (at most 10,000 characters)."; a blank text is "Nothing to preview yet." rather than the save's "Write a comment."). **Rate limit
-  `TODO_PREVIEW_USER`** (120/min per user, one budget for both endpoints, charged for every request that reaches the view; over it 204 and
+  `TODO_PREVIEW_USER`** (120/min per user, one budget for both endpoints, charged for every request that reaches the view, so even a refused text spends one hit; the rule is loose on purpose; over it 204 and
   the pane says the preview is busy). Nothing is stored. **Cancel and Escape of the description and comment edit forms are
   `todoCancelEdit`** (they reset the form, which takes the box back to Write and clears the refusal in the form's slot; the comment edit
-  form's used to only reset its textarea). The textareas have no `x-ref` any more (the switch is a nested Alpine scope): the Edit buttons
+  form's used to only reset its textarea, so **Cancel now also reverts the whole form: a file's Remove checkbox and its rename box**, which the AI case TODO-93 states).
+  **The pane is not `aria-live`** (a 20,000-character preview would be read out): the shared component has a separate `role="status"` line for "Preview ready" and the busy / error messages ("Markdown" > "Preview in a text box"). The textareas have no `x-ref` any more (the switch is a nested Alpine scope): the Edit buttons
   focus them by id.
 - **Admin.** Read-only `CommentAdmin` (newest first; task number, user, created, edited, revisions,
   deleted, the body; search over body, task and user) with `CommentRevision` as a read-only inline. A deleted

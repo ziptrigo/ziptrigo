@@ -24,6 +24,10 @@
  *    from the textarea and from the preview alike.
  *  - Without JavaScript the switch stays hidden and the plain textarea works.
  *
+ * The pane is not a live region (a preview can be 20,000 characters and a screen reader would read it
+ * all); a small `role="status"` line (`data-markdown-status`) announces "Preview ready" or the busy / error
+ * message instead (an error the server rendered is a `role="alert"` line of its own).
+ *
  * The pane carries `data-markdown-pane`: scripts that enable what a rendered text holds (To-do's
  * checklist boxes) skip it, a preview is never interactive.
  *
@@ -45,9 +49,14 @@ document.addEventListener('alpine:init', function () {
                 return this.$root.querySelector('textarea');
             },
 
+            say(text) {
+                if (this.$refs.status) this.$refs.status.textContent = text;
+            },
+
             setTab(tab) {
                 if (tab === this.tab) return;
                 this.tab = tab;
+                this.say('');
                 if (tab === 'preview') {
                     this.refresh();
                 } else {
@@ -61,6 +70,7 @@ document.addEventListener('alpine:init', function () {
                 const values = {};
                 values[this.$root.dataset.previewParam || 'text'] = area.value;
                 pane.textContent = 'Rendering...';
+                this.say('Rendering preview');
                 htmx.ajax('POST', this.$root.dataset.previewUrl, {
                     source: area, target: pane, swap: 'innerHTML', values: values,
                 });
@@ -76,7 +86,9 @@ document.addEventListener('alpine:init', function () {
                 if (!xhr || !xhr.getResponseHeader('HX-Redirect')) return;
                 event.preventDefault();
                 if (this.tab === 'preview') {
-                    this.$refs.pane.textContent = 'Your session has ended. Sign in again to preview.';
+                    const text = 'Your session has ended. Sign in again to preview.';
+                    this.$refs.pane.textContent = text;
+                    this.say(text);
                 }
             },
 
@@ -90,13 +102,26 @@ document.addEventListener('alpine:init', function () {
                 }
             },
 
+            afterSwap(event) {
+                // The rendered preview is in the pane: announce that it is ready, unless the server answered
+                // an error line (role="alert", announced by itself).
+                const pane = this.$refs.pane;
+                if (event.target !== pane || this.tab !== 'preview') return;
+                this.say(pane.querySelector('[role="alert"]') ? '' : 'Preview ready');
+            },
+
             afterRequest(event) {
                 const xhr = event.detail && event.detail.xhr;
                 if (!xhr || this.tab !== 'preview') return;
+                let text = '';
                 if (xhr.status === 204) {
-                    this.$refs.pane.textContent = 'The preview is busy. Switch back and try again in a moment.';
+                    text = 'The preview is busy. Switch back and try again in a moment.';
                 } else if (!event.detail.successful) {
-                    this.$refs.pane.textContent = 'The preview could not be loaded.';
+                    text = 'The preview could not be loaded.';
+                }
+                if (text) {
+                    this.$refs.pane.textContent = text;
+                    this.say(text);
                 }
             },
         };

@@ -71,6 +71,9 @@ def test_the_description_previews_what_will_be_saved(page: Page, receipts_server
         # The reference links the user's own task, and the checklist box is not clickable.
         expect(pane.locator('a.task-ref')).to_have_attribute('href', '/todo/95002/')
         expect(pane.locator('input[type="checkbox"]')).to_be_disabled()
+        # The (large) pane is not a live region; a short status line announces that it is ready.
+        expect(pane).not_to_have_attribute('aria-live', 'polite')
+        expect(form.locator('[data-markdown-status]')).to_have_text('Preview ready')
 
         # Back to Write: the text is as it was typed, in the focused textarea.
         write.click()

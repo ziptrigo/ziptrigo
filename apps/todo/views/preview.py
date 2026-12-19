@@ -38,7 +38,9 @@ def _comment(text: str) -> str:
 
 
 def _preview(request: AuthenticatedHttpRequest, validate: Callable[[str], str]) -> HttpResponse:
-    text = str(request.POST.get(TEXT_PARAM, ''))  # parsed first: a malformed request spends nothing
+    # Every request that reaches here spends one hit of `TODO_PREVIEW_USER` (a loose rule, on purpose: a
+    # preview is one cheap render and nothing is refused before the charge).
+    text = str(request.POST.get(TEXT_PARAM, ''))
     return markdown_preview(
         request,
         allowed=ratelimit.hit_user(request.user, 'TODO_PREVIEW_USER').allowed,
