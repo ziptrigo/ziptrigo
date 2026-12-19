@@ -71,7 +71,8 @@ def test_a_comment_carries_a_file_and_an_edit_removes_it(
     comment.get_by_role('button', name='Edit').click()
     edit_form = comment.locator('form')
     edit_form.get_by_label('Remove').check()
-    edit_form.locator('button[type="submit"]').click()
+    # The saved file has its own "Shrink" submit button, so pick Save by name.
+    edit_form.get_by_role('button', name='Save', exact=True).click()
 
     expect(page.locator('#task-comments')).not_to_contain_text('receipt photo.png')
     expect(page.locator('#task-comments ul > li').first).to_contain_text('Here is the photo')
