@@ -602,7 +602,7 @@ The dashboard's "table" is a stacked list in a card, not a `<table>`:
 
 | Part | Classes |
 |---|---|
-| Card | `bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible sm:rounded-xl` (`overflow-visible` so row menus aren't clipped) |
+| Card | `bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible sm:rounded-xl` (`overflow-visible` so row menus aren't clipped; it then can't clip a hovered row's corners either, so the first and last row round themselves with `--card-radius` less the border, as To-do's `.task-row` does in `site.css`, with the list as the card's first child) |
 | List | `<ul class="divide-y divide-gray-200 dark:divide-gray-700">` |
 | Header row | `bg-gray-50 dark:bg-gray-900 px-4 py-3 flex items-center justify-between sm:px-6`: select-all checkbox, sort links |
 | Sort link | `group flex items-center text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200` + chevron `ml-1 h-4 w-4` |
