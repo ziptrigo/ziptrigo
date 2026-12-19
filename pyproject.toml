@@ -211,6 +211,6 @@ layers = [
     'apps.accounts',
     'apps.core',
 ]
-ignore_imports = [
+ignored_imports = [
     'apps.*.tests.** -> apps.**',
 ]
