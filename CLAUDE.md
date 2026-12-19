@@ -6979,7 +6979,6 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
   circle and its Complete button open the close dialog (plain POST, so the redirect-back path above;
   see "States and resolutions"), which replaced the shared `confirmModal` question. The Postpone menu
   is Alpine in the template.
-  **A row's hover highlight follows the card's rounded corners** (issue #438): the card is `overflow-visible` (menus hang outside it), so `site.css` rounds the list's first row at the top and its last row at the bottom itself (`.task-row:first-of-type`, `ul:last-child > .task-row:last-of-type`, from `sm` up like the card's `sm:rounded-xl`; the bottom only when the list is the card's last child, since a project section's add form sits under its list). Test: `apps/todo/tests/test_row_corners.py`.
   `static/todo/js/tasks.js` (deferred, wired through `htmx.onLoad` so it covers swapped-in HTML)
   enables the description's checklist boxes (the server renders them `disabled`; a change posts to
   the block's `data-checklist-url`) and makes `[data-sortable]` lists sortable by their
@@ -6992,6 +6991,7 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
   and as the text, the description as `title`; in dark mode the text is `--chip-dark`, the colour lightened
   until it has 4.5:1 on the dark card, `todo_ui.dark_mode_color`, applied by the layout's `.dark .label-chip`). Times a page shows (`completed_at`, `deleted_at`) go
   through `|date`, so they follow the user's saved zone.
+- **A row's hover highlight follows the card's rounded corners** (issue #438): the card is `overflow-visible` (menus hang outside it), so `site.css` rounds the first `.task-row` at the top and the last at the bottom itself, from `sm` up, with `--card-radius` less the border (the bottom only when its list is the card's last child: a project section's add form sits under its list). Test: `apps/todo/tests/test_row_corners.py`.
 - **A row action refreshes what else on the page it changes** (`views.tasks.after_action` /
   `_refreshed_neighbours`, out of band, ignored by htmx when the target is not on the page): the other
   open occurrences of a repeating task (`offers_stop_repeating` depends on how many are left) and, for a

@@ -44,6 +44,8 @@
   --d-moment: 480ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* `sm:rounded-xl`, the radius of every list card (docs/ui-design/README.md 10.7). */
+  --card-radius: 0.75rem;
 }
 
 /* ---------- Chart palette ----------
@@ -249,8 +251,8 @@ input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outlin
  * `*-child`, because a list may end with a `<template>`. The bottom corners are only rounded when the list is the card's last
  * child: a project section's "Add a task" form sits under its list. */
 @media (min-width: 640px) {
-  .task-row:first-of-type { border-top-left-radius: calc(0.75rem - 1px); border-top-right-radius: calc(0.75rem - 1px); }
-  ul:last-child > .task-row:last-of-type { border-bottom-left-radius: calc(0.75rem - 1px); border-bottom-right-radius: calc(0.75rem - 1px); }
+  .task-row:first-of-type { border-top-left-radius: calc(var(--card-radius) - 1px); border-top-right-radius: calc(var(--card-radius) - 1px); }
+  ul:last-child > .task-row:last-of-type { border-bottom-left-radius: calc(var(--card-radius) - 1px); border-bottom-right-radius: calc(var(--card-radius) - 1px); }
 }
 /* The strike draws left to right as a background line (not text-decoration, which would hide hover:underline). */
 .task-title {
