@@ -86,7 +86,9 @@ these, because the code leans on their behaviour in specific ways:
   `--python ../../../.venv`). Either use those, or create a local venv for the branch with
   `uv sync --frozen --all-groups` so the upgraded packages don't leak into the main checkout's
   venv. Prefer a local venv when upgrading: the main checkout's venv is shared with other work
-  (and see the `VIRTUAL_ENV` warning in step 5 before syncing).
+  (and see the `VIRTUAL_ENV` warning in step 5 before syncing). Reading with the main
+  checkout's tools is fine, but **don't run `../../../.venv/bin/inv pip sync` (or any `inv pip`
+  sync) that way while upgrading**: it would install the new versions into the shared venv.
 - Note the starting point: `git rev-parse HEAD`, and save the current lock state
   (`cp uv.lock <scratchpad>/uv.lock.before`) so versions can be compared at the end.
 
@@ -196,10 +198,13 @@ something this codebase uses:
 - Sync the environment: `inv pip sync` (or `uv sync --frozen --all-groups` in a local venv).
   **Mind `VIRTUAL_ENV`**: `admin/pip.py` passes `--active` to `uv sync` whenever `VIRTUAL_ENV` is
   set (`_should_use_active_env`), so a shell that has the main checkout's `.venv` activated would
-  install the upgraded packages into that shared venv. In a worktree, `unset VIRTUAL_ENV` (or run
-  `uv sync --frozen --all-groups` directly, which makes the worktree's own `.venv`) before
-  syncing, and check that `uv run python -c 'import sys; print(sys.prefix)'` points at the
-  worktree, not the main checkout.
+  install the upgraded packages into that shared venv. Before syncing, check `echo "$VIRTUAL_ENV"`
+  is empty; if not, `unset VIRTUAL_ENV` (or run `uv sync --frozen --all-groups` directly, which
+  makes the worktree's own `.venv`). Afterwards verify with the interpreter the tests will use:
+  `.venv/bin/python -c 'import sys; print(sys.prefix)'` in the worktree must print the worktree's
+  `.venv`, and `uv pip list --python ../../../.venv` should still show the old versions. (Don't
+  use `uv run ... sys.prefix` for this: `uv run` ignores a `VIRTUAL_ENV` that isn't the project's
+  `.venv`, so it reports the worktree even when the sync went elsewhere.)
 - Diff the lock: compare with the saved `uv.lock.before` (or `git diff uv.lock`) and list every
   package that changed, transitive ones included. Look for unexpected additions or removals.
 
