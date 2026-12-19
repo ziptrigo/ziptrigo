@@ -243,6 +243,15 @@ input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outlin
 /* A task closed as "won't do": the same circle with a cross, grey instead of the brand fill. */
 .is-wont-do .check-svg circle { fill: none; stroke: rgb(var(--c-gray-500)); }
 .is-wont-do .check-svg path { stroke: rgb(var(--c-gray-500)); stroke-dasharray: none; stroke-dashoffset: 0; }
+/* A To-do row's hover highlight must follow the rounded card it sits in. The card is `sm:rounded-xl` with a 1px border and
+ * must stay `overflow-visible` (menus and popovers inside a row hang outside it), so it can't clip the row: the first row
+ * rounds its top corners and the last its bottom corners itself (the radius of the card less its border). `*-of-type`, not
+ * `*-child`, because a list may end with a `<template>`. The bottom corners are only rounded when the list is the card's last
+ * child: a project section's "Add a task" form sits under its list. */
+@media (min-width: 640px) {
+  .task-row:first-of-type { border-top-left-radius: calc(0.75rem - 1px); border-top-right-radius: calc(0.75rem - 1px); }
+  ul:last-child > .task-row:last-of-type { border-bottom-left-radius: calc(0.75rem - 1px); border-bottom-right-radius: calc(0.75rem - 1px); }
+}
 /* The strike draws left to right as a background line (not text-decoration, which would hide hover:underline). */
 .task-title {
   background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1px;
