@@ -49,6 +49,7 @@ from .downloads import (
     mark_counted,
     record_download,
     requires_password,
+    unavailable_reason,
 )
 from .expiry_choices import EXPIRY_CHOICES, anonymous_expiry_choices, resolve_expiry
 from .hold import maybe_hold_for_reports, release_hold
@@ -146,6 +147,7 @@ __all__ = [
     'remove_password',
     'requires_password',
     'record_download',
+    'unavailable_reason',
     'resend_confirmation',
     'resend_recipient_email',
     'resolve_expiry',

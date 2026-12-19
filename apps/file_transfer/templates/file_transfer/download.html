@@ -11,6 +11,13 @@
 {% block content %}
 {% if previews %}<script src="{% static 'file_transfer/js/preview.js' %}"></script>{% endif %}
 <div class="container mx-auto px-4 py-8 max-w-2xl" x-data="{ reportOpen: false, qrOpen: false }">
+    {% if owner_viewing %}
+    <div role="status" id="owner-banner" data-owner-banner class="text-sm rounded-lg px-3 py-2 mb-4 bg-sage-50 text-sage-800 border border-sage-200 dark:bg-sage-900/40 dark:text-sage-100 dark:border-sage-700">
+        <p><i class="fas fa-eye mr-1.5" aria-hidden="true"></i>This is the page your recipients see. Downloads you make here aren't counted and nobody is notified.</p>
+        {% if owner_has_password %}<p class="mt-1">Recipients are asked for the password first; you aren't.</p>{% endif %}
+        <p class="mt-1"><a href="{% url 'file_transfer:dashboard' %}" class="underline hover:text-sage-900 dark:hover:text-white">Back to your transfers</a></p>
+    </div>
+    {% endif %}
     <div class="bg-white dark:bg-gray-800 shadow-sm rounded-xl p-6 border border-gray-200 dark:border-gray-700">
         <h1 class="text-2xl font-semibold tracking-tight mb-4 text-gray-900 dark:text-gray-100">{{ transfer.display_name }}</h1>
 
@@ -44,7 +51,7 @@
             <i class="fas fa-eye mr-1.5" aria-hidden="true"></i>{{ preview_hint }}
         </p>
         {% endif %}
-        <div{% if previews %} x-data="ftPreview" @keydown.window="onKey($event)"{% endif %}>
+        <div{% if previews %} x-data="ftPreview" @keydown.window="onKey($event)"{% if owner_viewing %} data-owner="1"{% endif %}{% endif %}>
         <ul class="divide-y divide-gray-200 dark:divide-gray-700 mb-6">
             {% for row in rows %}
             {% with file=row.file %}
@@ -114,6 +121,7 @@
         </form>
         {% endif %}
 
+        {% if not owner_viewing %}
         <div class="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
             <button type="button" @click="reportOpen = !reportOpen"
                     class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
@@ -123,6 +131,7 @@
                 {% include 'file_transfer/partials/report_box.html' %}
             </div>
         </div>
+        {% endif %}
     </div>
 
     {% comment %}The QR code popup (design system 10.9: the confirmation modal's overlay and panel). The

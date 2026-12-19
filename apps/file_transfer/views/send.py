@@ -128,6 +128,7 @@ def sent_page(request: AuthenticatedHttpRequest, transfer_id: str) -> HttpRespon
     context = {
         'transfer': transfer,
         'download_url': transfer.absolute_download_url,
+        'page_url': reverse('t:download', args=[transfer.slug]),
         'has_recipients': transfer.recipients.exists(),
     }
     return render(request, 'file_transfer/sent.html', context)

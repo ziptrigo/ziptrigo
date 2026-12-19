@@ -8,6 +8,12 @@
 
 {% block content %}
 <div class="container mx-auto px-4 py-16 max-w-xl text-center">
+    {% if owner_reason %}
+    <div role="status" id="owner-banner" data-owner-banner class="text-left text-sm rounded-lg px-3 py-2 mb-8 bg-sage-50 text-sage-800 border border-sage-200 dark:bg-sage-900/40 dark:text-sage-100 dark:border-sage-700">
+        <p><i class="fas fa-eye mr-1.5" aria-hidden="true"></i>{{ owner_reason }} Only you see this note.</p>
+        <p class="mt-1"><a href="{% url 'file_transfer:dashboard' %}" class="underline hover:text-sage-900 dark:hover:text-white">Back to your transfers</a></p>
+    </div>
+    {% endif %}
     <i class="fas fa-circle-exclamation text-4xl text-gray-400 mb-4"></i>
     <h1 class="text-2xl font-semibold tracking-tight mb-2 text-gray-900 dark:text-gray-100">This transfer is no longer available</h1>
     <p class="text-gray-500 dark:text-gray-400">The link may have expired, reached its download limit, or been removed.</p>

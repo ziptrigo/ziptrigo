@@ -57,6 +57,34 @@ def check_password(transfer: Transfer, raw_password: str) -> bool:
     return verify_password(raw_password, transfer.password_hash)
 
 
+def unavailable_reason(transfer: Transfer) -> str:
+    """One sentence saying why the transfer's public page shows "no longer available" -- **for its
+    owner only** (issue #437; the public page never says why, see `is_available`). The owner
+    already sees the state on the dashboard. Empty when the transfer is available."""
+    if is_available(transfer):
+        return ''
+    if transfer.status in (TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION):
+        return "This transfer hasn't been sent yet, so the link shows this page to everyone."
+    if transfer.status == TransferStatus.TAKEN_DOWN:
+        return 'This transfer was taken down, so the link shows this page to everyone.'
+    if transfer.status == TransferStatus.DELETED:
+        return 'This transfer was deleted, so the link shows this page to everyone.'
+    if transfer.held_for_review_at:
+        return 'This transfer is on hold pending review, so the link shows this page to everyone.'
+    if transfer.status == TransferStatus.SUSPENDED:
+        return 'This transfer is suspended (not enough credits), so the link shows this page to everyone.'
+    if transfer.status == TransferStatus.DISABLED:
+        return 'This transfer is disabled, so the link shows this page to everyone.'
+    remaining = transfer.downloads_remaining
+    if remaining is not None and remaining <= 0:
+        return 'This transfer reached its download limit, so the link shows this page to everyone.'
+    if transfer.status == TransferStatus.EXPIRED or (
+        transfer.expires_at and transfer.expires_at <= timezone.now()
+    ):
+        return 'This transfer has expired, so the link shows this page to everyone.'
+    return 'This transfer is no longer available, so the link shows this page to everyone.'
+
+
 def _counted_key(transfer_id: object, file_id: object) -> str:
     return f'{transfer_id}:{file_id}'
 
@@ -137,6 +165,7 @@ def record_download(
     *,
     storage: S3Storage | None = None,
     inline: bool = False,
+    count: bool = True,
 ) -> str:
     """Record a download of `file` and return a short-lived presigned URL for it (`inline`: one
     that shows the file, see `download_url`, for "View full" -- which counts exactly as this).
@@ -146,6 +175,10 @@ def record_download(
     against `max_downloads` (spec section 4) -- the zip is otherwise handled identically to a
     regular file download, including the password gate (checked by the view before this is ever
     called) and the sender's "file downloaded" notification.
+
+    `count=False` (issue #437: the sender looking at their own recipients' page) makes every check
+    below, under the same lock, but creates no `DownloadEvent`, queues no notification and never
+    ends the transfer: nothing is used up and nobody is told. It still hands back the URL.
 
     Locks the transfer row for the duration of the check-count-record sequence, so N concurrent
     requests against a transfer with one download remaining can't all slip through before any of
@@ -164,12 +197,13 @@ def record_download(
         if file is None and locked_transfer.zip_status != ZipStatus.READY:
             raise ValidationError('The zip is not ready yet.')
 
-        DownloadEvent.objects.create(transfer=locked_transfer, file=file, ip=ip)
-        transaction.on_commit(
-            lambda: send_download_notification.enqueue(
-                str(locked_transfer.id), str(file.id) if file else None
+        if count:
+            DownloadEvent.objects.create(transfer=locked_transfer, file=file, ip=ip)
+            transaction.on_commit(
+                lambda: send_download_notification.enqueue(
+                    str(locked_transfer.id), str(file.id) if file else None
+                )
             )
-        )
 
         # End the transfer the moment the limit is *reached*, rather than waiting for the next
         # `expire_transfers` tick, so the same link can't be reused past its limit in the
@@ -178,7 +212,7 @@ def record_download(
         # `expire_transfers` removes the objects once it's had time to expire instead. That job
         # also re-checks this ending as a fallback in case the process dies right here.
         remaining = locked_transfer.downloads_remaining
-        if remaining is not None and remaining <= 0:
+        if count and remaining is not None and remaining <= 0:
             end_transfer(locked_transfer, TransferStatus.EXPIRED, delete_files=False)
 
     storage = storage or get_storage()
