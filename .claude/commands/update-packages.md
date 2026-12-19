@@ -85,7 +85,8 @@ these, because the code leans on their behaviour in specific ways:
   checkout (`../../../.venv/bin/{python,inv,ruff,ty,lint-imports}`; `ty` needs
   `--python ../../../.venv`). Either use those, or create a local venv for the branch with
   `uv sync --frozen --all-groups` so the upgraded packages don't leak into the main checkout's
-  venv. Prefer a local venv when upgrading: the main checkout's venv is shared with other work.
+  venv. Prefer a local venv when upgrading: the main checkout's venv is shared with other work
+  (and see the `VIRTUAL_ENV` warning in step 5 before syncing).
 - Note the starting point: `git rev-parse HEAD`, and save the current lock state
   (`cp uv.lock <scratchpad>/uv.lock.before`) so versions can be compared at the end.
 
@@ -129,7 +130,7 @@ Then, **before upgrading anything**:
    question, ask in several.
 3. If `--report` was given, stop here and print the table, the classification and the findings.
 
-### 4. Read the changelogs and check the code
+### 4. Read the changelogs and find what the code needs
 
 For each important package, each approved major, and any other package whose notes mention
 something this codebase uses:
@@ -146,10 +147,10 @@ something this codebase uses:
   jazzmin (`apps/*/templates/`, especially `apps/core/templates/admin/`).
 - Specific things to check:
   - **Django**: every "Backwards incompatible changes" item; deprecations that become errors in
-    the next release (fix them now); changes to `auth`, sessions, CSRF, `forms`, `QuerySet`
-    lookups (`__regex`), `select_for_update`, `JSONField`, `db_default`, `Now()`, async views,
-    `django.tasks`, storage, the admin (jazzmin builds on it), `LOGGING`, `MIDDLEWARE` and system
-    checks; whether new migrations are generated for any app (step 6).
+    the next release (note them to fix in step 6); changes to `auth`, sessions, CSRF, `forms`,
+    `QuerySet` lookups (`__regex`), `select_for_update`, `JSONField`, `db_default`, `Now()`, async
+    views, `django.tasks`, storage, the admin (jazzmin builds on it), `LOGGING`, `MIDDLEWARE` and
+    system checks; whether new migrations are generated for any app (step 7).
   - **django-jazzmin**: changes to the templates this repo overrides (compare our overrides in
     `apps/core/templates/admin/` with the new upstream versions), to `JAZZMIN_SETTINGS` keys, to
     the login page (`test_admin_login.py` pins the hidden `next` field and the kept email), to the
@@ -168,17 +169,15 @@ something this codebase uses:
   - **psycopg**: connection and transaction behaviour, `binary` wheels for Python 3.14 on Linux
     (the Docker image), anything Django's PostgreSQL backend requires (Django's release notes list
     the supported psycopg versions).
-- Make the code changes the notes call for, in the smallest form that is clearly correct, and add
-  or adjust tests for behaviour that changed. Keep the repo's conventions (single quotes,
-  100-column lines, `CLAUDE.md`'s rules). If a change affects something `CLAUDE.md` documents,
-  update `CLAUDE.md` too.
+- Write down, per package, the code changes the notes call for. They are made in step 6, after the
+  upgrade, so they can be tested against the new version.
 
 ### 5. Upgrade
 
 - If any important package or major is going up, raise its **lower bound** in `pyproject.toml` to
-  the version being adopted when the code now depends on it (e.g. a new API used), and raise the
-  **cap** only for approved majors (keep the repo's style: `'pkg>=X.Y,<X+1.0'`, Django pinned to
-  one feature release `'django>=6.2,<6.3'`). Keep the explanatory comments next to each
+  the version being adopted when the code will depend on it (e.g. a new API used in step 6), and
+  raise the **cap** only for approved majors (keep the repo's style: `'pkg>=X.Y,<X+1.0'`, Django
+  pinned to one feature release `'django>=6.2,<6.3'`). Keep the explanatory comments next to each
   dependency accurate (some name versions or behaviour).
 - `inv pip upgrade` (`uv lock --upgrade`) upgrades everything within the caps. For a subset use
   `inv pip package dev -p <name> [-p <name> ...]` (`uv lock --upgrade-package ...`; the names must
@@ -195,10 +194,24 @@ something this codebase uses:
   and report what was held back by whom (`uv tree --invert --package <name>` shows who requires a
   package).
 - Sync the environment: `inv pip sync` (or `uv sync --frozen --all-groups` in a local venv).
+  **Mind `VIRTUAL_ENV`**: `admin/pip.py` passes `--active` to `uv sync` whenever `VIRTUAL_ENV` is
+  set (`_should_use_active_env`), so a shell that has the main checkout's `.venv` activated would
+  install the upgraded packages into that shared venv. In a worktree, `unset VIRTUAL_ENV` (or run
+  `uv sync --frozen --all-groups` directly, which makes the worktree's own `.venv`) before
+  syncing, and check that `uv run python -c 'import sys; print(sys.prefix)'` points at the
+  worktree, not the main checkout.
 - Diff the lock: compare with the saved `uv.lock.before` (or `git diff uv.lock`) and list every
   package that changed, transitive ones included. Look for unexpected additions or removals.
 
-### 6. Regenerate what depends on package versions
+### 6. Make the code changes
+
+With the upgraded packages installed, make the code changes that step 4 found, in the smallest
+form that is clearly correct, and add or adjust tests for behaviour that changed. Keep the repo's
+conventions (single quotes, 100-column lines, `CLAUDE.md`'s rules). If a change affects something
+`CLAUDE.md` documents, update `CLAUDE.md` too. Run the tests that cover each change against the new
+version. If an upgrade can't be made to work with a small change, hold it back as step 5 describes.
+
+### 7. Regenerate what depends on package versions
 
 Several committed files are generated by code whose output depends on a library; their tests fail
 when they drift:
@@ -222,8 +235,10 @@ when they drift:
   ./manage.py migrate` (and, if the local Postgres from `docker-compose.postgres.yml` is running,
   once against a fresh Postgres database too, since psycopg and Django's Postgres backend are what
   production uses).
-- `ENVIRONMENT=local python -W default::DeprecationWarning ./manage.py check --deploy` and
-  `./manage.py check` — no new errors; note every new warning and fix the ones the upgrades caused.
+- `ENVIRONMENT=local ./manage.py check` and `ENVIRONMENT=local ./manage.py check --deploy` — no new
+  errors; note every new warning and fix the ones the upgrades caused. With `ENVIRONMENT=local`
+  (`DEBUG` on, no HSTS, ...) `--deploy` prints many expected warnings, so don't read its output on
+  its own: run the same command on `main` (or on the starting commit) and diff the two outputs.
 - `ENVIRONMENT=local ./manage.py collectstatic --noinput --dry-run` (or for real into a scratch
   `STATIC_ROOT`): the Docker build runs it, and jazzmin/whitenoise upgrades can break it.
 
@@ -231,7 +246,7 @@ when they drift:
 `.env.local` for these commands only, and remove it before running the unit tests (with
 `.env.local` present pytest uses the local Postgres instead of SQLite, unlike CI).
 
-### 7. Verify
+### 8. Verify
 
 CI runs the test suite **only when a file under `apps/` changes**, so a lockfile-only change is not
 tested by CI. The local run below is therefore mandatory, not optional.
@@ -240,10 +255,10 @@ tested by CI. The local run below is therefore mandatory, not optional.
    new rules or diagnostics: fix them in the code (or, if a new rule is clearly unwanted for this
    repo, ask the user before ignoring it). Then `inv lint all --check` must pass.
 2. `inv test unit` — the whole suite, on SQLite (no `.env.local`), run in the background (it takes
-   12-20 minutes). Run it with deprecation warnings visible
-   (`pytest -W default::DeprecationWarning -W default::PendingDeprecationWarning`) and read the
-   warnings summary: fix every deprecation that comes from this repo's code and was introduced or
-   newly announced by the upgrades.
+   12-20 minutes). pytest already lists `DeprecationWarning` and `PendingDeprecationWarning` in its
+   warnings summary, so read that summary (no `-W` flag needed): fix every deprecation that comes
+   from this repo's code and was introduced or newly announced by the upgrades. On the
+   targeted runs (item 3), `-W error::DeprecationWarning` makes them fail instead of scrolling by.
    Every failure must be explained: caused by an upgrade (fix it or hold the package back) or
    pre-existing (confirm by running the same test on `main`, and say so in the report).
 3. Targeted checks for the important packages (run them even though the full suite covers them,
@@ -252,25 +267,32 @@ tested by CI. The local run below is therefore mandatory, not optional.
      (`inv server run local` or `tests_e2e/ai/serve.py`) and look at `/admin/login/`, the admin
      index, a changelist, a change form, the light/dark toggle and the tools page in the built-in
      browser. Jazzmin regressions are mostly visual and the tests won't see them.
-   - django-ninja / pydantic: `apps/*/tests/test_api*`, `apps/core/tests/test_openapi_doc.py`,
-     `admin/tests/`.
+   - django-ninja / django-ninja-jwt / pydantic: `apps/*/tests/test_api*`,
+     `apps/accounts/tests/api/` (the auth and account API tests: `test_google_token_api.py`,
+     `test_refresh_rotation.py`, ...; a django-ninja-jwt upgrade mainly affects these),
+     `apps/core/tests/test_openapi_doc.py`, `admin/tests/`.
    - Pillow / pillow-heif / pypdf / pypdfium2: `apps/receipts/tests/test_documents*`,
      `test_shrink*`, `test_image_edit*`, `apps/core/tests/test_image_shrink*`,
      `test_image_metadata.py`, `apps/w9/tests/test_documents*`, `apps/notes/tests/test_images_*`.
      The document and shrink children run in-process under pytest (the sandbox is off), so also run
      the e2e suite or the e2e server, which runs them sandboxed for real.
    - psycopg: run the relevant suites once against the local Postgres (with `.env.local`), e.g.
-     `inv test unit core accounts billing`, remembering the known SQLite-only failures noted in
-     the memory file about local test quirks.
+     `inv test unit core accounts billing`. Known failures that only happen on Postgres (they pass
+     on SQLite, as in CI): a file transfer test that uses a made-up IP, and the Notes and To-do
+     search tests that swap SQLite's `REGEXP` (`TestSnippetBounds` in
+     `apps/notes/tests/test_search.py` and `apps/todo/tests/test_search.py`). Anything else that
+     fails there needs explaining.
 4. `inv test e2e` (Playwright; locally use the installed Chrome: `pytest -c pytest_e2e.ini
    --browser-channel chrome`) when Django, jazzmin, django-ninja, Pillow or the Playwright
    packages changed.
-5. `docker build -t ziptrigo-apps:update-check .` — proves the image still builds with
-   `uv sync --frozen --no-dev` on Linux (binary wheels for `psycopg[binary]`, `pillow`,
-   `pillow-heif`, `pypdfium2`, `nh3`, `regex` must exist for Python 3.14 on the image's platform)
-   and that `collectstatic` runs. If Docker isn't available, say so in the report.
+5. `docker build --platform linux/amd64 -t ziptrigo-apps:update-check .` — proves the image still
+   builds with `uv sync --frozen --no-dev` on Linux (binary wheels for `psycopg[binary]`,
+   `pillow`, `pillow-heif`, `pypdfium2`, `nh3`, `regex` must exist for Python 3.14 on the image's
+   platform) and that `collectstatic` runs. Without `--platform`, Docker on Apple Silicon builds
+   linux/arm64, which proves nothing about wheels for an x86-64 server; use the platform the
+   server runs (`linux/amd64` for an x86-64 VPS). If Docker isn't available, say so in the report.
 
-### 8. Commit and open a pull request
+### 9. Commit and open a pull request
 
 - Commit `pyproject.toml`, `uv.lock` and every code, generated-file and `CLAUDE.md` change. The
   message lists the notable upgrades (important packages and majors with `old -> new`), and ends
@@ -288,7 +310,7 @@ tested by CI. The local run below is therefore mandatory, not optional.
 - Then follow the repo's PR workflow (review the PR with `gh-code-review`, fix the findings, push).
   Ask the user before merging unless they already said to merge.
 
-### 9. Report
+### 10. Report
 
 End with a short summary for the user: what was upgraded (highlighting the important packages and
 majors), what was held back and why, the code changes made, the test results, and the PR link.
