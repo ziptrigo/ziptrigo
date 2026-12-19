@@ -3830,6 +3830,22 @@ as decided: with an unconfirmed sender and no account, a recipient-less link has
 the only trail; revisit if anonymous users ask. Tests: `test_send_service.py`, `test_send_views.py`, `test_api.py`, `admin/tests/test_filetransfer.py`;
 AI cases FT-06 and FT-66.
 
+**The sender's view of the download page** (issue #437). A signed-in owner of a **send** (never a file request, never an anonymous
+transfer: `views.download.owner_viewing`, which wraps `request_access.is_owner`) who opens `/t/<slug>/` sees the page their
+recipients see plus a sage banner (`[data-owner-banner]`: "downloads you make here aren't counted and nobody is notified"; with a
+password "Recipients are asked for the password first; you aren't"), and the **Report this transfer** box is hidden. They are never
+asked for the password (`_password_gated_transfer` and `_context` skip it). **Nothing they do counts**: `download_file`,
+`download_zip` and `preview_full` call `services.record_download(..., count=False)`, which makes every check under the row lock
+(available, the file is this transfer's, the zip is ready) but creates no `DownloadEvent`, queues no `send_download_notification`
+and never ends the transfer at its limit, and they skip `mark_counted` / `consume_counted`. Availability is unchanged: an
+unavailable transfer can't be downloaded or previewed by anyone, the owner included; for them (only) the neutral 404 page also carries
+the reason (`services.unavailable_reason`, one sentence per state) and a link back to the dashboard, while everyone else gets it byte
+for byte as before. A file request's owner keeps today's behaviour (owner downloads are logged). Entry points: **View page**
+(`[data-view-page]`, new tab) on the dashboard rows of sends and requests while not ended, and **View the page your recipients see**
+on the sent page; the anonymous sender's manage page has none (it would count as a visit). The page now reads `request.user`, so its
+answer has `Vary: Cookie`. While **acting as another account** (#422) `/t/` runs as the real user, so a delegate is a recipient
+there (accepted). Not in the API or CLI. Tests: `apps/file_transfer/tests/test_owner_view.py`; AI case FT-75.
+
 **Titles** (issue #318). A send and a request can both have an optional title: `Transfer.title` (100, blank
 for none; the column came with requests, #306, and only its `help_text` changed, migration `0012`). One cleaner for both,
 `services.limits.clean_title` (control and format characters removed -- zero-width, bidi overrides --, white space collapsed,

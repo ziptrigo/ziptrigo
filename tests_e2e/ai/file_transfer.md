@@ -42,6 +42,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
   uploaders, download, remove, download all, settings, invitees, the log), expiry, metering and
   suspension (FT-54 to FT-63);
 - the transfers, requests and download log in "Download your data" (metadata only, no files: FT-74);
+- the sender **viewing the recipients' page** from the dashboard and the sent page, uncounted (issue #437: FT-75);
 - access control (logged out, another user's transfer), phone width and dark mode.
 
 Out of scope here (see the end of the file): rate limits, the admin moderation tools (takedown,
@@ -1428,6 +1429,21 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 6 | Look at the zip's entries. | `file_transfer/` has the three `.json` files, `schemas/` and (XLSX ticked) `file_transfer.xlsx` with the sheets `transfers`, `requests` and `downloads`; no `files/` folder, no stored file. `manifest.json`'s `apps.file_transfer` has no `files` entry and the `files` list has none of kind `current` or `original` for it. |
 | 7 | Read `README.txt`. | Under "HELD BUT NOT EXPORTED": `- File Transfer: the files themselves: File transfer deletes them when a transfer ends, ... Download live files from the dashboard while the transfer is available.`, `- File Transfer: reports other people made ...`, `- File Transfer: the IP addresses of the people who downloaded your transfers or uploaded to your requests ...` and the line about password hashes and storage locations. |
 | 8 | As a user who never used file transfer, start an export and read the three files. | `[]` each; no `Transfer` row was made for them. |
+
+### FT-75 Viewing the recipients' page as the sender
+
+**Purpose:** the sender can open the page their recipients get, without using up a download, notifying anyone or being asked for the password; a recipient still sees the normal page (issue #437).
+**Preconditions:** signed in as `qa.user@example.com` with credits; a Visitor window with no session; a send with one small file, a password and **Max downloads = 1** (FT-09), not yet downloaded by anyone.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Open `/transfer/`. Look at the row of the send, next to **Copy link**. | A **View page** button (eye icon). An ended transfer's row has none. |
+| 2 | Click **View page**. | It opens in a **new tab** at `/t/<slug>/`. A sage banner at the top: "This is the page your recipients see. Downloads you make here aren't counted and nobody is notified." and "Recipients are asked for the password first; you aren't.", with **Back to your transfers**. No password form: the file has a **Download** button. No **Report this transfer** at the bottom. |
+| 3 | Click **Download** (and **Download all** if there are two files, then its link). | The file downloads. Back on the dashboard (reload) the row still says **Downloads: 0 / 1 (1 left)**, status **ACTIVE**, and the **Download log** has no entry. No "file downloaded" email arrives (`/__e2e__/mail/`). |
+| 4 | In the Visitor window open the same link. | The normal page, **no banner**, the password form and **Report this transfer**. After the password the visitor can download once; the transfer then ends (FT-20 to FT-22). |
+| 5 | In the owner's window **Disable** a (new) transfer from the dashboard and reload its page `/t/<slug>/`. | The "This transfer is no longer available" page, status 404, with the banner "This transfer is disabled, so the link shows this page to everyone. Only you see this note." and **Back to your transfers**. The Visitor window shows the same page **without** the banner and without any reason. |
+| 6 | Send a new file (FT-03 to FT-05) and look at the **Your transfer is on its way** page. | Under the link box: **View the page your recipients see** (new tab, same page as step 2). |
+| 7 | **Request files** (FT-54): look at the request's row. | It has **View page** too; opening it shows the request's own page as before (no banner). |
 
 ## Out of scope
 

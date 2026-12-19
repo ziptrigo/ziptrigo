@@ -55,6 +55,11 @@
                 <i class="fas fa-link mr-1" aria-hidden="true"></i><span class="copy-link-label" aria-live="polite">Copy link</span>
             </button>
 
+            <a href="{% url 't:download' transfer.slug %}" target="_blank" rel="noopener" data-view-page
+               class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600">
+                <i class="fas fa-eye mr-1" aria-hidden="true"></i>View page<span class="sr-only"> (opens in a new tab)</span>
+            </a>
+
             {% if transfer.is_actionable and not transfer.held_for_review_at %}
                 {% if transfer.is_open and transfer.status == 'active' %}
             <form method="post" action="{% url 'file_transfer:request-done' transfer.id %}"

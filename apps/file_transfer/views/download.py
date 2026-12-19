@@ -33,8 +33,15 @@ from .types import PublicHttpRequest
 logger = logging.getLogger(__name__)
 
 
-def _unavailable(request: HttpRequest) -> HttpResponse:
-    return render(request, 'file_transfer/unavailable.html', status=404)
+def _unavailable(request: HttpRequest, context: dict | None = None) -> HttpResponse:
+    return render(request, 'file_transfer/unavailable.html', context, status=404)
+
+
+def owner_viewing(request: HttpRequest, transfer: Transfer) -> bool:
+    """Whether the signed-in visitor is the sender of this **send** looking at their recipients'
+    page (issue #437). Not for a file request (its owner has its own rules, `request_access`) and
+    never for an anonymous transfer (no owner)."""
+    return not transfer.is_request and is_owner(transfer, getattr(request, 'user', None))
 
 
 def _became_unavailable(request: HttpRequest) -> HttpResponse:
@@ -85,8 +92,12 @@ def _password_gated_transfer(
         ):
             return redirect(reverse('t:download', args=[slug]))
         return transfer
-    if services.requires_password(transfer) and not services.is_unlocked_in_session(
-        request.session, transfer.id, transfer.password_hash
+    if (
+        services.requires_password(transfer)
+        and not owner_viewing(request, transfer)
+        and not services.is_unlocked_in_session(
+            request.session, transfer.id, transfer.password_hash
+        )
     ):
         return redirect(reverse('t:download', args=[slug]))
     return transfer
@@ -125,10 +136,15 @@ def download_qr_data_uri(transfer: Transfer) -> str:
 
 def _context(request: PublicHttpRequest, transfer: Transfer, password_form: DownloadPasswordForm):
     files = list(transfer.files.filter(uploaded=True).order_by('name'))
-    unlocked = not services.requires_password(transfer) or services.is_unlocked_in_session(
-        request.session, transfer.id, transfer.password_hash
+    owner = owner_viewing(request, transfer)
+    unlocked = (
+        owner
+        or not services.requires_password(transfer)
+        or services.is_unlocked_in_session(request.session, transfer.id, transfer.password_hash)
     )
     return {
+        'owner_viewing': owner,
+        'owner_has_password': owner and services.requires_password(transfer),
         'transfer': transfer,
         'files': files,
         'unlocked': unlocked,
@@ -146,7 +162,12 @@ def download_page(request: PublicHttpRequest, slug: str) -> HttpResponse:
         return ratelimit.page_response(request, limited)
 
     transfer = Transfer.objects.filter(slug=slug).first()
-    if transfer is None or not services.is_available(transfer):
+    if transfer is None:
+        return _unavailable(request)
+    if not services.is_available(transfer):
+        if owner_viewing(request, transfer):
+            # Only the sender is told why (issue #437); the status and the page stay the same.
+            return _unavailable(request, {'owner_reason': services.unavailable_reason(transfer)})
         return _unavailable(request)
 
     if transfer.is_request:
@@ -221,12 +242,14 @@ def download_file(request: PublicHttpRequest, slug: str, file_id: str) -> HttpRe
         return transfer
 
     file = get_object_or_404(TransferFile, id=file_id, transfer=transfer, uploaded=True)
-    if services.consume_counted(request.session, transfer.id, file.id):
+    owner = owner_viewing(request, transfer)
+    if not owner and services.consume_counted(request.session, transfer.id, file.id):
         # "View full" already counted this file in this session (the browser had no copy to save,
         # or the visitor took the link): serve it again without a second count -- once.
         return redirect(services.download_url(file))
     try:
-        url = services.record_download(transfer, file, _client_ip(request))
+        # The sender looking at their own page is not a recipient: nothing is counted (#437).
+        url = services.record_download(transfer, file, _client_ip(request), count=not owner)
     except ValidationError:
         return _unavailable(request)
     return redirect(url)
@@ -392,15 +415,19 @@ def preview_full(request: PublicHttpRequest, slug: str, file_id: str) -> HttpRes
     if kind is None or not preview.full_label(file, kind):
         return _preview_headers(HttpResponse(status=404))
 
-    if services.is_counted(request.session, transfer.id, file.id):
+    owner = owner_viewing(request, transfer)
+    if not owner and services.is_counted(request.session, transfer.id, file.id):
         # Already counted in this session: the same file again is free.
         url = services.download_url(file, inline=True)
     else:
         try:
-            url = services.record_download(transfer, file, _client_ip(request), inline=True)
+            url = services.record_download(
+                transfer, file, _client_ip(request), inline=True, count=not owner
+            )
         except ValidationError:
             return _preview_headers(_unavailable(request))
-        services.mark_counted(request.session, transfer.id, file.id)
+        if not owner:
+            services.mark_counted(request.session, transfer.id, file.id)
     return _preview_headers(
         JsonResponse({'url': url, 'content_type': file.preview_type, 'name': file.name})
     )
@@ -469,7 +496,9 @@ def download_zip(request: PublicHttpRequest, slug: str) -> HttpResponse:
         return redirect(reverse('t:download', args=[slug]))
 
     try:
-        url = services.record_download(transfer, None, _client_ip(request))
+        url = services.record_download(
+            transfer, None, _client_ip(request), count=not owner_viewing(request, transfer)
+        )
     except ValidationError:
         return _unavailable(request)
     return redirect(url)
