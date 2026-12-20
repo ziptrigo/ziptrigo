@@ -249,6 +249,10 @@ class TestCsv:
         rows = self.parse([self.entry(receipt_date=None, amount=None, vendor='', document_type='')])
         assert rows[1][:5] == ['', '', '', '', 'USD']
 
+    def test_a_refund_keeps_its_minus(self):
+        rows = self.parse([self.entry(amount=Decimal('-25'))])
+        assert rows[1][3] == '-25.00'
+
     def test_a_vendor_that_looks_like_a_formula_is_neutralised(self):
         rows = self.parse([self.entry(vendor='=HYPERLINK("http://evil","x")')])
         assert rows[1][1].startswith("'=")

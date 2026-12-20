@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.5.1
+  version: 3.6.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -12211,7 +12211,9 @@ components:
 
         Never exposes the S3 keys or the raw AI response. `amount` is a string with two decimals
 
-        (`"42.10"`), never a float, so no client rounds it; it is `null` until one is set.
+        (`"42.10"`), never a float, so no client rounds it; it is `null` until one is set. A negative
+
+        amount (`"-25.00"`) is a refund or a credit note: money back from the vendor.
 
         `possible_duplicate_of` is the id of the receipt this one may repeat (cleared once the user
 
@@ -12521,7 +12523,9 @@ components:
 
         takes `"42.10"` or `42.1`; `receipt_date` is `YYYY-MM-DD`; `category` is a category id (or
 
-        `null` for uncategorized -- not an empty string, which is a 422 for an integer field).
+        `null` for uncategorized -- not an empty string, which is a 422 for an integer field). A
+
+        negative `amount` (`"-25.00"`) records a refund or a credit note.
 
 
         The vendor is either `vendor` (a name: the receipt moves to the vendor of that name or key, or

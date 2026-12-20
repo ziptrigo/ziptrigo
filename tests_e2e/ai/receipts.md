@@ -320,7 +320,7 @@ but is refused by `complete` and kept as a failed receipt, uncharged.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Set **Amount** to `1.234,56`; click **Save**. | Red text above the form: "Amount: Enter the amount as a number." The typed value stays in the field; no "Saved." message; status pill unchanged. |
-| 2 | Set **Amount** to `-5`; **Save**. | "Amount: The amount cannot be negative." |
+| 2 | Set **Amount** to `-10000000000`; **Save**. | "Amount: That amount is too large." (a negative amount is a refund and is accepted, RCPT-105; this one is past the limit either side of zero). |
 | 3 | Set **Amount** to `0,500`; **Save**. | "Amount: Enter the amount as a number." (an ambiguous comma is refused). |
 | 4 | Type `13/45/2026` into **Receipt date** (the site's date field, `mm/dd/yyyy`), press Tab: "Enter a date as mm/dd/yyyy, for example <today as MM/DD/YYYY>." under the box, red border, and the saved date is kept (the hidden value is unchanged). Set **Amount** to `forty` and **Save**. | **Save** sends nothing while the typo stands: no request goes out, the date message stays under the box and the box takes focus (the previous date is not silently saved). Fix the date to `09/10/2026` and **Save** again: only "Amount: Enter the amount as a number." is refused and nothing is saved. (Server side: (Devtools) set the hidden `receipt_date` input's value to `09/10/2026` and Save: "Receipt date: Enter a valid date." under the box; the dates the server takes are ISO only.) |
 | 5 | Reload the page. | Amount 42.10, date 10/09/2026: nothing was saved. |
@@ -1895,12 +1895,31 @@ ambiguity of two candidates are unit-tested: `apps/receipts/tests/test_merge_rul
 | 3 | Add credits (admin adjust, ACC/BILL cases) to cover the files, open the dialog and run the export. | It starts, the export page says "Charged C credits.", and the zip has the receipts' files although the Receipts storage banner still says "Storage is paused". `receipts/inbox.json` has `storage_paused: true`. |
 | 4 | (Shell step, a file that is gone) as `qa.user`, delete one receipt's object from the bucket (`python tests_e2e/ai/manage.py shell -c "from apps.receipts.models import Receipt; from apps.receipts.services.storage import get_storage; r = Receipt.objects.filter(user__email='qa.user@example.com', deleted_at__isnull=True).first(); get_storage().delete_object(r.file_key); print(r.id)"`), then run an export with the files. | The export finishes; the page says "1 file was no longer there and left out; 3 credits refunded." and "Charged 3N credits, 3 refunded."; the credits history has a refund `Data export: 1 Receipts file(s) no longer there` of +3 (app Receipts); `manifest.json` has `apps.receipts.files` `{"count": N-1, "skipped": 1}`; that receipt's `pages[0].file` is `null`. |
 
+### RCPT-105 A refund is a negative amount
+
+**Purpose:** a refund or a credit note is recorded with a negative amount, and every list, search, report and export keeps its sign.
+**Preconditions:** `qa.user` with two processed receipts from different vendors, `R1` (USD 42.10, vendor Staples) and `R2` (USD 42.10, another vendor), both dated this year; `R1`'s page open.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Look under **Amount**. | The grey line "A refund or a credit note has a negative amount, such as -25.00." and, right of the currency, a **±** button (tooltip "Switch between a payment and a refund"; a screen reader names it "Switch the amount between a payment and a refund"). |
+| 2 | Click **±**. | The field reads `-42.10` and takes the focus. Click it again: `42.10`; once more: `-42.10`. Nothing is saved yet. |
+| 3 | **Save**. | "Saved."; the page shows `-42.10` in **Amount** and the status stays **Processed** (a refund is a set amount). |
+| 4 | Open the dashboard. | `R1`'s row reads `USD -42.10` with a sky-blue **Refund** chip (a turning-back arrow) next to the vendor; `R2` has no chip. On a phone-width window the chip and the amount are still shown. |
+| 5 | Search `-42`. Then search `42`. | `-42`: only `R1`. `42`: both `R1` and `R2` (a number without a sign matches either). `-$42.1` finds `R1` too. |
+| 6 | Open **Reports** (by vendor, this year). | Staples' total is `-42.10` with a share of 0.0 (the bar is empty, not outside its track); the USD **Total** line is the sum with the refund subtracted. |
+| 7 | Download the report's CSV and the dashboard's **Export CSV** (account page, App actions). | Both have `-42.10` in the amount column with **no apostrophe** in front (a vendor typed as `-42.10` would still get one: the guard only skips numbers). Open the CSV in a spreadsheet: the cell is the number -42.10. |
+| 8 | (API) `PATCH /api/receipts/receipts/<R2_ID>` with `{"amount": "-5"}`. | 200 and `"amount": "-5.00"`. `{"amount": -1e20}` is a 400 `amount: That amount is too large.` |
+| 9 | Put `R1` back: click **±** and **Save**. | `42.10`, no chip on the dashboard. |
+
 ## Out of scope
 
 - **Watching a receipt being read.** Processing runs inline during the upload's `complete`, so the
   "Received"/"Processing" states, the dashboard's 3-second refresh while one is in flight, the
   detail page's "Reading your receipt…" panel that updates itself, and "Trying again shortly"
   (a scheduled retry after an AI outage) are not reachable here; they are unit-tested.
+- **The AI reading a refund as a negative amount**: only a real model reads it; the prompt asks
+  for it and the parser keeps the sign in unit tests (RCPT-105 types it instead).
 - **Reading the order number** of an order confirmation into **Number** (`#3544551` becomes
   `3544551`): only a real model reads it; the prompt asks for it and the hash is dropped in
   unit tests.

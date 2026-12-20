@@ -21,6 +21,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 
 #: Longest folder name and file name, in characters. Windows' whole-path limit is 260; a path here
 #: is a few folders and the file name.
@@ -146,12 +147,27 @@ def looks_like_formula(text: str) -> bool:
     return text.startswith(_CONTROL_PREFIXES) or text.lstrip().startswith(_FORMULA_PREFIXES)
 
 
+_CENT = Decimal('0.01')
+
+
+def amount_cell(value: Decimal | None) -> Decimal | str:
+    """An amount for a CSV cell: the `Decimal` with exactly two decimals, which `cell_text` writes
+    as it is (`-25.00` for a refund, never `'-25.00`), or `''` for none."""
+    return '' if value is None else value.quantize(_CENT)
+
+
 def cell_text(value: object) -> str:
     """One CSV cell as text. A text that `looks_like_formula` is prefixed with an apostrophe:
     vendors, notes, task titles and comments come from emails and the AI, and `=HYPERLINK(...)` in
     an exported file is a real attack. Every CSV cell goes through here (a spreadsheet file has
-    the same rule without the visible apostrophe, in `todo.services.export_workbook`)."""
+    the same rule without the visible apostrophe, in `todo.services.export_workbook`). A number
+    (an `int`, `float` or `Decimal`, not text) is written as it is: pass an amount as a `Decimal`,
+    not as text, so a negative one isn't taken for a formula."""
     if value is None:
         return ''
+    if isinstance(value, int | float | Decimal) and not isinstance(value, bool):
+        # A number the code itself formats (a negative amount, a refund: `-25.00`) is read by a
+        # spreadsheet as that number, never as a formula, so it keeps its minus sign.
+        return str(value)
     text = str(value)
     return "'" + text if looks_like_formula(text) else text

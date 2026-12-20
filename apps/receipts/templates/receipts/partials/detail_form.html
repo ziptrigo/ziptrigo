@@ -24,8 +24,14 @@
             <label for="id_amount" class="block mb-1 text-sm font-medium">Amount <span class="text-amber-700 dark:text-amber-400" aria-hidden="true">*</span></label>
             <div class="flex gap-3">
                 <input id="id_amount" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{% if receipt.amount is not None %}{{ receipt.amount|stringformat:'.2f' }}{% endif %}"
-                       {% if 'amount' in missing %}aria-describedby="amount-hint"{% endif %}
+                       aria-describedby="{% if 'amount' in missing %}amount-hint {% endif %}amount-sign-hint"
                        class="min-w-0 flex-1 rounded-lg border {% if 'amount' in missing %}border-amber-600 dark:border-amber-400{% else %}border-gray-300 dark:border-gray-600{% endif %} bg-white dark:bg-gray-800 px-3 py-2">
+                {% comment %} A phone's decimal keypad has no minus key, so this flips the sign. It needs
+                JavaScript, so it is hidden until Alpine runs; without it the minus is typed. {% endcomment %}
+                <button type="button" hidden x-data x-init="$el.hidden = false" data-amount-sign
+                        aria-label="Switch the amount between a payment and a refund" title="Switch between a payment and a refund"
+                        @click="const field = document.getElementById('id_amount'); const text = field.value.trim(); field.value = text.startsWith('-') ? text.slice(1).trim() : '-' + text; field.dispatchEvent(new Event('input', {bubbles: true})); field.focus()"
+                        class="btn rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">&plusmn;</button>
                 <select id="id_currency" name="currency" aria-label="Currency"
                         class="w-28 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2">
                     <option value="">&mdash;</option>
@@ -34,6 +40,7 @@
                     {% endfor %}
                 </select>
             </div>
+            <p id="amount-sign-hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">A refund or a credit note has a negative amount, such as -25.00.</p>
             {% if 'amount' in missing %}<p id="amount-hint" class="mt-1 text-xs text-amber-700 dark:text-amber-400"><i class="fas fa-turn-up fa-rotate-90 mr-1" aria-hidden="true"></i>We couldn't read the amount. Check the receipt and fill it in.</p>{% endif %}
         </div>
 

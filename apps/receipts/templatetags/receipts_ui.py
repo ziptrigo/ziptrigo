@@ -39,6 +39,16 @@ def pages_chip(receipt) -> str:
     return pill_html('blue', f'{pages} pages \u00b7 merged', icon='fas fa-layer-group')
 
 
+@register.simple_tag
+def refund_chip(receipt) -> str:
+    """The "Refund" chip of a receipt with a negative amount (a refund or a credit note: money
+    back from the vendor); nothing otherwise."""
+    amount = getattr(receipt, 'amount', None)
+    if amount is None or amount >= 0:
+        return ''
+    return pill_html('sky', 'Refund', icon='fas fa-rotate-left')
+
+
 # Shared with every product's exports pages (`apps.core.templatetags.core_ui`); registered here too
 # so the Receipts templates keep loading it from `receipts_ui`.
 register.simple_tag(export_status_pill)

@@ -386,3 +386,32 @@ def test_the_vendor_field_suggests_vendors_and_teaches_the_one_picked(
     expect(page.get_by_role('option', name='Use “Combo Delta” as a new vendor')).to_be_visible()
     vendor.press('Escape')
     expect(page.get_by_role('listbox', name='Your vendors')).to_be_hidden()
+
+
+def test_the_sign_button_records_a_refund(page: Page, receipts_server: ReceiptsServer, tmp_path):
+    # A phone's decimal keypad has no minus: the ± button flips the sign, and a negative amount is
+    # saved as a refund, shown on the dashboard with its minus and a Refund chip.
+    url = receipts_server.url
+    receipts_server.login(page)
+    page.goto(f'{url}/receipts/upload/')
+    page.set_input_files('#file-input', _receipt_photo(tmp_path / 'refund.jpg'))
+    expect(page.locator('#upload-list')).to_contain_text('Uploaded')
+    receipts_server.open_receipts(page)
+    page.locator('#receipt-list li', has_text='USD 42.10').first.click()
+
+    sign = page.locator('[data-amount-sign]')
+    expect(sign).to_be_visible()
+    sign.click()
+    expect(page.locator('#id_amount')).to_have_value('-42.10')
+    expect(page.locator('#id_amount')).to_be_focused()
+    sign.click()
+    expect(page.locator('#id_amount')).to_have_value('42.10')
+    sign.click()
+    page.click('button:has-text("Save")')
+    expect(page.locator('body')).to_contain_text('Saved.')
+    expect(page.locator('#id_amount')).to_have_value('-42.10')
+
+    receipts_server.open_receipts(page)
+    row = page.locator('#receipt-list li', has_text='USD -42.10')
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text('Refund')

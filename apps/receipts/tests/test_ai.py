@@ -113,7 +113,7 @@ class TestExtractedReceipt:
         assert extracted.document_type is None
         assert extracted.vendor is None
 
-    @pytest.mark.parametrize('amount', ['-5', '1e20', 'NaN', 'Infinity', True])
+    @pytest.mark.parametrize('amount', ['-1e20', '1e20', 'NaN', 'Infinity', True])
     def test_implausible_amounts_are_missing(self, amount):
         assert ExtractedReceipt.model_validate({'amount': amount}).amount is None
 
@@ -131,15 +131,24 @@ class TestExtractedReceipt:
             ('0,500', None),
             ('0,050', None),
             ('1.234,56', None),
-            ('-12,50', None),
-            ('-1,234', None),
-            ('-12.5', None),
+            ('-12,50', Decimal('-12.50')),  # a refund
+            ('-1,234', Decimal('-1234.00')),
+            ('-12.5', Decimal('-12.50')),
+            (-25, Decimal('-25.00')),
+            ('-12.345', Decimal('-12.35')),
+            ('-0', Decimal('0.00')),  # zero is never signed
+            ('-0.004', Decimal('0.00')),
             ('12.345', Decimal('12.35')),  # half up, like a typed amount
             ('12.344', Decimal('12.34')),
         ],
     )
     def test_amount_commas(self, amount, expected):
         assert ExtractedReceipt.model_validate({'amount': amount}).amount == expected
+
+    @pytest.mark.parametrize('amount', ['-0', '-0.00', '-0.004'])
+    def test_a_negative_zero_is_plain_zero(self, amount):
+        value = ExtractedReceipt.model_validate({'amount': amount}).amount
+        assert value == 0 and not value.is_signed() and f'{value:.2f}' == '0.00'
 
     def test_confidence_is_clamped(self):
         assert ExtractedReceipt.model_validate({'confidence': 7}).confidence == 1.0

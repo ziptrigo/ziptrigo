@@ -137,8 +137,8 @@ class TestUpdateReceipt:
         ('field', 'value'),
         [
             ('amount', 'abc'),
-            ('amount', '-1'),
             ('amount', '99999999999999'),
+            ('amount', '-99999999999999'),
             ('amount', 'NaN'),
             ('receipt_date', '10/09/2026'),
             ('receipt_date', '2026-13-01'),
@@ -247,12 +247,34 @@ class TestUpdateReceipt:
         receipt.refresh_from_db()
         assert receipt.amount == Decimal('5')
 
-    @pytest.mark.parametrize('typed', ['-12,50', '-1,234', '-1,234.5', '-12.5'])
-    def test_a_negative_amount_is_negative_not_unreadable(self, make_receipt, typed):
+    @pytest.mark.parametrize(
+        ('typed', 'stored'),
+        [
+            ('-12,50', Decimal('-12.50')),
+            ('-1,234', Decimal('-1234.00')),
+            ('-1,234.5', Decimal('-1234.50')),
+            ('-12.5', Decimal('-12.50')),
+            ('-12.345', Decimal('-12.35')),  # half up: away from zero, like the purchase
+            ('-9999999999.99', Decimal('-9999999999.99')),
+        ],
+    )
+    def test_a_negative_amount_is_a_refund(self, make_receipt, typed, stored):
+        receipt = make_receipt(status=ReceiptStatus.NEEDS_REVIEW)
+
+        actions.update_receipt(
+            receipt, {'vendor': 'Staples', 'receipt_date': '2026-10-09', 'amount': typed}
+        )
+
+        receipt.refresh_from_db()
+        assert receipt.amount == stored
+        # A refund is an amount like any other: the required fields are all set.
+        assert receipt.status == ReceiptStatus.PROCESSED
+
+    def test_a_negative_amount_over_the_bound_is_too_large(self, make_receipt):
         receipt = make_receipt(status=ReceiptStatus.PROCESSED)
 
-        with pytest.raises(ValidationError, match='cannot be negative'):
-            actions.update_receipt(receipt, {'amount': typed})
+        with pytest.raises(ValidationError, match='too large'):
+            actions.update_receipt(receipt, {'amount': '-10000000000'})
 
     def test_a_card_number_with_dots_typed_by_hand_is_masked(self, make_receipt):
         receipt = make_receipt(status=ReceiptStatus.PROCESSED)

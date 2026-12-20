@@ -443,6 +443,21 @@ class TestSave:
         processed.refresh_from_db()
         assert processed.amount == Decimal('12.50')
 
+    def test_a_negative_amount_is_saved_as_a_refund(self, web, processed):
+        self.post(web, processed, amount='-12,50')
+
+        processed.refresh_from_db()
+        assert processed.amount == Decimal('-12.50')
+
+    def test_the_amount_field_has_a_sign_button_and_says_how_to_enter_a_refund(
+        self, web, processed
+    ):
+        content = web.get(url('detail', processed)).content.decode()
+
+        assert 'data-amount-sign' in content
+        assert 'aria-describedby="amount-sign-hint"' in content
+        assert 'A refund or a credit note has a negative amount' in content
+
     def test_filling_the_missing_fields_moves_needs_review_to_processed(self, web, make_receipt):
         receipt = make_receipt(status=ReceiptStatus.NEEDS_REVIEW, vendor='Staples')
 
@@ -484,7 +499,7 @@ class TestSave:
         [
             ({'receipt_date': '09/10/2026'}, 'Receipt date: Enter a valid date.'),
             ({'amount': 'forty'}, 'Amount: Enter the amount as a number.'),
-            ({'amount': '-5'}, 'Amount: The amount cannot be negative.'),
+            ({'amount': '-1e20'}, 'Amount: That amount is too large.'),
             ({'currency': 'ZZZ'}, 'Currency: Enter a 3-letter currency code'),
             ({'document_type': 'memo'}, 'Type: Choose receipt or invoice.'),
             ({'notes': 'x' * 5001}, 'Notes: Notes can be at most 5000 characters.'),

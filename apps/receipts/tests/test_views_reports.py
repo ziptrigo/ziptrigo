@@ -232,6 +232,19 @@ class TestCsv:
 
         assert {row[0] for row in rows[1:]} == {'Acme', 'Total'}
 
+    def test_a_refund_is_subtracted_and_keeps_its_minus(self, web, funded_user, make):
+        shop = create_vendor(funded_user, 'Shop', vetted=True)
+        back = create_vendor(funded_user, 'Back', vetted=True)
+        make(vendor_ref=shop, vendor='Shop', amount='100.00')
+        make(vendor_ref=shop, vendor='Shop', amount='-30.00')
+        make(vendor_ref=back, vendor='Back', amount='-20.00')
+
+        rows = csv_rows(web.get(reverse('receipts:report-csv')))
+
+        assert rows[1][:5] == ['Shop', 'Yes', 'USD', '2', '70.00']
+        assert rows[2][:7] == ['Back', 'Yes', 'USD', '1', '-20.00', '0.0', '-20.00']
+        assert rows[-1][:5] == ['Total', '', 'USD', '3', '50.00']
+
     def test_a_formula_in_a_name_is_neutralised(self, web, funded_user, make):
         evil = create_vendor(funded_user, '=HYPERLINK("http://evil","x")', vetted=True)
         make(vendor_ref=evil, vendor=evil.name, amount='1.00')

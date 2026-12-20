@@ -100,6 +100,15 @@ class TestList:
         assert 'email' in content and 'receipt' in content and 'Visa ••4242' in content
         assert f'added {format_date(staples.created_at, "compact", MDY)}' in content
 
+    def test_a_refund_has_a_refund_chip_and_its_minus(self, web, make):
+        make(vendor='Staples', amount=Decimal('-25.00'), currency='USD')
+        make(vendor='Office Depot', amount=Decimal('25.00'), currency='USD')
+
+        content = web.get(reverse('receipts:dashboard')).content.decode()
+
+        assert 'USD -25.00' in content
+        assert content.count('fa-rotate-left') == 1 and '>Refund<' in content
+
     def test_rows_without_data_show_what_is_wrong(self, web, make):
         make(status=ReceiptStatus.NEEDS_REVIEW, original_filename='IMG_2041.HEIC')
         make(

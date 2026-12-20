@@ -69,9 +69,8 @@ def _clean_amount(value: Any) -> Decimal | None:
         amount = parse_amount(value)
     except ValueError:
         raise ValidationError('Enter the amount as a number.') from None
-    if amount < 0:
-        raise ValidationError('The amount cannot be negative.')
-    if amount > MAX_AMOUNT:
+    # A negative amount is a refund or a credit note: money back from the vendor.
+    if abs(amount) > MAX_AMOUNT:
         raise ValidationError('That amount is too large.')
     return amount
 

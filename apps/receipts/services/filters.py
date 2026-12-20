@@ -13,6 +13,7 @@ from django.db.models import BigIntegerField, CharField, Count, F, Q, QuerySet, 
 from django.db.models.functions import Abs, Cast, Concat, LPad, Mod, Round
 
 from apps.accounts.models import User
+from apps.core.services.export_names import amount_cell
 from apps.core.services.export_names import cell_text as _cell
 
 from ..models import IN_PROGRESS_STATUSES, Receipt, ReceiptStatus
@@ -25,8 +26,9 @@ SORTS = ('receipt_date', '-receipt_date', 'created_at', '-created_at')
 UNCATEGORIZED = 'none'
 
 #: A search term that can also be (part of) an amount: digits with at most one `.` or `,` as the
-#: decimal separator (`75`, `275.5`, `.50`, `275,50`), optionally after a currency symbol.
-_AMOUNT_TERM = re.compile(r'[$€£]?\s*(\d*[.,]?\d*)')
+#: decimal separator (`75`, `275.5`, `.50`, `275,50`), optionally after a currency symbol, and a
+#: minus before or after it for a refund (`-25`, `-$25`, `$-25`).
+_AMOUNT_TERM = re.compile(r'(-?)\s*[$€£]?\s*(-?)\s*(\d*[.,]?\d*)')
 
 CSV_COLUMNS = (
     'receipt_date',
@@ -53,7 +55,8 @@ class ReceiptFilters:
     comma-separated string), or `None` for all; `category` is a category id, `'none'` for
     uncategorized, or `None`; `vendor` is a vendor id; `q` searches the vendor (also by the name the
     AI read, so a receipt is still found by it after its vendor was renamed) and the notes, and the
-    amount (as text with two decimals, so `75` finds 275.50) when it looks like a number; the dates
+    amount (as text with two decimals, so `75` finds 275.50 and -275.50, and `-75` only the
+    negative one, a refund) when it looks like a number; the dates
     bound `receipt_date` (inclusive); `duplicates` keeps only receipts flagged as possible
     duplicates."""
 
@@ -118,10 +121,13 @@ def filter_receipts(
             | Q(vendor_extracted__icontains=term)
             | Q(notes__icontains=term)
         )
-        amount_term = _amount_term(term)
+        amount_term, negative = _amount_term(term)
         if amount_term:
             queryset = queryset.annotate(amount_text=_amount_text())
-            matches |= Q(amount_text__contains=amount_term)
+            amount_match = Q(amount_text__contains=amount_term)
+            if negative:
+                amount_match &= Q(amount__lt=0)
+            matches |= amount_match
         queryset = queryset.filter(matches)
     dated = date_condition(filters)
     if dated is not None:
@@ -148,16 +154,17 @@ def date_condition(filters: ReceiptFilters) -> Q | None:
     return condition
 
 
-def _amount_term(term: str) -> str:
-    """`term` as it would appear in an amount's text (`'275,5'` -> `'275.5'`), or `''` when it
-    isn't a number."""
+def _amount_term(term: str) -> tuple[str, bool]:
+    """`term` as it would appear in an amount's text without its sign (`'275,5'` -> `'275.5'`),
+    or `''` when it isn't a number, and whether it had a minus (only negative amounts then)."""
     match = _AMOUNT_TERM.fullmatch(term)
-    if not match or not any(char.isdigit() for char in match[1]):
-        return ''
-    text = match[1]
+    if not match or (match[1] and match[2]) or not any(char.isdigit() for char in match[3]):
+        return '', False
+    negative = bool(match[1] or match[2])
+    text = match[3]
     if THOUSANDS_COMMAS.fullmatch(text):  # as a typed amount reads it: `1,234` is 1234
-        return text.replace(',', '')
-    return text.replace(',', '.')
+        return text.replace(',', ''), negative
+    return text.replace(',', '.'), negative
 
 
 def _amount_text() -> Concat:
@@ -236,7 +243,7 @@ def iter_csv(user: User, filters: ReceiptFilters | None = None) -> Iterator[str]
             for value in (
                 receipt.receipt_date.isoformat() if receipt.receipt_date else '',
                 receipt.vendor,
-                '' if receipt.amount is None else f'{receipt.amount:.2f}',
+                amount_cell(receipt.amount),
                 receipt.currency,
                 receipt.category.name if receipt.category else '',
                 receipt.document_type,
