@@ -113,7 +113,7 @@ class TestExtractedReceipt:
         assert extracted.document_type is None
         assert extracted.vendor is None
 
-    @pytest.mark.parametrize('amount', ['-5', '1e20', 'NaN', 'Infinity', True])
+    @pytest.mark.parametrize('amount', ['-1e20', '1e20', 'NaN', 'Infinity', True])
     def test_implausible_amounts_are_missing(self, amount):
         assert ExtractedReceipt.model_validate({'amount': amount}).amount is None
 
@@ -131,9 +131,11 @@ class TestExtractedReceipt:
             ('0,500', None),
             ('0,050', None),
             ('1.234,56', None),
-            ('-12,50', None),
-            ('-1,234', None),
-            ('-12.5', None),
+            ('-12,50', Decimal('-12.50')),  # a refund
+            ('-1,234', Decimal('-1234.00')),
+            ('-12.5', Decimal('-12.50')),
+            (-25, Decimal('-25.00')),
+            ('-12.345', Decimal('-12.35')),
             ('12.345', Decimal('12.35')),  # half up, like a typed amount
             ('12.344', Decimal('12.34')),
         ],

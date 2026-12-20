@@ -209,6 +209,11 @@ def test_search_covers_vendor_and_notes_case_insensitively(funded_user, library)
         ('0.29', '0.29', True),
         ('0.05', '.05', True),
         ('-12.30', '12.30', True),
+        ('-12.30', '-12.30', True),  # a refund, searched with its sign
+        ('-12.30', '-$12.3', True),
+        ('-12.30', '$-12', True),
+        ('12.30', '-12.30', False),  # a minus finds refunds only
+        ('12.30', '--12', False),
         ('1234567890.99', '7890.9', True),
     ],
 )
@@ -393,6 +398,17 @@ def test_every_csv_cell_goes_through_the_formula_guard(funded_user, fake_storage
     assert record['currency'] == "'=1+1"
     assert record['document_type'] == "'@x"
     assert record['document_number'] == "' =y"
+
+
+def test_a_refund_keeps_its_minus_in_the_csv(funded_user, fake_storage):
+    # A negative amount is a number the export formats itself, so it is not taken for a formula;
+    # a vendor typed as `-25.00` is text and is still guarded.
+    create_receipt(funded_user, fake_storage, vendor='-25.00', amount=Decimal('-25.00'))
+
+    record = dict(zip(CSV_COLUMNS, parse(export_csv(funded_user))[1], strict=True))
+
+    assert record['amount'] == '-25.00'
+    assert record['vendor'] == "'-25.00"
 
 
 def test_csv_has_the_name_the_ai_read_before_the_page_count(funded_user, fake_storage):

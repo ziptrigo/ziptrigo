@@ -337,6 +337,15 @@ class TestOutcomes:
         assert receipt.status == ReceiptStatus.PROCESSED
         assert receipt.amount == Decimal('0.00')
 
+    def test_a_refund_read_by_the_ai_keeps_its_negative_amount(self, make_receipt, fake_ai):
+        fake_ai.default = sample_extraction(amount=Decimal('-25.00'))
+        receipt = make_receipt()
+
+        run(receipt)
+
+        assert receipt.status == ReceiptStatus.PROCESSED
+        assert receipt.amount == Decimal('-25.00')
+
     def test_the_masked_payment_method_is_what_gets_stored(self, make_receipt, fake_ai):
         fake_ai.default = sample_extraction(payment_method='Visa 4111 1111 1111 1111')
         receipt = make_receipt()

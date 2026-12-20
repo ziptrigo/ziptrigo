@@ -3,6 +3,7 @@ and To-do, issues #315 and #326): path-safe names, case-insensitive uniqueness, 
 names and the spreadsheet formula guard."""
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -14,6 +15,7 @@ from ..services.export_names import (
     clean_file_name,
     clean_folder_name,
     looks_like_formula,
+    money,
     pack_parts,
     part_file_name,
     split_extension,
@@ -148,6 +150,33 @@ class TestCellText:
     def test_none_is_empty_and_numbers_are_text(self):
         assert cell_text(None) == ''
         assert cell_text(12) == '12'
+
+    @pytest.mark.parametrize(
+        ('value', 'text'),
+        [(Decimal('-25.00'), '-25.00'), (-3, '-3'), (-1.5, '-1.5'), (Decimal('+2'), '2')],
+    )
+    def test_a_number_is_written_as_it_is_even_when_negative(self, value, text):
+        # A spreadsheet reads `-25.00` as the number, never a formula.
+        assert cell_text(value) == text
+
+    @pytest.mark.parametrize('text', ['-25.00', '-3'])
+    def test_the_same_number_as_text_is_still_guarded(self, text):
+        assert cell_text(text) == "'" + text
+
+    def test_a_bool_is_text(self):
+        assert cell_text(True) == 'True'
+
+
+class TestMoney:
+    @pytest.mark.parametrize(
+        ('value', 'expected'),
+        [(None, ''), (Decimal('5'), Decimal('5.00')), (Decimal('-25.5'), Decimal('-25.50'))],
+    )
+    def test_two_decimals_or_empty(self, value, expected):
+        assert money(value) == expected
+
+    def test_a_negative_amount_keeps_its_minus_through_the_guard(self):
+        assert cell_text(money(Decimal('-25'))) == '-25.00'
 
 
 class TestLooksLikeFormula:

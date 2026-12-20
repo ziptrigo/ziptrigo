@@ -60,7 +60,8 @@ class ReceiptSchema(Schema):
     """One receipt, as every read and write endpoint returns it.
 
     Never exposes the S3 keys or the raw AI response. `amount` is a string with two decimals
-    (`"42.10"`), never a float, so no client rounds it; it is `null` until one is set.
+    (`"42.10"`), never a float, so no client rounds it; it is `null` until one is set. A negative
+    amount (`"-25.00"`) is a refund or a credit note: money back from the vendor.
     `possible_duplicate_of` is the id of the receipt this one may repeat (cleared once the user
     says it is not a duplicate: `duplicate_dismissed`).
 
@@ -168,7 +169,8 @@ class ReceiptUpdateSchema(Schema):
     An explicit `null` **clears** the field (`{"vendor": null}`; for a text field an empty string
     does the same). This differs from `PATCH /inbox`, where `null` means "unchanged". `amount`
     takes `"42.10"` or `42.1`; `receipt_date` is `YYYY-MM-DD`; `category` is a category id (or
-    `null` for uncategorized -- not an empty string, which is a 422 for an integer field).
+    `null` for uncategorized -- not an empty string, which is a 422 for an integer field). A
+    negative `amount` (`"-25.00"`) records a refund or a credit note.
 
     The vendor is either `vendor` (a name: the receipt moves to the vendor of that name or key, or
     to a new one) or `vendor_id` (one of your vendors; `null` clears it, like `vendor: null`),

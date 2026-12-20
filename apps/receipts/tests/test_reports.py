@@ -84,8 +84,8 @@ class TestGrouping:
         assert rows[('A', 'EUR')].share == Decimal('100.0')
 
     def test_a_share_is_clamped_to_0_100_even_with_a_negative_amount(self, funded_user, make):
-        # Amounts are never negative through the app (`clean_changes` refuses them), but a row
-        # written some other way must not push a bar outside its track.
+        # A refund is a negative amount, so a vendor's total can be below zero: its bar must not
+        # leave its track.
         a = create_vendor(funded_user, 'A')
         b = create_vendor(funded_user, 'B')
         make(vendor_ref=a, vendor='A', amount='100.00')

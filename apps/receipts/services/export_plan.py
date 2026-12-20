@@ -28,6 +28,7 @@ from apps.core.services.export_names import (
     cell_text,
     clean_file_name,
     clean_folder_name,
+    money,
     pack_parts,
     unique_path,
 )
@@ -173,7 +174,7 @@ def iter_export_csv(entries: Iterator[CsvEntry] | list[CsvEntry]) -> Iterator[by
                 entry.receipt_date.isoformat() if entry.receipt_date else '',
                 entry.vendor,
                 entry.document_type,
-                '' if entry.amount is None else f'{entry.amount:.2f}',
+                money(entry.amount),
                 entry.currency,
                 entry.path,
                 entry.part_number,

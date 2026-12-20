@@ -475,7 +475,7 @@ class TestUpdate:
         ('payload', 'field'),
         [
             ({'amount': 'lots'}, 'amount'),
-            ({'amount': -5}, 'amount'),
+            ({'amount': -1e20}, 'amount'),
             ({'receipt_date': '09/10/2026'}, 'receipt_date'),
             ({'currency': 'dollars'}, 'currency'),
             ({'document_type': 'memo'}, 'document_type'),
@@ -492,6 +492,14 @@ class TestUpdate:
         assert response.json()['detail'].startswith(f'{field}:')
         receipt.refresh_from_db()
         assert receipt.vendor == 'Staples' and receipt.user_edited_fields == []
+
+    def test_a_negative_amount_is_a_refund(self, client, auth, make):
+        receipt = make(vendor='Staples')
+
+        response = patch(client, f'/receipts/{receipt.pk}', auth, {'amount': '-25'})
+
+        assert response.status_code == 200
+        assert response.json()['amount'] == '-25.00'
 
     def test_another_users_category_is_a_400(self, client, auth, make, other_user):
         theirs = ReceiptCategory.objects.create(user=other_user, name='Theirs')
