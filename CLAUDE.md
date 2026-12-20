@@ -5144,15 +5144,16 @@ Layout like `file_transfer`: `models/`, `services/`, `jobs.py`, `admin.py`, `che
 - **Refunds are negative amounts.** A refund or a credit note (money back from the vendor) is an
   ordinary receipt whose `amount` is below zero; there is no refund flag or flow. `parse_amount` and
   both range checks (`actions._clean_amount`, the AI reply's validator) take `-MAX_AMOUNT` to
-  `MAX_AMOUNT` (a negative rounds half up, away from zero), and the extraction prompt asks for a
+  `MAX_AMOUNT` (a negative rounds half up, away from zero; a zero is never signed, `-0` is `0.00`), and the extraction prompt asks for a
   negative amount on a refund, return or credit note (and counts those as receipts). Everything that
   sums amounts (reports, the vendor card, W-9 Tracker's activity totals through the vendors registry)
-  therefore subtracts a refund; a report row's share is still clamped to 0-100. Duplicates and the
+  therefore subtracts a refund; a report row's share is still clamped to 0-100, and a vendor
+  with only refunds in a year still has activity (W-9 Tracker lists it under Missing W-9). Duplicates and the
   automatic merge compare amounts exactly, so a purchase and its refund are never flagged or merged.
   The search reads `-25`, `-$25` and `$-25` as "negative amounts only" (`25` matches either sign).
   **CSV cells**: `apps.core.services.export_names.cell_text` writes an `int`, `float` or `Decimal`
   as it is (a number can't be a formula) and still guards text, so every amount column passes the
-  `Decimal` through `export_names.money` (two decimals, `''` for none), never pre-formatted text,
+  `Decimal` through `export_names.amount_cell` (two decimals, `''` for none), never pre-formatted text,
   or `-25.00` would come out as `'-25.00`. The receipt form has a **±** button (`data-amount-sign`,
   hidden until Alpine runs: a phone's decimal keypad has no minus) and a hint; a dashboard row shows a
   **Refund** chip (`{% refund_chip %}`). Tests: `test_actions.py`, `test_ai.py`, `test_filters.py`,

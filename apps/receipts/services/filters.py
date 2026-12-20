@@ -13,8 +13,8 @@ from django.db.models import BigIntegerField, CharField, Count, F, Q, QuerySet, 
 from django.db.models.functions import Abs, Cast, Concat, LPad, Mod, Round
 
 from apps.accounts.models import User
+from apps.core.services.export_names import amount_cell
 from apps.core.services.export_names import cell_text as _cell
-from apps.core.services.export_names import money
 
 from ..models import IN_PROGRESS_STATUSES, Receipt, ReceiptStatus
 from .ai import THOUSANDS_COMMAS
@@ -243,7 +243,7 @@ def iter_csv(user: User, filters: ReceiptFilters | None = None) -> Iterator[str]
             for value in (
                 receipt.receipt_date.isoformat() if receipt.receipt_date else '',
                 receipt.vendor,
-                money(receipt.amount),
+                amount_cell(receipt.amount),
                 receipt.currency,
                 receipt.category.name if receipt.category else '',
                 receipt.document_type,

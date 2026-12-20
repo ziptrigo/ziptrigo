@@ -94,7 +94,9 @@ def parse_amount(value: Any) -> Decimal:
     if not amount.is_finite():
         raise ValueError('not finite')
     if abs(amount) <= MAX_AMOUNT:
-        return amount.quantize(_CENT, rounding=ROUND_HALF_UP)
+        rounded = amount.quantize(_CENT, rounding=ROUND_HALF_UP)
+        # `-0`, `-0.00` or `-0.004` is no refund: zero, without a sign that would show as `-0.00`.
+        return rounded.copy_abs() if rounded == 0 else rounded
     return amount
 
 

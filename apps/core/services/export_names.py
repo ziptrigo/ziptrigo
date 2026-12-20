@@ -150,7 +150,7 @@ def looks_like_formula(text: str) -> bool:
 _CENT = Decimal('0.01')
 
 
-def money(value: Decimal | None) -> Decimal | str:
+def amount_cell(value: Decimal | None) -> Decimal | str:
     """An amount for a CSV cell: the `Decimal` with exactly two decimals, which `cell_text` writes
     as it is (`-25.00` for a refund, never `'-25.00`), or `''` for none."""
     return '' if value is None else value.quantize(_CENT)

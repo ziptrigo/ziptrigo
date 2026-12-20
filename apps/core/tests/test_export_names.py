@@ -11,11 +11,11 @@ from ..services.export_names import (
     FILE_NAME_MAX,
     FOLDER_NAME_MAX,
     Folders,
+    amount_cell,
     cell_text,
     clean_file_name,
     clean_folder_name,
     looks_like_formula,
-    money,
     pack_parts,
     part_file_name,
     split_extension,
@@ -167,16 +167,16 @@ class TestCellText:
         assert cell_text(True) == 'True'
 
 
-class TestMoney:
+class TestAmountCell:
     @pytest.mark.parametrize(
         ('value', 'expected'),
         [(None, ''), (Decimal('5'), Decimal('5.00')), (Decimal('-25.5'), Decimal('-25.50'))],
     )
     def test_two_decimals_or_empty(self, value, expected):
-        assert money(value) == expected
+        assert amount_cell(value) == expected
 
     def test_a_negative_amount_keeps_its_minus_through_the_guard(self):
-        assert cell_text(money(Decimal('-25'))) == '-25.00'
+        assert cell_text(amount_cell(Decimal('-25'))) == '-25.00'
 
 
 class TestLooksLikeFormula:

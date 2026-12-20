@@ -41,7 +41,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.core.datetime_format import PUBLIC, format_date
-from apps.core.services.export_names import cell_text, looks_like_formula, money
+from apps.core.services.export_names import amount_cell, cell_text, looks_like_formula
 
 from .reports import GROUP_VENDOR, Report, public_description, report_title
 
@@ -90,9 +90,9 @@ def report_csv(report: Report) -> str:
         cells += [
             row.currency,
             row.count,
-            money(row.total),
+            amount_cell(row.total),
             f'{row.share:.1f}',
-            money(row.average),
+            amount_cell(row.average),
             row.last_date.isoformat() if row.last_date else '',
         ]
         writer.writerow(cell_text(value) for value in cells)
@@ -100,7 +100,14 @@ def report_csv(report: Report) -> str:
         cells = [TOTAL_LABEL]
         if _by_vendor(report):
             cells.append('')
-        cells += [total.currency, total.count, money(total.total), '', money(total.average), '']
+        cells += [
+            total.currency,
+            total.count,
+            amount_cell(total.total),
+            '',
+            amount_cell(total.average),
+            '',
+        ]
         writer.writerow(cell_text(value) for value in cells)
     return buffer.getvalue()
 
