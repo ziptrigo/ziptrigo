@@ -690,8 +690,8 @@ together with the infra nginx config).
 - **The notice** (off in both deployments, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` are empty; kept for a
   future host move): with `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` (ISO dates) set,
   the QR codes and Short URLs pages tell owners of codes and links made on or before the day of the move
-  (until the end of that day anywhere on Earth) to reprint or share them again, until the old host
-  stops forwarding. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
+  (until the end of that day anywhere on Earth) to reprint or share them again, until
+  `LEGACY_HOST_UNTIL`. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
   `LEGACY_BASE_URLS` entry, one equal to `BASE_URL`, one of the two dates missing or in the wrong
   order, and a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`.
 - **Push notifications** belong to the browser's origin, so every subscription made on the old host

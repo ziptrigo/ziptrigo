@@ -106,8 +106,8 @@ def _resolved_path(path: str) -> str:
 
 
 def _loops_back(host: str, path: str) -> bool:
-    # The site's host and the old ones that still forward (issue #430): a link to an old host's
-    # `/s/` or `/go/` loops back through the redirect just the same.
+    # The site's host and the old ones (issue #430): stored destinations and links may still name an
+    # old host, and a link to its `/s/` or `/go/` loops back through the redirect just the same.
     if not host or host not in site_hostnames():
         return False
     resolved = _resolved_path(path)

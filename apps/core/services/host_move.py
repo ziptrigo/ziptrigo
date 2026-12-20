@@ -1,8 +1,9 @@
 """The notice about the site's move from `app.ziptrigo.com` to `ziptrigo.com` (issue #430).
 
-QR codes printed and short links shared before the move name the old host, which nginx forwards
-for a while (`settings.LEGACY_HOST_UNTIL`) and then stops forwarding. While that lasts, the QR
-codes and Short URLs pages tell their owners to reprint or share again what predates the move.
+QR codes printed and short links shared before a host move name the old host. During a move with a
+forwarding period (`settings.LEGACY_HOST_UNTIL`), the QR codes and Short URLs pages tell their
+owners to reprint or share again what predates the move. The notice has been off since #435 (the
+forward was removed and the dates are empty); the code is kept for a future move.
 Core only decides *whether* the notice is on and from when; each product asks its own tables
 whether the user has anything older (`created_before`) and writes its own sentence.
 
@@ -23,7 +24,7 @@ from django.utils import timezone
 class HostMove:
     host: str  #: the old host, e.g. `app.ziptrigo.com`
     moved_on: date  #: the day the site moved
-    until: date  #: the last day the old host still forwards
+    until: date  #: the last day the old host works (the end of the forwarding period)
 
     @property
     def created_before(self) -> datetime:

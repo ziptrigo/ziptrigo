@@ -478,7 +478,7 @@ before the cutover, **does not work at all**; nothing forwards it.
   `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`, `core.W029` a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`. Tests:
   `apps/core/tests/test_host_checks.py`.
 - **Other**: the Google message for an unknown account reads "Create one at ziptrigo.com first."; push subscriptions
-  must be redone (`push_forget_all --before <cutover>`, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
+  had to be redone (`push_forget_all --before <cutover>`, run on both environments on 2026-12-19, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
   are infra/console changes. The nginx forward is already gone (#435); `LEGACY_BASE_URLS` is kept (above) and `HOST_MOVED_ON` / `LEGACY_HOST_UNTIL` are empty.
 
 ### Settings and environment
@@ -1946,8 +1946,10 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
   `has_send_test_permission`; **queues** it for the users of the selected rows with
   `queue_test_push`, since a request waiting on many push services could outlast the worker
   timeout).
-- **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead
-  (that host no longer exists, #435). Right after the
+- **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead:
+  its service worker's relative `/push/action/` can't be answered by the new origin, whether or not the old host still exists (#435 removed
+  its forward). **Done for #430's move on 2026-12-19**: staging with `--before 2026-12-19T18:48:00+00:00` (1 subscription deleted, 1 user
+  notified), production with `--before 2026-12-19T22:07:54+00:00` (1 deleted, 1 notified). For a future host move, right after the
   deploy run once per environment `./manage.py push_forget_all --before <cutover>` (`--before` is **required**, also with `--dry-run`: an ISO
   8601 datetime with an offset, e.g. `2027-01-05T14:00:00+00:00`, or a date meaning the start of that day in UTC; a naive datetime or a
   missing value is a `CommandError`; `--dry-run` for the counts, `--yes` to skip the question, without a terminal it refuses unless `--yes`).
@@ -2634,8 +2636,8 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   existing `ResendTooSoon`.
 - **nginx** (issues #119, #170): a coarse per-IP `limit_req` sits in front of the whole site as
   defense-in-depth below the application layer. It is configured in the separate `infra` repo
-  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`, plus the
-  and, until #435, a forward from the old hosts: see "Single host"), not
+  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`; until #435 also a forward from the old hosts: see
+  "Single host"), not
   here, and is described here as designed, not as deployed (check the issue's checkboxes). Per
   environment there are two zones, routed by a pair of `map`s on the raw `$request_uri` (what
   gunicorn receives; `$uri` is normalized, so it would let `/x/../go/abc` pass for a short link):
