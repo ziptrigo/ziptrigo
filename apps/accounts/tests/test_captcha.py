@@ -34,11 +34,11 @@ def siteverify(monkeypatch, settings):
     """Answer siteverify with `.reply` (a `FakeResponse`, or an exception to raise); record calls."""
     settings.TURNSTILE_SITE_KEY = 'site-key'
     settings.TURNSTILE_SECRET_KEY = REAL_SECRET
-    settings.BASE_URL = 'https://app.ziptrigo.com'
+    settings.BASE_URL = 'https://ziptrigo.com'
 
     class Stub:
         reply: FakeResponse | Exception = FakeResponse(
-            {'success': True, 'hostname': 'app.ziptrigo.com', 'action': captcha.ACTION}
+            {'success': True, 'hostname': 'ziptrigo.com', 'action': captcha.ACTION}
         )
         calls: list[dict] = []
 
@@ -88,10 +88,10 @@ def test_empty_or_oversized_token_fails_without_a_call(siteverify, token):
     'reply',
     [
         FakeResponse({'success': False, 'error-codes': ['invalid-input-response']}),
-        FakeResponse({'success': 'true', 'hostname': 'app.ziptrigo.com', 'action': 'register'}),
+        FakeResponse({'success': 'true', 'hostname': 'ziptrigo.com', 'action': 'register'}),
         FakeResponse({'success': True, 'hostname': 'evil.example', 'action': 'register'}),
-        FakeResponse({'success': True, 'hostname': 'app.ziptrigo.com', 'action': 'contact'}),
-        FakeResponse({'success': True, 'hostname': 'app.ziptrigo.com'}),
+        FakeResponse({'success': True, 'hostname': 'ziptrigo.com', 'action': 'contact'}),
+        FakeResponse({'success': True, 'hostname': 'ziptrigo.com'}),
         FakeResponse(['not', 'a', 'dict']),
         FakeResponse(ValueError('not json')),
         FakeResponse({}, status_code=500),
@@ -113,6 +113,16 @@ def test_empty_or_oversized_token_fails_without_a_call(siteverify, token):
 )
 def test_fails_closed(siteverify, reply):
     siteverify.reply = reply
+
+    assert captcha.verify('tok') is False
+
+
+def test_an_old_host_in_legacy_base_urls_is_still_refused(siteverify, settings):
+    """The hostname check is BASE_URL's host only, never the old hosts kept for stored links."""
+    settings.LEGACY_BASE_URLS = ['https://app.ziptrigo.com']
+    siteverify.reply = FakeResponse(
+        {'success': True, 'hostname': 'app.ziptrigo.com', 'action': captcha.ACTION}
+    )
 
     assert captcha.verify('tok') is False
 
@@ -154,12 +164,12 @@ def test_check_is_quiet_when_fully_configured_or_not_at_all(settings, values):
 @pytest.mark.parametrize(
     ('secret', 'site_url', 'warns'),
     [
-        (TEST_SECRET, 'https://app.ziptrigo.com', True),
-        ('2x0000000000000000000000000000000AA', 'https://app-staging.ziptrigo.com', True),
+        (TEST_SECRET, 'https://ziptrigo.com', True),
+        ('2x0000000000000000000000000000000AA', 'https://staging.ziptrigo.com', True),
         (TEST_SECRET, 'http://localhost:8000', False),
         (TEST_SECRET, 'http://127.0.0.1:8000', False),
-        (REAL_SECRET, 'https://app.ziptrigo.com', False),
-        ('', 'https://app.ziptrigo.com', False),
+        (REAL_SECRET, 'https://ziptrigo.com', False),
+        ('', 'https://ziptrigo.com', False),
     ],
 )
 def test_check_warns_about_a_test_secret_on_a_real_host(settings, secret, site_url, warns):

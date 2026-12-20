@@ -35,7 +35,7 @@ from apps.accounts.services.microsoft_oauth import (
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
 CLIENT_ID = '11111111-2222-3333-4444-555555555555'
-REDIRECT_URI = 'https://app-staging.ziptrigo.com/auth/microsoft/callback'
+REDIRECT_URI = 'https://staging.ziptrigo.com/auth/microsoft/callback'
 WORK_TENANT_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 # What the discovery document of the `common` authority really says: a template, not a URL.
 MICROSOFT_METADATA = {
