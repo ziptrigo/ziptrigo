@@ -431,7 +431,7 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 
 ### CORE-29 Old host links in stored text (issue #430)
 
-**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email).
+**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email). The old host itself no longer exists (removed 2026-12-19, #435), so this only concerns text stored earlier, and `LEGACY_BASE_URLS` stays set in prod and staging for that reason.
 **Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com` (and the usual `BASE_URL`); `qa.user` has a To-do task #1000 and a note.
 
 | # | Action | Expected result |
