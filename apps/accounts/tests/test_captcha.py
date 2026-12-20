@@ -117,6 +117,16 @@ def test_fails_closed(siteverify, reply):
     assert captcha.verify('tok') is False
 
 
+def test_an_old_host_in_legacy_base_urls_is_still_refused(siteverify, settings):
+    """The hostname check is BASE_URL's host only, never the old hosts kept for stored links."""
+    settings.LEGACY_BASE_URLS = ['https://app.ziptrigo.com']
+    siteverify.reply = FakeResponse(
+        {'success': True, 'hostname': 'app.ziptrigo.com', 'action': captcha.ACTION}
+    )
+
+    assert captcha.verify('tok') is False
+
+
 def test_test_secret_skips_hostname_and_action_checks(siteverify, settings):
     """Cloudflare's test secrets answer with placeholder hostname/action values."""
     settings.TURNSTILE_SECRET_KEY = TEST_SECRET
