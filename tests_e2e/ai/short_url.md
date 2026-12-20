@@ -656,7 +656,7 @@ browser's time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
 
 ### SU-36 Notice for links shared before the host moved (issue #430)
 
-**Purpose:** while the old host still forwards, owners of links made before the move are told to share their new addresses.
+**Purpose:** when a host move with a forwarding period is configured (the three variables below), owners of links made before the move are told to share their new addresses. In prod and staging the notice is **off** (variables empty, the old host was removed the day of the move, #435); this case tests the code for a future move, with the dates set locally.
 **Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com`, `HOST_MOVED_ON=<yesterday>` and `LEGACY_HOST_UNTIL=<in 90 days>`. `qa.user` has one link (any state but deleted). Age it: `python tests_e2e/ai/manage.py shell -c "from datetime import timedelta; from django.utils import timezone; from apps.short_url.models import ShortLink; ShortLink.objects.update(created_at=timezone.now() - timedelta(days=30))"`.
 
 | # | Action | Expected result |
@@ -664,7 +664,7 @@ browser's time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
 | 1 | Open `/links/`. | An amber notice above the tabs: `Short links made on or before <moved date> (app.ziptrigo.com/s/...) stop working on <until date>.` and `Share their new address instead.`, with **Dismiss**; dates in the account's date format. Searching and switching tabs (htmx) does not duplicate or remove it. |
 | 2 | Press **Dismiss** and reload. | Gone, and stays gone (`localStorage` key `zt-host-move-links`). |
 | 3 | Delete the only link, or make a new link (made after the move) with nothing older. | No notice: deleted links and links made after the move don't count. |
-| 4 | Restart with `LEGACY_HOST_UNTIL=<yesterday>`, then with none of the three variables. | No notice. |
+| 4 | Restart with `LEGACY_HOST_UNTIL=<yesterday>`, then with none of the three variables. | No notice (the last one is what prod and staging run: dates empty, no notice). |
 
 ## Out of scope
 

@@ -699,7 +699,7 @@ owner's session in another context; the bell empty of `Shared note` notices.
 
 ### NOTIF-44 Push moved host: "Turn notifications on again" (issue #430)
 
-**Purpose:** after the site moved, every push subscription made before the cutover (on the old origin) is deleted and each active user left with none gets one notice (`manage.py push_forget_all --before <cutover>`); one made after the cutover is never touched.
+**Purpose:** (a one-off after the host move of 2026-12-19; the command stays for a future move) after the site moved, every push subscription made before the cutover (on the old origin) is deleted and each active user left with none gets one notice (`manage.py push_forget_all --before <cutover>`); one made after the cutover is never touched.
 **Preconditions:** push configured (NOTIF-19 to NOTIF-22 for how), `qa.user` and `qa.other` each with at least one subscription (turn notifications on, or create rows by shell); one deactivated user with a subscription; `<cutover>` is an ISO instant with an offset after those were made (e.g. `date -u +%Y-%m-%dT%H:%M:%S+00:00` taken now). Then, **after** taking `<cutover>`, give `qa.other` one more subscription (turn notifications on again, or a shell-created row), so it has one made after the cutover.
 
 | # | Action | Expected result |

@@ -678,19 +678,20 @@ together with the infra nginx config).
   `app.ziptrigo.com` is never sent to `ziptrigo.com`: every web user signs in again at the
   cutover. A `?next=` address that names the old host is not honoured after sign-in (it falls back
   to the home page).
-- **The old host** (`app.ziptrigo.com`, staging `app-staging.ziptrigo.com`) answers `308` to the new
-  host for everything, `/go/`, `/s/` and `/api/` included, for three months, then goes away.
-  Anything printed or shared before the move keeps working until then.
+- **The old hosts** (`app.ziptrigo.com`, staging `app-staging.ziptrigo.com`) were removed the day of
+  the move (2026-12-19, issue #435): no DNS, no nginx, no forward. Anything printed or shared with
+  them (QR codes, short links, links in earlier emails) does not work any more.
 - **`LEGACY_BASE_URLS`** (deployed prod `https://app.ziptrigo.com`, staging
-  `https://app-staging.ziptrigo.com`) lists the old hosts. A link to one of them in stored text (a
+  `https://app-staging.ziptrigo.com`) lists the old hosts (kept although they are gone: it only concerns text already stored). A link to one of them in stored text (a
   task description, a note) is shown as the same address on the current host (absolute, so it also
   works in an emailed description), still finds its task, and a
   short link can't point at an old host's `/s/` or `/go/`. Links the site builds (emails, share
   links, QR codes) use `BASE_URL` only.
-- **The notice**: with `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` (ISO dates) set,
+- **The notice** (off in both deployments, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` are empty; kept for a
+  future host move): with `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` (ISO dates) set,
   the QR codes and Short URLs pages tell owners of codes and links made on or before the day of the move
-  (until the end of that day anywhere on Earth) to reprint or share them again, until the old host
-  stops forwarding. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
+  (until the end of that day anywhere on Earth) to reprint or share them again, until
+  `LEGACY_HOST_UNTIL`. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
   `LEGACY_BASE_URLS` entry, one equal to `BASE_URL`, one of the two dates missing or in the wrong
   order, and a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`.
 - **Push notifications** belong to the browser's origin, so every subscription made on the old host
@@ -701,8 +702,7 @@ together with the infra nginx config).
   question): it deletes only the subscriptions made before that instant (ones made on the new host
   are kept) and leaves each user who lost their last one a notification asking them to turn
   notifications on again (and to add the site to the Home Screen again on an iPhone).
-- Cleanup, three months after the move: remove the forward in nginx, then `LEGACY_BASE_URLS`,
-  `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` from the env files.
+- No cleanup is pending: the forward is already gone; keep `LEGACY_BASE_URLS`.
 
 ## Development Workflow
 

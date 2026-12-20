@@ -431,13 +431,13 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 
 ### CORE-29 Old host links in stored text (issue #430)
 
-**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email).
-**Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com` (and the usual `BASE_URL`); `qa.user` has a To-do task #1000 and a note.
+**Purpose:** a link to the old host (`app.ziptrigo.com`) in a task or note is read as this site's and shown as the same path on the current host (absolute, so it also works in an email). The old host itself no longer exists (removed 2026-12-19, #435), so this only concerns text stored earlier, and `LEGACY_BASE_URLS` stays set in prod and staging for that reason.
+**Preconditions:** the server started with `LEGACY_BASE_URLS=https://app.ziptrigo.com` (and the usual `BASE_URL`); `qa.user` has a To-do task #1 (a fresh seed's first task) and a note.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | In the description of another task write `https://app.ziptrigo.com/todo/1000/` and `[old](https://app.ziptrigo.com/notes/)`, and save. | The bare address keeps showing its text `https://app.ziptrigo.com/todo/1000/` but is a task reference link (`href="/todo/1000/"`, clicking it stays on this server); the second link's `href` is `<BASE_URL>/notes/` (the server's own `BASE_URL`, absolute; no new tab, no `rel`). Task #1000's page lists the other task under **Referenced by**. |
-| 2 | Write `https://app.ziptrigo.com.evil.example/todo/1000/` and `https://app.ziptrigo.com:8443/x`. | Both are ordinary external links (new tab, `rel="noopener noreferrer nofollow ugc"`), not rewritten. |
+| 1 | In the description of another task write `https://app.ziptrigo.com/todo/1/` and `[old](https://app.ziptrigo.com/notes/)`, and save. | The bare address keeps showing its text `https://app.ziptrigo.com/todo/1/` but is a task reference link (`href="/todo/1/"`, clicking it stays on this server); the second link's `href` is `<BASE_URL>/notes/` (the server's own `BASE_URL`, absolute; no new tab, no `rel`). Task #1's page lists the other task under **Referenced by**. |
+| 2 | Write `https://app.ziptrigo.com.evil.example/todo/1/` and `https://app.ziptrigo.com:8443/x`. | Both are ordinary external links (new tab, `rel="noopener noreferrer nofollow ugc"`), not rewritten. |
 | 3 | Create a short link whose destination is `https://app.ziptrigo.com/s/abc`. | Refused like any address on this site's `/s/` or `/go/`: `destination` error, nothing created. |
 | 4 | Restart the server without `LEGACY_BASE_URLS` and reload the description. | The old-host links are ordinary external links again. |
 | 5 | (Before step 4, with a task due today and a reminder by email) put `[old](https://app.ziptrigo.com/notes/)` in its description and open the reminder email at `/__e2e__/mail/`. | The link in the email is `<BASE_URL>/notes/`, absolute: a bare `/notes/` would go nowhere in a mail client. |

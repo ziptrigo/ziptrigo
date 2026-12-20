@@ -1030,8 +1030,8 @@ TURNSTILE_SECRET_KEY = os.getenv('TURNSTILE_SECRET_KEY', '').strip()
 
 # Base URL used to build absolute links (emails, QR code redirects). It is printed on every tracked
 # QR code (`<BASE_URL>/go/<code>`). The site moved from `app.ziptrigo.com` to `ziptrigo.com`
-# (issue #430): codes printed before that point at the old host, which nginx forwards for three
-# months (see `LEGACY_BASE_URLS`); from then on a printed code can't be changed, so neither can this.
+# (issue #430): codes printed before that point at the old host (see `LEGACY_BASE_URLS`; the forward from it
+# was removed in #435); a printed code can't be changed, so neither can this.
 BASE_URL = os.getenv('BASE_URL', 'http://localhost:8000')
 
 # The old hosts (issue #430), comma-separated `scheme://host`, empty by default: deployed prod

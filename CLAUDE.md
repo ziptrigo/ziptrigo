@@ -422,13 +422,16 @@ The apps lived at `app.ziptrigo.com` and the website (Nuxt, its own repository a
 `ziptrigo.com`; both are now at **`ziptrigo.com`** (staging: `staging.ziptrigo.com`). The nginx, website,
 Android and infra changes are other repositories'; this repository's part is below. **Nothing changes
 until the deployment's env file sets the new settings**: local runs, tests and the e2e servers behave as
-before.
+before. **The cutover was on 2026-12-19, and the old hosts were removed the same day (issue #435), not
+after the planned three months of forwarding**: `app.ziptrigo.com` and `app-staging.ziptrigo.com` no
+longer exist (no DNS, no nginx, no certificate; the deployments' `ALLOWED_HOSTS` is the new host only).
+Consequently a QR code or short link printed or shared with the old host, and a link in an email sent
+before the cutover, **does not work at all**; nothing forwards it.
 
 - **nginx's side, for reference.** The website's paths (`/faq`, `/apps/...`, `/_nuxt/`, `/screenshots/`,
   `/sitemap.xml`, `/robots.txt`, `/favicon.ico`, `/icon-32.png`, `/ziptrigo_logo.png`/`.webp`, `/not-found`)
   go to the Nuxt container and everything else to Django; `/_website/` is an internal location serving the
-  website's home page. `app.ziptrigo.com` (staging: `app-staging.ziptrigo.com`) answers **308 to the new host
-  for everything** (`/go/`, `/s/` and `/api/` included) for three months, then is removed (a ticket tracks it).
+  website's home page. There is **no forward** from the old hosts (removed 2026-12-19, #435).
   `apps/core/tests/test_website_paths.py` fails when a Django route takes one of the website's paths; **its list
   must change together with the infra nginx config**.
 - **`/` decides** (`apps/core/views/home.py`). A signed-in user gets the apps' home (`core/home.html`). With
@@ -448,14 +451,17 @@ before.
   `accounts.views.redirects.redirect_target` (it only allows the request's own host), so such a sign-in lands on the home page.
   Tests: `apps/core/tests/test_home_page.py`, AI case CORE-28.
 - **Old hosts in stored text** (`settings.LEGACY_BASE_URLS`, comma-separated `scheme://host`, empty by default; deployed prod
-  `https://app.ziptrigo.com`, staging `https://app-staging.ziptrigo.com`; `apps/core/hosts.py`: `site_authorities`,
+  `https://app.ziptrigo.com`, staging `https://app-staging.ziptrigo.com`. **It stays set on purpose although the hosts are gone**
+  (#435): it is only about text already stored (a note, a task description, a short link's destination), which keeps rendering
+  and resolving on the current host, and a short link still can't point at an old host's `/s/` or `/go/`; `apps/core/hosts.py`: `site_authorities`,
   `legacy_authorities`, `site_hostnames`, `legacy_hostnames`, read at call time so a settings override works). Anything that
   **recognises** a link as this site's counts them: the Markdown renderer (above, "Markdown" > "Links"), task references, the
   short URL loop check, and `clicks.referrer_host` (a visit from an old-host page is not a referrer). Anything that **builds** a link
   uses `BASE_URL` only (emails, share links, QR content, short URLs). The Turnstile hostname check stays `BASE_URL`'s host
   (`accounts.W003` too). Tests: `apps/core/tests/test_markdown.py` (the old-host section), `apps/short_url/tests/test_destinations.py`,
   `test_clicks.py`, `apps/todo/tests/test_references.py`, `apps/core/tests/test_host_move.py`, AI case CORE-29.
-- **The notice** (`HOST_MOVED_ON` and `LEGACY_HOST_UNTIL`, ISO dates, empty = off; a malformed one is `ImproperlyConfigured`;
+- **The notice** (**off in both deployments since #435**: the env files leave `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` empty, since
+  there is no forwarding period to announce; the code stays for a future host move) (`HOST_MOVED_ON` and `LEGACY_HOST_UNTIL`, ISO dates, empty = off; a malformed one is `ImproperlyConfigured`;
   `apps/core/services/host_move.py`: `notice()` is None unless `LEGACY_BASE_URLS` and both dates are set and today, in the active
   zone, is not after `LEGACY_HOST_UNTIL`). While on, the QR codes dashboard (a non-deleted tracked code, `use_url_shortening`, made
   on or before `HOST_MOVED_ON`) and the Short URLs dashboard (a link not deleted, made on or before it) show a dismissible amber
@@ -472,9 +478,8 @@ before.
   `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`, `core.W029` a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`. Tests:
   `apps/core/tests/test_host_checks.py`.
 - **Other**: the Google message for an unknown account reads "Create one at ziptrigo.com first."; push subscriptions
-  must be redone (`push_forget_all --before <cutover>`, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
-  are infra/console changes. After the three months: remove the nginx forward, then `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and
-  `LEGACY_HOST_UNTIL` from the env files (the code needs no change; the hosts helper and the notice then do nothing).
+  had to be redone (`push_forget_all --before <cutover>`, run on both environments on 2026-12-19, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
+  are infra/console changes. The nginx forward is already gone (#435); `LEGACY_BASE_URLS` is kept (above) and `HOST_MOVED_ON` / `LEGACY_HOST_UNTIL` are empty.
 
 ### Settings and environment
 
@@ -1941,8 +1946,10 @@ is To-do: an in-app reminder is also pushed, with Complete and Snooze buttons (s
   `has_send_test_permission`; **queues** it for the users of the selected rows with
   `queue_test_push`, since a request waiting on many push services could outlast the worker
   timeout).
-- **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead
-  (its service worker can't answer a button: the relative `/push/action/` gets a cross-origin 308; it goes with the old host). Right after the
+- **After the host move (issue #430)** a subscription belongs to the browser's origin, so every one made on `app.ziptrigo.com` is dead:
+  its service worker's relative `/push/action/` can't be answered by the new origin, whether or not the old host still exists (#435 removed
+  its forward). **Done for #430's move on 2026-12-19**: staging with `--before 2026-12-19T18:48:00+00:00` (1 subscription deleted, 1 user
+  notified), production with `--before 2026-12-19T22:07:54+00:00` (1 deleted, 1 notified). For a future host move, right after the
   deploy run once per environment `./manage.py push_forget_all --before <cutover>` (`--before` is **required**, also with `--dry-run`: an ISO
   8601 datetime with an offset, e.g. `2027-01-05T14:00:00+00:00`, or a date meaning the start of that day in UTC; a naive datetime or a
   missing value is a `CommandError`; `--dry-run` for the counts, `--yes` to skip the question, without a terminal it refuses unless `--yes`).
@@ -2629,8 +2636,8 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   existing `ResendTooSoon`.
 - **nginx** (issues #119, #170): a coarse per-IP `limit_req` sits in front of the whole site as
   defense-in-depth below the application layer. It is configured in the separate `infra` repo
-  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`, plus the
-  temporary forward from `app.ziptrigo.com` / `app-staging.ziptrigo.com`: see "Single host"), not
+  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`; until #435 also a forward from the old hosts: see
+  "Single host"), not
   here, and is described here as designed, not as deployed (check the issue's checkboxes). Per
   environment there are two zones, routed by a pair of `map`s on the raw `$request_uri` (what
   gunicorn receives; `$uri` is normalized, so it would let `/x/../go/abc` pass for a short link):
@@ -3227,7 +3234,8 @@ QR code specifics: a tracked code encodes `<BASE_URL>/go/<code>`, so in prod eve
 reads `https://ziptrigo.com/go/...` -- the chosen short-link host (issue #49; there is no
 separate short-link setting), and prod's `BASE_URL` must never change once codes are out. The site
 moved from `app.ziptrigo.com` to `ziptrigo.com` in issue #430: codes printed before that name the old
-host, which nginx forwards (308) for three months, and the QR codes dashboard says so (see "Single
+host, which no longer exists (#435: removed the day of the move, nothing forwards), so those codes are dead
+and must be reprinted; the QR codes dashboard's notice for that is off unless the dates are set (see "Single
 host" > "The notice").
 Previews are returned as PNG `data:` URIs and never written to disk. A saved code's image is
 rendered on demand from its row (`qr_code:image`, `/qr/image/<id>/`, and `GET /api/qr/{id}/image`
@@ -3797,7 +3805,7 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
 - *The bucket's CORS* (the `infra` repo, `apps/ziptrigo-apps/main.tf`) already allows **`GET`** (with `PUT` and `HEAD`) from each
   environment's origin (then `app.ziptrigo.com`, `app-staging.ziptrigo.com`), checked on the live buckets on 2026-11-16, so the Blob path works in
   both; nothing was changed there. **Since the move to one host (issue #430) the origins are `ziptrigo.com` and `staging.ziptrigo.com`: the
-  `infra` repo's CORS rule must allow them** (the old ones can go with the forward). The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
+  `infra` repo's CORS rule must allow them** (the old ones are not needed any more, #435). The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
   the file transferred twice) only applies if that rule is ever narrowed. The e2e fake bucket answers `GET, PUT` CORS and the browser test
   covers both paths.
 - *Open in new tab.* Once the whole image or PDF shows, the footer has **Open in new tab** (`#preview-open-tab`, a `target="_blank"
