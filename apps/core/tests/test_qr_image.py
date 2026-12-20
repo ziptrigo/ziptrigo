@@ -13,7 +13,7 @@ def _size(png: bytes) -> tuple[int, int]:
 
 
 def test_renders_a_png():
-    png = render_png('https://app.ziptrigo.com/s/abc1234')
+    png = render_png('https://ziptrigo.com/s/abc1234')
     assert png.startswith(PNG_SIGNATURE)
     width, height = _size(png)
     assert width == height > 0

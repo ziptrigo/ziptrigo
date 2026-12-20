@@ -31,7 +31,7 @@ from apps.accounts.tokens import CustomAccessToken
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
 CLIENT_ID = 'test-client-id.apps.googleusercontent.com'
-REDIRECT_URI = 'https://app-staging.ziptrigo.com/auth/google/callback'
+REDIRECT_URI = 'https://staging.ziptrigo.com/auth/google/callback'
 GOOGLE_METADATA = {
     'issuer': 'https://accounts.google.com',
     'authorization_endpoint': 'https://accounts.google.com/o/oauth2/v2/auth',

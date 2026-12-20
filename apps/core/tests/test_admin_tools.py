@@ -155,7 +155,7 @@ def test_mask_secret_shows_at_most_the_last_four_characters_of_a_long_value():
         ('redis://token-only@cache:6379/0', 'redis://********@cache:6379/0'),
         # An unencoded `@` or `/` in the password over-masks instead of leaking its tail.
         ('postgres://app:pa@ss/w@db/app', 'postgres://app:********@db/app'),
-        ('https://app.ziptrigo.com/go/', 'https://app.ziptrigo.com/go/'),
+        ('https://ziptrigo.com/go/', 'https://ziptrigo.com/go/'),
         ('local', 'local'),
     ],
 )

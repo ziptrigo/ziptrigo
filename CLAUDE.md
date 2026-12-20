@@ -3802,10 +3802,8 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
      password / request access gates still apply. Previews of other files are refused then (the transfer is unavailable).
   After it the dialog says "This counted as a download." and offers **Open in new tab** (below). The Download buttons hold no request in the Blob path, so a stolen link isn't needed;
   the session record cannot be forged by a visitor (it is in the server-side session and only set by a request that passed the gates).
-- *The bucket's CORS* (the `infra` repo, `apps/ziptrigo-apps/main.tf`) already allows **`GET`** (with `PUT` and `HEAD`) from each
-  environment's origin (then `app.ziptrigo.com`, `app-staging.ziptrigo.com`), checked on the live buckets on 2026-11-16, so the Blob path works in
-  both; nothing was changed there. **Since the move to one host (issue #430) the origins are `ziptrigo.com` and `staging.ziptrigo.com`: the
-  `infra` repo's CORS rule must allow them** (the old ones are not needed any more, #435). The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
+- *The bucket's CORS* (the `infra` repo, `apps/ziptrigo-apps/main.tf`) allows **`GET`** (with `PUT` and `HEAD`) from each
+  environment's origin, `https://ziptrigo.com` and `https://staging.ziptrigo.com` (issue #430), so the Blob path works in both. The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
   the file transferred twice) only applies if that rule is ever narrowed. The e2e fake bucket answers `GET, PUT` CORS and the browser test
   covers both paths.
 - *Open in new tab.* Once the whole image or PDF shows, the footer has **Open in new tab** (`#preview-open-tab`, a `target="_blank"
