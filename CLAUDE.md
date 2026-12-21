@@ -2646,10 +2646,10 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   here, and is described here as designed, not as deployed (check the issue's checkboxes). Per
   environment there are two zones, routed by a pair of `map`s on the raw `$request_uri` (what
   gunicorn receives; `$uri` is normalized, so it would let `/x/../go/abc` pass for a short link):
-  the main zone (`ziptrigo_apps_prod` / `_staging`, keyed on `$binary_remote_addr` -- the visitor,
+  the main zone (`ziptrigo_prod` / `_staging`, keyed on `$binary_remote_addr` -- the visitor,
   since both HTTPS server blocks include `cloudflare-realip.conf` -- for everything except the short
   link shapes below) at 20 r/s with `burst=100 nodelay`, and **short links on their own looser
-  zone** (`ziptrigo_apps_go_prod` / `_staging`, 50 r/s, `burst=500`; the `go` in the name is
+  zone** (`ziptrigo_go_prod` / `_staging`, 50 r/s, `burst=500`; the `go` in the name is
   historical, it now serves `/s/` too) instead of an exemption: a scan burst from one NAT address is
   sized to stay well inside it, so a crowd does not see an error, the same reason the app itself
   never refuses the redirect, but a flood of made-up codes (one lookup each, which the app's own
