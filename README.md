@@ -63,7 +63,7 @@ separate process of the same codebase, routed by URL prefix.
 ## Project Structure
 
 ```
-ziptrigo-apps/
+ziptrigo/
 ├── manage.py
 ├── config/                  # The Django project
 │   ├── settings.py

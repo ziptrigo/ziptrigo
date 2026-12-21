@@ -13,7 +13,7 @@
 #
 # SHARED COMPOSE PROJECT — read before editing. Same mechanism as this repo's
 # docker-compose.floci.yml (read that file's header first if you haven't).
-# The top-level `name` below is `postgres`, not this repo's directory name (`ziptrigo-apps`), and
+# The top-level `name` below is `postgres`, not this repo's directory name, and
 # on purpose: two sibling repos on the same dev machine — `wsa` (/Users/joao/code/wsa) and `pfo`
 # (/Users/joao/code/agroserv/pfo) — run Postgres this same way, each with its own
 # docker-compose.postgres.yml declaring the identical `postgres` service under the identical
