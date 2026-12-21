@@ -26,7 +26,7 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 ENDPOINT = 'https://safebrowsing.googleapis.com/v4/threatMatches:find'
-CLIENT_ID = 'ziptrigo-apps'
+CLIENT_ID = 'ziptrigo'
 CLIENT_VERSION = '1.0'
 MAX_URLS_PER_REQUEST = 500
 THREAT_TYPES = (
