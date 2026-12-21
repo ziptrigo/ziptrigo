@@ -12,6 +12,7 @@ One file per area, plus the preflight that runs before any of them:
 |---|---|
 | [`preflight.md`](preflight.md) | **Run first.** The database, S3 (Floci) and SMTP/IMAP checks, and the mailbox page |
 | [`core.md`](core.md) | Site shell: landing page, navigation, footer, error pages, theming, mobile layout |
+| [`web.md`](web.md) | The website: the home page of a signed-out visitor, an app's page and its screenshot lightbox, the FAQ, how it changes for a signed-in visitor, the 404 and 500 pages, sitemap, robots.txt and structured data, the phone layout |
 | [`accounts.md`](accounts.md) | Register, email confirmation, login/logout, forgot/reset/change password, account settings, "Your data" (download everything the account holds), deletion |
 | [`billing.md`](billing.md) | Credit balance, the credits history page, promo codes, welcome credits |
 | [`notifications.md`](notifications.md) | The header bell, its dropdown, the notifications page, every event that creates one, and Web Push |

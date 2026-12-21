@@ -1,0 +1,139 @@
+{% extends 'web/base.html' %}
+
+{% block main %}
+<main id="main">
+  <section class="mx-auto max-w-6xl px-6 pt-10 pb-12 sm:pt-14">
+    <nav aria-label="Breadcrumb" class="text-sm">
+      {% if signed_in %}
+      <a href="{{ home_url }}" class="inline-flex items-center gap-1 rounded-sm opacity-85 hover:opacity-100 focus-ring">
+        <i class="fas fa-arrow-left text-sm" aria-hidden="true"></i>
+        Your apps
+      </a>
+      {% else %}
+      <a href="/#apps" class="inline-flex items-center gap-1 rounded-sm opacity-85 hover:opacity-100 focus-ring">
+        <i class="fas fa-arrow-left text-sm" aria-hidden="true"></i>
+        All apps
+      </a>
+      {% endif %}
+    </nav>
+
+    <div class="mt-8 grid items-start gap-10 lg:grid-cols-[1fr_20rem]">
+      <div>
+        <div class="flex items-center gap-4">
+          <span class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-ziptrigo-ink text-ziptrigo-mist shadow-soft">
+            <i class="{{ app.icon }} text-2xl" aria-hidden="true"></i>
+          </span>
+          <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">{{ app.name }}</h1>
+        </div>
+        <p class="mt-5 max-w-2xl text-pretty text-lg font-medium opacity-90">{{ app.tagline }}</p>
+        <p class="mt-4 max-w-2xl text-pretty text-base opacity-85">{{ app.intro }}</p>
+
+        <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+          {% if signed_in %}
+          <a
+            href="{{ app.open_url }}"
+            class="inline-flex items-center justify-center rounded-full bg-ziptrigo-ink px-6 py-3 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+          >Open {{ app.name }}</a>
+          {% else %}
+          <a
+            href="{{ register_url }}"
+            class="inline-flex items-center justify-center rounded-full bg-ziptrigo-ink px-6 py-3 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+          >Create a free account</a>
+          <a
+            href="{{ app.open_url }}"
+            class="inline-flex items-center justify-center rounded-full border border-ziptrigo-ink/20 px-6 py-3 text-sm font-semibold transition hover:bg-ziptrigo-mist/30 focus-ring"
+          >Open {{ app.name }}</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <aside class="card p-6" aria-labelledby="good-for">
+        <h2 id="good-for" class="text-sm font-semibold">Good for</h2>
+        <ul class="mt-3 space-y-2 text-sm opacity-90">
+          {% for use_case in app.use_cases %}
+          <li class="flex gap-2">
+            <i class="fas fa-check mt-1 w-4 shrink-0 text-center text-xs" aria-hidden="true"></i>
+            <span>{{ use_case }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </aside>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="features">
+    <h2 id="features" class="text-2xl font-semibold tracking-tight">What it does</h2>
+    <ul class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {% for feature in app.features %}
+      <li class="card p-6">
+        <h3 class="text-base font-semibold tracking-tight">{{ feature.title }}</h3>
+        <p class="mt-2 text-sm opacity-85">{{ feature.text }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {# Below the first screen, so every picture can load lazily. An app without screenshots skips this. #}
+  {% if app.screenshots %}
+  <section class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="screenshots">
+    <h2 id="screenshots" class="text-2xl font-semibold tracking-tight">See it in action</h2>
+    <ul class="mt-8 space-y-12">
+      {% for shot in app.screenshots %}
+      <li>
+        <figure class="mx-auto w-fit max-w-full">
+          {% include 'web/partials/lightbox_image.html' with src=shot.src still_src=shot.still_src alt=shot.alt width=shot.width height=shot.height %}
+          {% if shot.caption %}<figcaption class="mt-3 text-center text-sm opacity-85">{{ shot.caption }}</figcaption>{% endif %}
+        </figure>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="cost">
+    <h2 id="cost" class="text-2xl font-semibold tracking-tight">What it costs</h2>
+    <div class="card mt-8 grid gap-6 p-6{% if app.paid %} md:grid-cols-2{% endif %}">
+      <div>
+        <h3 class="text-sm font-semibold">Free</h3>
+        <ul class="mt-3 space-y-2 text-sm opacity-90">
+          {% for item in app.free %}
+          <li class="flex gap-2">
+            <i class="fas fa-check mt-1 w-4 shrink-0 text-center text-xs" aria-hidden="true"></i>
+            <span>{{ item }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% if app.paid %}
+      <div>
+        <h3 class="text-sm font-semibold">Uses credits</h3>
+        <ul class="mt-3 space-y-2 text-sm opacity-90">
+          {% for item in app.paid %}
+          <li class="flex gap-2">
+            <i class="fas fa-coins mt-1 w-4 shrink-0 text-center text-xs" aria-hidden="true"></i>
+            <span>{{ item }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+    <p class="mt-4 max-w-3xl text-sm opacity-85">
+      Prices are shown before anything is charged, and the Costs page in your account lists every one.
+    </p>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-6 py-12" aria-labelledby="other-apps">
+    <h2 id="other-apps" class="text-2xl font-semibold tracking-tight">More in the same account</h2>
+    <ul class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      {% for other in other_apps %}
+      <li>{% include 'web/partials/app_card.html' with app=other %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-6 py-12" aria-label="Get started">
+    {% include 'web/partials/cta.html' with title='Start using '|add:app.name %}
+  </section>
+</main>
+{% endblock %}

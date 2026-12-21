@@ -16,8 +16,16 @@ FONTS_PATH = '/core/fonts/'
 
 FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
+#: The website's screenshots (apps/web/static/web/screenshots/) are not content-hashed, so a week, not
+#: a year: **a retaken screenshot gets a new file name**, or visitors keep the old picture.
+SCREENSHOTS_PATH = '/web/screenshots/'
+
+SCREENSHOT_CACHE_CONTROL = 'public, max-age=604800'
+
 
 def add_static_headers(headers: Headers, path: str, url: str) -> None:
     """`WHITENOISE_ADD_HEADERS_FUNCTION`: called for every static file as WhiteNoise indexes it."""
     if FONTS_PATH in url and url.endswith('.woff2'):
         headers['Cache-Control'] = FONT_CACHE_CONTROL
+    elif SCREENSHOTS_PATH in url:
+        headers['Cache-Control'] = SCREENSHOT_CACHE_CONTROL

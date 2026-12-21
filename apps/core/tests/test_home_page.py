@@ -1,7 +1,9 @@
-"""The root page (issue #430): the apps' home for a signed-in user, the website for a visitor.
+"""The root page (issues #430 and #450): the apps' home for a signed-in user, the website for a visitor.
 
-The website is static and served by nginx; with `WEBSITE_ROOT_ACCEL_PATH` set Django answers a
-signed-out visitor with an `X-Accel-Redirect` to the internal location that serves it.
+The website is the `web` app. During the move from the old static site (served by nginx), with
+`WEBSITE_ROOT_ACCEL_PATH` set Django answers a signed-out visitor with an `X-Accel-Redirect` to the
+internal location that serves it. Tests run with the website's renderer unregistered (root
+`conftest.py`) unless marked `public_home`.
 """
 
 from datetime import UTC, datetime
@@ -41,9 +43,9 @@ def _vary(response) -> set[str]:
 
 
 class TestWithoutTheSetting:
-    """Local runs and tests: `/` is what it always was, for everyone."""
+    """Local runs: no accel header; the renderer decides what a visitor sees."""
 
-    def test_a_visitor_gets_the_apps_home(self, client):
+    def test_a_visitor_without_a_website_gets_the_apps_home(self, client):
         response = client.get('/')
 
         assert response.status_code == 200
@@ -53,14 +55,58 @@ class TestWithoutTheSetting:
     def test_a_post_is_a_405(self, client):
         assert client.post('/').status_code == 405
 
-    def test_nothing_is_added_to_the_headers(self, client, user):
-        client.force_login(user)
+    @pytest.mark.parametrize('signed_in', [False, True])
+    def test_every_answer_is_private_whatever_the_visitor(self, client, user, signed_in):
+        if signed_in:
+            client.force_login(user)
 
         response = client.get('/')
 
         assert response.status_code == 200
-        assert 'no-store' not in _cache_directives(response)
+        assert {'private', 'no-store'} <= _cache_directives(response)
+        assert 'Cookie' in _vary(response)
         assert 'X-Accel-Redirect' not in response
+
+
+@pytest.mark.public_home
+class TestTheWebsiteAsTheHomePage:
+    """With the `web` app's renderer registered (as in production) and no accel setting."""
+
+    def test_a_visitor_gets_the_website(self, client):
+        response = client.get('/')
+        html = response.content.decode()
+
+        assert response.status_code == 200
+        assert 'Everyday online tools. One account. No subscriptions.' in html
+        assert 'Welcome to ZipTrigo' not in html
+        assert 'X-Accel-Redirect' not in response
+        assert {'private', 'no-store'} <= _cache_directives(response)
+        assert 'Cookie' in _vary(response)
+
+    def test_a_signed_out_visit_without_a_cookie_costs_no_query(
+        self, client, django_assert_num_queries
+    ):
+        with django_assert_num_queries(0):
+            response = client.get('/')
+
+        assert response.status_code == 200
+
+    def test_a_signed_in_user_gets_the_apps_home(self, client, user):
+        client.force_login(user)
+
+        html = client.get('/').content.decode()
+
+        assert 'Welcome to ZipTrigo' in html
+        assert 'Everyday online tools. One account.' not in html
+
+    def test_the_accel_setting_still_wins_while_it_is_set(self, client, website):
+        response = client.get('/')
+
+        assert response['X-Accel-Redirect'] == ACCEL
+        assert response.content == b''
+
+    def test_head_is_answered(self, client):
+        assert client.head('/').status_code == 200
 
 
 class TestWithTheSetting:

@@ -146,6 +146,7 @@ markers = [
   'slow: Slow running tests',
   'welcome_credits: Keep the welcome credits (issue #160) on; every other test has them off',
   'terms_gate: Keep the terms acceptance gate (issue #96) on; every other test has it off',
+  'public_home: Keep the website as the home page of a signed-out visitor (issue #450); every other test sees the home page of the apps',
   'auto_merge: Keep the automatic merge of receipts (issue #383) on; every other Receipts test has it off',
   'auto_shrink: Keep the automatic shrink of receipt files after reading (issue #391), of To-do image attachments after upload (issue #403) or of note images (issue #407) on; every other Receipts, To-do and Notes test has it off',
 ]
@@ -193,6 +194,7 @@ modules = [
     'admin.users',
     'admin.vendors',
     'admin.w9',
+    'admin.web',
     'admin.worldtime',
 ]
 
@@ -207,7 +209,7 @@ name = 'Products -> billing | feedback -> accounts -> core'
 type = 'layers'
 layers = [
     'apps.qr_code | apps.file_transfer | apps.receipts | apps.short_url | apps.todo | apps.notes | apps.world_time | apps.w9',
-    'apps.billing | apps.feedback | apps.vendors',
+    'apps.billing | apps.feedback | apps.vendors | apps.web',
     'apps.accounts',
     'apps.core',
 ]

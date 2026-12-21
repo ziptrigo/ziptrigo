@@ -47,6 +47,21 @@ def _terms_gate_off(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _public_home_off(request):
+    """`/` shows a signed-out visitor the website's home page (`apps.web`, issue #450), while many
+    tests read the apps' own home page (`core/home.html`) as an anonymous visitor to look at the site
+    chrome. The website's renderer is therefore unregistered unless a test is marked
+    `@pytest.mark.public_home`; it is put back after every test."""
+    from apps.core import public_home
+
+    renderer = public_home.get_renderer()
+    if request.node.get_closest_marker('public_home') is None:
+        public_home.set_renderer(None)
+    yield
+    public_home.set_renderer(renderer)
+
+
+@pytest.fixture(autouse=True)
 def _restore_job_registry():
     """`apps.core.scheduler`'s registry is process-wide, filled once by each app's `ready()`. Tests
     of the scheduler empty it (`clear_registry()`) to work with jobs of their own; put the real

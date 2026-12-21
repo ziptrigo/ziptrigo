@@ -1,3 +1,6 @@
 # Env files hold real secrets (.env.prod, .env.staging) and never belong in the image: deployments
 # provide theirs at runtime. Keep them out of the build context altogether.
 .env*
+
+# Built from apps/web/css/input.css in the Dockerfile; a copy built on a developer machine is not used.
+apps/web/static/web/css/web.css

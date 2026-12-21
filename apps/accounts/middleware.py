@@ -132,7 +132,17 @@ class TimezoneMiddleware:
 #: Paths the terms gate never touches, besides `settings.TIMEZONE_MIDDLEWARE_SKIP_PREFIXES` (the
 #: public links, static files, the JWT API, the service worker): the admin (staff must never be
 #: locked out of it) and the end-to-end test helpers.
-TERMS_GATE_EXEMPT_PREFIXES = ('/admin/', '/__e2e__/')
+#: The website's pages (issue #450) are public, like the two documents: `/` is not here, as it is the
+#: apps' home for a signed-in user.
+TERMS_GATE_EXEMPT_PREFIXES = (
+    '/admin/',
+    '/__e2e__/',
+    '/faq',
+    '/apps/',
+    '/sitemap.xml',
+    '/robots.txt',
+    '/favicon.ico',
+)
 
 
 @cache
@@ -203,7 +213,7 @@ def acting_allows(match: ResolverMatch, apps: frozenset[str]) -> bool:
     if match.view_name in ACTING_ALLOWED_VIEWS:
         return True
     app = match.app_name
-    if app == 'feedback' or (app and app in apps):
+    if app in ('feedback', 'web') or (app and app in apps):
         return True
     return app == 'vendors' and bool(apps & VENDOR_APPS)
 

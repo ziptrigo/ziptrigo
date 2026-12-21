@@ -1,0 +1,65 @@
+{% load static %}{% comment %}
+  A picture that opens in a lightbox when clicked: use it for every picture on the site that
+  deserves a closer look (the logos in the header and footer are not such pictures). `src` is the
+  file shown, an animation if it is one; `still_src` is the still that visitors who ask for reduced
+  motion get instead, in the page and in the lightbox.
+
+  The link goes to the full-size file, so it still opens (in a new tab) without scripts and with a
+  modified click (Ctrl/Cmd, Shift, middle button); a plain click opens the lightbox instead.
+{% endcomment %}
+<div x-data="webLightbox">
+  <a
+    href="{% static src %}"
+    target="_blank"
+    rel="noopener"
+    class="card block overflow-hidden p-2 transition hover:shadow-lg focus-ring"
+    @click="open($event)"
+  >
+    <picture>
+      {% if still_src %}<source media="(prefers-reduced-motion: reduce)" srcset="{% static still_src %}" type="image/webp">{% endif %}
+      <img
+        src="{% static src %}"
+        alt="{{ alt }}"
+        width="{{ width }}"
+        height="{{ height }}"
+        loading="lazy"
+        decoding="async"
+        class="h-auto max-w-full rounded-2xl bg-white"
+      >
+    </picture>
+    <span class="sr-only">(opens a larger view of the picture)</span>
+  </a>
+
+  {# A native dialog: Esc closes it, focus stays inside and returns to the link, the page behind is inert. #}
+  <dialog
+    x-ref="dialog"
+    class="lightbox m-auto max-h-none max-w-none overflow-visible bg-transparent p-0"
+    aria-label="{{ alt }}"
+    @click="backdrop($event)"
+  >
+    <div class="relative">
+      {# Rendered on the first open, so the lightbox costs nothing for a visitor who never opens it. #}
+      <template x-if="opened">
+        <picture>
+          {% if still_src %}<source media="(prefers-reduced-motion: reduce)" srcset="{% static still_src %}" type="image/webp">{% endif %}
+          <img
+            src="{% static src %}"
+            alt="{{ alt }}"
+            width="{{ width }}"
+            height="{{ height }}"
+            class="block h-auto max-h-[90vh] w-auto max-w-[94vw] rounded-2xl bg-white object-contain shadow-soft"
+          >
+        </picture>
+      </template>
+      {# It overlaps the corner of the picture (white) and the dimmed page (dark), so its ring has two parts: a light ring (on-dark) with a dark gap (the shadow), each contrasting with one side. #}
+      <button
+        type="button"
+        class="absolute -right-3 -top-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ziptrigo-ink text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest on-dark focus-ring focus-visible:shadow-[0_0_0_2px_var(--color-ziptrigo-ink)]"
+        @click="close()"
+      >
+        <i class="fas fa-xmark text-lg" aria-hidden="true"></i>
+        <span class="sr-only">Close</span>
+      </button>
+    </div>
+  </dialog>
+</div>

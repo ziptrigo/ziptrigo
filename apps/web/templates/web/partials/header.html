@@ -1,0 +1,73 @@
+{% load static %}<header class="sticky top-0 z-50 border-b border-ziptrigo-ink/10 bg-ziptrigo-sage/80 backdrop-blur" x-data="{ open: false }">
+  <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
+    {# A real page load: `/` is answered by the server, which gives a signed-in visitor the apps' home. #}
+    <a href="{{ home_url }}" class="flex items-center gap-3 rounded-md focus-ring">
+      <img
+        src="{% static 'web/images/ziptrigo_logo.webp' %}"
+        alt=""
+        width="36"
+        height="36"
+        class="h-9 w-auto rounded-md bg-ziptrigo-mist/60 p-1"
+      >
+      <span class="text-sm font-semibold tracking-wide">ZipTrigo</span>
+    </a>
+
+    <nav class="hidden items-center gap-6 text-sm md:flex" aria-label="Primary">
+      {% if not signed_in %}
+      <a class="rounded-md opacity-85 hover:opacity-100 focus-ring" href="/#apps">Apps</a>
+      <a class="rounded-md opacity-85 hover:opacity-100 focus-ring" href="/#how">How it works</a>
+      <a class="rounded-md opacity-85 hover:opacity-100 focus-ring" href="/#why">Why ZipTrigo</a>
+      {% endif %}
+      <a class="rounded-md opacity-85 hover:opacity-100 focus-ring" href="{% url 'web:faq' %}">FAQ</a>
+    </nav>
+
+    <div class="flex items-center gap-2">
+      {% if signed_in %}
+      <a
+        href="{{ home_url }}"
+        class="inline-flex items-center rounded-full bg-ziptrigo-ink px-4 py-2 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+      >Open your apps</a>
+      {% else %}
+      <a href="{{ login_url }}" class="hidden rounded-full px-4 py-2 text-sm font-semibold hover:bg-ziptrigo-mist/40 focus-ring sm:inline-flex">Sign in</a>
+      <a
+        href="{{ register_url }}"
+        class="inline-flex items-center rounded-full bg-ziptrigo-ink px-4 py-2 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+      >Get started<span class="hidden sm:inline">&nbsp;free</span></a>
+      {% endif %}
+
+      {# The menu button needs scripts, as the menu did on the old site; hidden from `md` up. #}
+      <button
+        type="button"
+        class="inline-flex items-center rounded-md border border-ziptrigo-ink/15 p-2 transition hover:bg-ziptrigo-mist/40 focus-ring md:hidden"
+        :aria-expanded="open"
+        aria-expanded="false"
+        aria-controls="mobile-nav"
+        @click="open = !open"
+      >
+        <span class="sr-only" x-text="open ? 'Close menu' : 'Open menu'">Open menu</span>
+        <i class="fas fa-xmark w-5 text-center text-lg" x-show="open" x-cloak aria-hidden="true"></i>
+        <i class="fas fa-bars w-5 text-center text-lg" x-show="!open" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+
+  <nav
+    x-show="open"
+    x-cloak
+    id="mobile-nav"
+    aria-label="Primary"
+    class="border-t border-ziptrigo-ink/10 md:hidden"
+  >
+    <div class="mx-auto flex max-w-6xl flex-col px-6 py-2">
+      {% if not signed_in %}
+      <a class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring" href="/#apps" @click="open = false">Apps</a>
+      <a class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring" href="/#how" @click="open = false">How it works</a>
+      <a class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring" href="/#why" @click="open = false">Why ZipTrigo</a>
+      {% endif %}
+      <a class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring" href="{% url 'web:faq' %}" @click="open = false">FAQ</a>
+      {% if not signed_in %}
+      <a href="{{ login_url }}" class="rounded-md px-2 py-3 text-sm hover:bg-ziptrigo-mist/40 focus-ring">Sign in</a>
+      {% endif %}
+    </div>
+  </nav>
+</header>

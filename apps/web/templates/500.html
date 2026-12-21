@@ -1,0 +1,31 @@
+{% load static %}<!DOCTYPE html>
+{% comment %}
+  Django's `server_error` renders this with no context and no request, so it uses nothing but static
+  files: the website's look, with a link to the home page. No scripts.
+{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong · ZipTrigo</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#8FA89E">
+  <link rel="icon" type="image/png" href="{% static 'web/images/icon-32.png' %}" sizes="32x32">
+  <link rel="stylesheet" href="{% static 'web/css/web.css' %}">
+</head>
+<body>
+  <div class="relative flex min-h-dvh flex-col bg-ziptrigo-sage text-ziptrigo-ink antialiased">
+    <main id="main" class="mx-auto max-w-3xl px-6 py-24 text-center">
+      <p class="text-sm font-semibold opacity-85">500</p>
+      <h1 class="mt-3 text-4xl font-semibold tracking-tight">Something went wrong</h1>
+      <p class="mt-4 text-base opacity-85">It is on our side. Try again in a moment, or go back to the home page.</p>
+      <div class="mt-8">
+        <a
+          href="/"
+          class="inline-flex items-center justify-center rounded-full bg-ziptrigo-ink px-6 py-3 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+        >Go to the home page</a>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
