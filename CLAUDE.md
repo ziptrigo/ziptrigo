@@ -4577,8 +4577,8 @@ keeping the query), `/sitemap.xml`, `/robots.txt`, `/favicon.ico`; `handler404` 
   `apps/web/build_css.py` (stdlib only) downloads Tailwind's standalone executable once into `~/.cache/ziptrigo` and
   **refuses it unless its SHA-256 is the pinned one** (`VERSION` and `CHECKSUMS`, from the release's `sha256sums.txt`:
   raise them together; `TAILWINDCSS_BINARY` names an executable to use offline). CI builds nothing: unit tests never need
-  the CSS. The pages are the old site's, pixel for pixel, except the icons (Font Awesome, from the product registry, instead
-  of Lucide).
+  the CSS. The pages keep the old site's layout, spacing and text; only the icons differ (Font Awesome, from the product
+  registry, instead of Lucide).
   **Never write a class in a template that is built from parts** (`bg-{{ x }}`): the scanner reads the source text. A class
   that only appears in Python is not seen either.
 - **Aurora.** The background is radial gradients painted once and moved only with `transform` (compositor only): do not add

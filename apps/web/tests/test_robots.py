@@ -38,10 +38,10 @@ def _top_level_prefixes() -> set[str]:
 
 
 def _is_covered(prefix: str) -> bool:
+    """Equal to a listed entry, or inside a listed directory (`/apps/x/` inside `/apps/`)."""
     lists = (*DISALLOWED_PATHS, *CAPABILITY_LINK_PREFIXES, *OTHER_PREFIXES, *WEB_PAGES)
     return any(
-        prefix == listed or prefix.startswith(listed) or listed.startswith(prefix)
-        for listed in lists
+        prefix == listed or (listed.endswith('/') and prefix.startswith(listed)) for listed in lists
     )
 
 

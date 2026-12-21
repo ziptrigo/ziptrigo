@@ -83,10 +83,12 @@ class TestEveryPage:
 
     @pytest.mark.parametrize('path', PAGES)
     def test_the_structured_data_parses_and_names_the_site(self, client, path):
-        blocks = _json_ld(_html(client.get(path)))
+        html = _html(client.get(path))
+        blocks = _json_ld(html)
 
         assert len(blocks) == 1
-        assert '</script' not in json.dumps(blocks).lower().replace('<\\/', '')
+        # Nothing inside the data can end its script early: one closing tag per script element.
+        assert html.count('</script>') == html.count('<script')
         text = json.dumps(blocks[0])
         assert 'https://site.example' in text or blocks[0]['@type'] == 'FAQPage'
 
