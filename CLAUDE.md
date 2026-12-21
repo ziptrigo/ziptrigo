@@ -9,6 +9,10 @@ an account, a credit balance and a layout. Django + HTMX. It started as two micr
 (`user-service/`, `qr_code/`) merged with `git subtree`; those were consolidated into this layout in
 #47 — `README.md` explains why.
 
+The GitHub repository is **`ziptrigo/ziptrigo`** (it was `ziptrigo-apps` until 2026-12-21; the old Nuxt website repository is the archived
+`ziptrigo/ziptrigo-web`). The Python project (`pyproject.toml`), `admin.APP_NAME`, the infra repo's `apps/ziptrigo-apps` and the VPS paths
+keep the name `ziptrigo-apps`, and so does the usual local directory name.
+
 ```
 manage.py
 config/               The Django project: settings, urls, api (one NinjaAPI), environment.py.
@@ -66,7 +70,7 @@ apps/billing/         CreditAccount (balance) + CreditTransaction (ledger), cred
                       credits"), the Costs page listing every app's prices (see "Costs page").
 apps/feedback/        Footer "Feedback" page: saves a user's message, emails a receipt and a notice
                       to superusers; admin triage by status.
-apps/web/             The website (issue #450, moved from the separate Nuxt site `ziptrigo/ziptrigo`): the home page of a
+apps/web/             The website (issue #450, moved from the separate Nuxt site, now the archived `ziptrigo/ziptrigo-web`): the home page of a
                       signed-out visitor (`/` hands it over through `apps.core.public_home`), `/faq`, one page per app
                       (`/apps/<slug>`), `/sitemap.xml`, `/robots.txt`, `/favicon.ico` and the site-wide 404 and 500 pages.
                       **Not a product** (no `ProductApp`). Its own light-only look and stylesheet (`inv web css`); see "Website".
@@ -423,42 +427,28 @@ Each app may import only from layers below it. Enforced by the import-linter con
 
 ### Single host (issue #430)
 
-**Issue #450 moves the website into this repository** (`apps/web`, see "Website"). This section describes the arrangement of the
-cutover of #430, which stays in force until steps 2 and 3 of #450 (the infra change that removes the website's container and
-nginx locations, then the removal of the `/_website/` hand-over here): until then nginx still sends the old paths to the Nuxt
-container, and wherever it does not (local runs, tests) Django serves the same pages itself.
+The apps lived at `app.ziptrigo.com` and the website (a separate Nuxt site, repository, and container) at
+`ziptrigo.com`; both are now at **`ziptrigo.com`** (staging: `staging.ziptrigo.com`). **Issue #450 moved the website into
+this repository** (`apps/web`, see "Website"): nginx now sends every path to Django, and the Nuxt container and its nginx
+locations are gone (cutover 2026-12-21). **The old hosts were removed the day of the host move, 2026-12-19 (issue #435), not
+after the planned three months of forwarding**: `app.ziptrigo.com` and `app-staging.ziptrigo.com` no longer exist (no DNS, no
+nginx, no certificate; the deployments' `ALLOWED_HOSTS` is the new host only). Consequently a QR code or short link printed
+or shared with the old host, and a link in an email sent before the move, **does not work at all**; nothing forwards it.
+The nginx and infra changes are the `infra` repository's.
 
-The apps lived at `app.ziptrigo.com` and the website (Nuxt, its own repository and container) at
-`ziptrigo.com`; both are now at **`ziptrigo.com`** (staging: `staging.ziptrigo.com`). The nginx, website,
-Android and infra changes are other repositories'; this repository's part is below. **Nothing changes
-until the deployment's env file sets the new settings**: local runs, tests and the e2e servers behave as
-before. **The cutover was on 2026-12-19, and the old hosts were removed the same day (issue #435), not
-after the planned three months of forwarding**: `app.ziptrigo.com` and `app-staging.ziptrigo.com` no
-longer exist (no DNS, no nginx, no certificate; the deployments' `ALLOWED_HOSTS` is the new host only).
-Consequently a QR code or short link printed or shared with the old host, and a link in an email sent
-before the cutover, **does not work at all**; nothing forwards it.
-
-- **nginx's side, for reference.** The website's paths (`/faq`, `/apps/...`, `/_nuxt/`, `/screenshots/`,
-  `/sitemap.xml`, `/robots.txt`, `/favicon.ico`, `/icon-32.png`, `/ziptrigo_logo.png`/`.webp`, `/not-found`)
-  go to the Nuxt container and everything else to Django; `/_website/` is an internal location serving the
-  website's home page. There is **no forward** from the old hosts (removed 2026-12-19, #435).
-  `apps/core/tests/test_website_paths.py` fails when a Django route takes one of the website's paths; **its list
-  must change together with the infra nginx config**.
-- **`/` decides** (`apps/core/views/home.py`). A signed-in user gets the apps' home (`core/home.html`). With
-  `WEBSITE_ROOT_ACCEL_PATH` set (deployed `/_website/`), a signed-out visitor gets an **empty response with
-  `X-Accel-Redirect: <that path>`** and nginx serves the static website from its internal location. With it set,
-  **both answers** carry `Cache-Control: private, no-store` and `Vary: Cookie` (Cloudflare must never serve one visitor's
-  `/` to another). **Since issue #450** that holds for every answer of `/`, set or not: with the setting empty (local runs, and
-  production after the cutover) a signed-out visitor gets the home page of `apps.web` (rendered by Django, through
-  `apps.core.public_home`; see "Website"), not an empty response. A
+- **nginx's side, for reference.** One upstream per host: everything goes to Django except `/media/`. There is no website
+  container, no `/_website/` internal location and **no forward** from the old hosts. A new top-level URL prefix must not
+  collide with the website's paths: `apps/web/tests/test_web_paths.py` fails if a Django route takes one of them.
+- **`/` decides** (`apps/core/views/home.py`). A signed-in user gets the apps' home (`core/home.html`); anyone else gets the
+  home page of `apps.web`, rendered by Django through `apps.core.public_home` (see "Website"). **Both answers** carry
+  `Cache-Control: private, no-store` and `Vary: Cookie` (Cloudflare must never serve one visitor's `/` to another). A
   session cookie that names no session is a signed-out visitor. **Only `GET` and `HEAD` are answered** (`require_safe`:
-  any other method is a 405, so nothing but a safe request is ever handed to nginx; nothing posts to `/`).
-  **nginx's `/_website/` location must not add `expires` or a `Cache-Control` of its own**: the `private, no-store` set here has to
-  reach the client exactly once. Verify after the cutover with `curl -sI https://staging.ziptrigo.com/` signed out and with a session
-  cookie (AI case CORE-28 step 9): `Cache-Control: private, no-store` once, `Vary: Cookie`, no second cacheable header. The acting middleware (it allows `core:home`), the terms
+  any other method is a 405; nothing posts to `/`). The acting middleware (it allows `core:home`), the terms
   gate (a signed-in user who has to accept goes to the accept page; a visitor is never gated) and
-  `TimezoneMiddleware` need no change; logging out redirects to `/` (`logout_page`), so it lands on the website.
-  **One-time sign-out:** session cookies are host-only, so every web user is signed out once at the cutover (a session made on
+  `TimezoneMiddleware` need no change; logging out redirects to `/` (`logout_page`), so it lands on the website. Verify with
+  `curl -sI https://staging.ziptrigo.com/` signed out and with a session cookie (AI case CORE-28): `Cache-Control:
+  private, no-store` once, `Vary: Cookie`, nothing cacheable.
+  **One-time sign-out (at the host move):** session cookies are host-only, so every web user was signed out once (a session made on
   `app.ziptrigo.com` is never sent to `ziptrigo.com`), and a `?next=` URL naming the old host isn't honoured by
   `accounts.views.redirects.redirect_target` (it only allows the request's own host), so such a sign-in lands on the home page.
   Tests: `apps/core/tests/test_home_page.py`, AI case CORE-28.
@@ -487,7 +477,7 @@ before the cutover, **does not work at all**; nothing forwards it.
 - **System checks** (`apps/core/host_checks.py`, loaded in every process from `CoreConfig.ready()` like `push_checks`; Warnings only, since
   `migrate` runs the checks): `core.W025` a `LEGACY_BASE_URLS` entry that isn't `http(s)://host` (it is ignored), `core.W026` an entry on
   `BASE_URL`'s own host, `core.W027` only one of `HOST_MOVED_ON` / `LEGACY_HOST_UNTIL` set (the notice stays off), `core.W028`
-  `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`, `core.W029` a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`. Tests:
+  `HOST_MOVED_ON` after `LEGACY_HOST_UNTIL`. Tests:
   `apps/core/tests/test_host_checks.py`.
 - **Other**: the Google message for an unknown account reads "Create one at ziptrigo.com first."; push subscriptions
   had to be redone (`push_forget_all --before <cutover>`, run on both environments on 2026-12-19, see "Web Push"); the bucket CORS origins and the OAuth redirect URIs (Google, Microsoft: `https://ziptrigo.com/auth/.../callback`)
@@ -4535,16 +4525,14 @@ superusers) and `core` can't import `accounts`; it sits in the same layer as `bi
 ### Website
 
 `apps.web` (issue #450; app label `web`) is the marketing website that used to be the separate Nuxt repository
-`ziptrigo/ziptrigo`, served by its own container. **Not a product** (no `ProductApp`, not in the menu or Settings > Apps);
+`ziptrigo/ziptrigo-web` (now archived), served by its own container. **Not a product** (no `ProductApp`, not in the menu or Settings > Apps);
 it sits in the shared layer of the import-linter contract and reads the products only through `apps.core.products`.
 Pages: `/` (for a signed-out visitor, below), `/faq`, `/apps/<slug>` (trailing slashes 301 to the spelling without one,
 keeping the query), `/sitemap.xml`, `/robots.txt`, `/favicon.ico`; `handler404` (`apps.web.views.not_found`) and `500.html`.
 
 - **`/` and the hook.** `core:home` stays core's (the name and URL are everyone's): a signed-in user gets the apps' home
   (`core/home.html`); anyone else gets the website's home page through `apps.core.public_home` (`set_renderer`, like the
-  other core hooks, since `core` can't import `web`; `WebConfig.ready()` registers `views.home_page`). While
-  `settings.WEBSITE_ROOT_ACCEL_PATH` is set (**transition only, issue #450 steps 2 and 3**) a signed-out visitor is still
-  handed to nginx with `X-Accel-Redirect` instead. Every answer of `/` is `Cache-Control: private, no-store` with
+  other core hooks, since `core` can't import `web`; `WebConfig.ready()` registers `views.home_page`). Every answer of `/` is `Cache-Control: private, no-store` with
   `Vary: Cookie`; the other pages are `private` + `Vary: Cookie` (the header depends on who is looking), and the sitemap
   and robots.txt `public, max-age=3600`. Tests run with the renderer **unregistered** (root `conftest.py`), so every test
   that reads the apps' home page as an anonymous visitor keeps working; mark a test `@pytest.mark.public_home` for the
@@ -4594,13 +4582,12 @@ keeping the query), `/sitemap.xml`, `/robots.txt`, `/favicon.ico`; `handler404` 
   name**: `/static/web/screenshots/` is cached for a week (`config/static_headers.py`).
 - **Old addresses.** The old site's root files (`/screenshots/...`, `/ziptrigo_logo.*`, `/icon-32.png`, `/_nuxt/`, `/not-found`) do not
   exist here and **are not redirected** (decision, #450); `/favicon.ico`, `/robots.txt` and `/sitemap.xml` stay at the root.
-  `test_website_paths.py` keeps the old paths free of Django views until the cutover removes them.
-- **Rollout (issue #450).** Step 1 (this app) is invisible in production while nginx still sends the old paths to the Nuxt
-  container and `WEBSITE_ROOT_ACCEL_PATH` is set. Step 2 (infra repository): unset the setting and restart, then remove the
-  website's nginx locations and containers. Step 3 (here): remove the accel branch, the setting and `core.W029`, rewrite "Single
-  host" and archive `ziptrigo/ziptrigo`.
+- **Rollout (issue #450), done on 2026-12-21.** The app was merged and deployed first (invisible while nginx still sent the old
+  paths to the Nuxt container), `WEBSITE_ROOT_ACCEL_PATH` was then unset and the hand-over code removed, and the infra change
+  removed the website's nginx locations and containers. The old repository is `ziptrigo/ziptrigo-web`, archived; this
+  repository was renamed from `ziptrigo-apps` to `ziptrigo` at the same time.
 - **Tests:** `apps/web/tests/` (`test_pages.py`, `test_content.py`, `test_robots.py`), `apps/core/tests/test_home_page.py`,
-  `test_website_paths.py`, the Playwright `tests_e2e/test_web.py`, AI cases WEB-01 to WEB-09 and CORE-28.
+  `test_web_paths.py`, the Playwright `tests_e2e/test_web.py`, AI cases WEB-01 to WEB-09 and CORE-28.
 
 ### Vendors
 
@@ -6147,7 +6134,7 @@ Layout like `file_transfer`: `models/`, `services/`, `jobs.py`, `admin.py`, `che
     a concurrent duplicate leaves the objects alone when the winner's `InboundEmail` row exists.
   - **Header shapes -- confirmed on real staging mail by the infra spike** (issue #98, comment
     "Spike results: SES inbound headers on staging",
-    https://github.com/ziptrigo/ziptrigo-apps/issues/98#issuecomment-6124695849; all in
+    https://github.com/ziptrigo/ziptrigo/issues/98#issuecomment-6124695849; all in
     `services.mime`). SES prepends its headers, so the *topmost* instance wins and nothing a
     sender wrote lower down can fake a verdict. Envelope recipient: the `for <addr>` of the
     *first* `mime.SES_RECEIVED_HEADER_COUNT` (1) `Received` header (`from <host> (...) by
@@ -12205,7 +12192,7 @@ Label every issue with the app(s) it applies to: `Users` (accounts), `Billing`, 
    a registered product with no entry. Update that file too when a product is removed or changes what it does or
    what it costs.
 6. A new top-level URL prefix shares the host with the website: it must not collide with the website's paths
-   (`apps/core/tests/test_website_paths.py`) and goes into one list of `apps/web/content/robots.py`: `DISALLOWED_PATHS`
+   (`apps/web/tests/test_web_paths.py`) and goes into one list of `apps/web/content/robots.py`: `DISALLOWED_PATHS`
    when it is a signed-in area, `CAPABILITY_LINK_PREFIXES` when it is a public capability link (it stays crawlable and
    goes into `settings.NOINDEX_PATH_PREFIXES` so every answer sends `X-Robots-Tag: noindex, nofollow`), `OTHER_PREFIXES`
    otherwise. `apps/web/tests/test_robots.py` walks the URLconf and fails on a prefix in none of them.

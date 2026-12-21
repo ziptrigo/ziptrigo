@@ -1047,13 +1047,6 @@ LEGACY_BASE_URLS = [
     if url.strip().rstrip('/')
 ]
 
-# Where the apps' home page tells a signed-out visitor about the website (issue #430). When set
-# (deployed: `/_website/`), `/` answers a signed-out visitor with an empty response whose
-# `X-Accel-Redirect` is this internal nginx location, which serves the static website; signed-in
-# users get the apps' home as always. Empty (the default, and what tests and local runs use) leaves
-# `/` exactly as before, with no cache headers added.
-WEBSITE_ROOT_ACCEL_PATH = os.getenv('WEBSITE_ROOT_ACCEL_PATH', '').strip()
-
 
 def _env_date(name: str) -> date | None:
     value = os.getenv(name, '').strip()

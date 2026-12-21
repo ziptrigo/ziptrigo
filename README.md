@@ -663,24 +663,16 @@ the tap registers a handler for its `kind` (`register_action_handler`). See CLAU
 ### Single host (issue #430)
 
 The apps used to live at `app.ziptrigo.com` and the website at `ziptrigo.com`. Both are now at
-`ziptrigo.com` (staging: `staging.ziptrigo.com`). In production nginx sends the website's own paths
-(`/faq`, `/apps/…`, `/_nuxt/`, `/screenshots/`, `/sitemap.xml`, `/robots.txt`, the icons and
-`/not-found`) to the Nuxt container and everything else to Django; no Django route may take one of
-those paths (`apps/core/tests/test_website_paths.py` fails if one does, and the list must change
-together with the infra nginx config).
+`ziptrigo.com` (staging: `staging.ziptrigo.com`), and since issue #450 the website is the `web` app of
+this repository: nginx sends every path to Django, and no Django route may take one of the website's
+paths (`apps/web/tests/test_web_paths.py` fails if one does).
 
 - **`/`** is Django's: a signed-in user gets the apps' home page; a signed-out visitor gets the
-  website's home page. With `WEBSITE_ROOT_ACCEL_PATH` set (deployed: `/_website/`) Django answers the
-  signed-out visitor with an empty response and `X-Accel-Redirect: /_website/`, and nginx serves the
-  static website from that internal location. Both answers carry `Cache-Control: private, no-store`
-  and `Vary: Cookie`, so Cloudflare never caches one visitor's `/` for another. Unset (local runs,
-  tests) `/` is the apps' home page for everyone, as before. Only `GET` and `HEAD` are answered
-  (anything else is a 405). nginx's `/_website/` location must **not** add `expires` or a
-  `Cache-Control` of its own, or the `private, no-store` above is overridden or doubled.
-- **Cutover checklist for `/`**: after the nginx change, `curl -sI https://staging.ziptrigo.com/`
-  signed out and then with `-H 'Cookie: sessionid=<a signed-in session>'` must each show
-  `Cache-Control: private, no-store` exactly once (no second, cacheable one, no `Expires`) and
-  `Vary: Cookie`. The signed-out answer is the website's home page, the other the apps' home.
+  website's home page. Both answers carry `Cache-Control: private, no-store` and `Vary: Cookie`, so
+  Cloudflare never caches one visitor's `/` for another. Only `GET` and `HEAD` are answered (anything
+  else is a 405). Check with `curl -sI https://staging.ziptrigo.com/` signed out and then with
+  `-H 'Cookie: sessionid=<a signed-in session>'`: each shows `Cache-Control: private, no-store` once and
+  `Vary: Cookie`.
 - **Everyone is signed out once.** Session cookies are host-only, so a session made on
   `app.ziptrigo.com` is never sent to `ziptrigo.com`: every web user signs in again at the
   cutover. A `?next=` address that names the old host is not honoured after sign-in (it falls back
@@ -698,9 +690,9 @@ together with the infra nginx config).
   future host move): with `LEGACY_BASE_URLS`, `HOST_MOVED_ON` and `LEGACY_HOST_UNTIL` (ISO dates) set,
   the QR codes and Short URLs pages tell owners of codes and links made on or before the day of the move
   (until the end of that day anywhere on Earth) to reprint or share them again, until
-  `LEGACY_HOST_UNTIL`. `manage.py check` warns (`core.W025` to `core.W029`) about a malformed
-  `LEGACY_BASE_URLS` entry, one equal to `BASE_URL`, one of the two dates missing or in the wrong
-  order, and a `WEBSITE_ROOT_ACCEL_PATH` that doesn't start with `/`.
+  `LEGACY_HOST_UNTIL`. `manage.py check` warns (`core.W025` to `core.W028`) about a malformed
+  `LEGACY_BASE_URLS` entry, one equal to `BASE_URL`, and one of the two dates missing or in the wrong
+  order.
 - **Push notifications** belong to the browser's origin, so every subscription made on the old host
   is dead after the move. Right after deploying, run once per environment
   `./manage.py push_forget_all --before <cutover>` (`<cutover>` is the instant of the switch, an ISO

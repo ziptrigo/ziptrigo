@@ -52,7 +52,7 @@ def test_get_storage_builds_the_core_class_from_file_transfer_settings(settings,
 
 
 def test_get_storage_signs_part_urls_with_sigv4_in_us_east_1(settings, _fresh_cache):
-    # ziptrigo-apps#100: botocore's default in us-east-1 is SigV2, which signs neither the part's
+    # ziptrigo#100: botocore's default in us-east-1 is SigV2, which signs neither the part's
     # Content-Length nor its checksum.
     settings.FILE_TRANSFER_S3_BUCKET = 'ft-bucket'
     settings.FILE_TRANSFER_S3_REGION = 'us-east-1'

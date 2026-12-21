@@ -205,7 +205,7 @@ class S3Storage:
         `signature_version='s3v4'`) `Content-Length` is not signed and the checksum is only an
         unsigned query parameter, so neither would be enforced: when either is given this method
         fails closed with `UnsupportedSignatureVersionError`, like `presigned_put_url`
-        (ziptrigo-apps#100). `checksum_sha256` must be supplied by the caller (the
+        (ziptrigo#100). `checksum_sha256` must be supplied by the caller (the
         browser computes it before requesting the URL, via `crypto.subtle`) -- it can't be
         computed here, since presigning happens before the bytes exist on this end at all.
         """

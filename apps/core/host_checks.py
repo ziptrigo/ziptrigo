@@ -2,8 +2,7 @@
 and `runserver`.
 
 Every one is a Warning, never an Error: `migrate` runs the checks and the entrypoint has `set -e`,
-and each of these settings only switches a convenience (the old host's links, the notice, the
-website at `/`) on or off.
+and each of these settings only switches a convenience (the old host's links, the notice) on or off.
 """
 
 from urllib.parse import urlsplit
@@ -73,13 +72,4 @@ def check_host_settings(*args, **kwargs):
             )
         )
 
-    accel = getattr(settings, 'WEBSITE_ROOT_ACCEL_PATH', '')
-    if accel and not accel.startswith('/'):
-        problems.append(
-            Warning(
-                f'WEBSITE_ROOT_ACCEL_PATH {accel!r} does not start with "/".',
-                hint='It names an internal nginx location, e.g. WEBSITE_ROOT_ACCEL_PATH=/_website/.',
-                id='core.W029',
-            )
-        )
     return problems

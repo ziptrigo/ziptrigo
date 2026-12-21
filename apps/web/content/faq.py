@@ -59,6 +59,6 @@ FAQS: tuple[FaqItem, ...] = (
     FaqItem(
         id='open-source',
         question='Why make it open source?',
-        answer="As a way to give back. I've been using open source for as long as I can remember, and ZipTrigo is built on the shoulders of it. The code of the apps is public, under the MIT license, at https://github.com/ziptrigo/ziptrigo-apps and anyone is welcome to look at it.",
+        answer="As a way to give back. I've been using open source for as long as I can remember, and ZipTrigo is built on the shoulders of it. The code of the apps is public, under the MIT license, at https://github.com/ziptrigo/ziptrigo and anyone is welcome to look at it.",
     ),
 )

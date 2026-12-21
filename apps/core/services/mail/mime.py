@@ -8,7 +8,7 @@ specific to one product is a parameter: the product's inbound address (`scan_rec
 reader (`analyze`), and the names of the headers that mark a stripped part (`build_stripped_eml`).
 
 **Header shapes** (SES receipt rule with an S3 action, `scan_enabled`; *confirmed on real staging
-mail by the infra spike*, https://github.com/ziptrigo/ziptrigo-apps/issues/98#issuecomment-6124695849;
+mail by the infra spike*, https://github.com/ziptrigo/ziptrigo/issues/98#issuecomment-6124695849;
 every one of them lives in this module so a different reality is a change here only):
 
 - SES prepends its own headers, so the **topmost** occurrence of a header is SES's and anything

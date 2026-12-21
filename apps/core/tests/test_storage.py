@@ -663,7 +663,7 @@ def test_presign_part_url_signs_both_headers_on_a_sigv4_client(presigner):
 
 
 def test_presign_part_url_refuses_a_non_sigv4_client():
-    # ziptrigo-apps#100: a default client in us-east-1 presigns with SigV2, which signs neither.
+    # ziptrigo#100: a default client in us-east-1 presigns with SigV2, which signs neither.
     client = build_client('us-east-1', None, 'AKIATESTKEY', 'test-secret')
     storage = S3Storage(bucket=BUCKET, client=client)
 

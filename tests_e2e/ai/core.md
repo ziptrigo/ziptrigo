@@ -419,20 +419,18 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 
 ### CORE-28 The root page: the apps' home, or the website (issues #430 and #450)
 
-**Purpose:** `/` is Django's and decides between the apps' home page (signed in) and the website (anyone else); during the move from the old static site (#450) `WEBSITE_ROOT_ACCEL_PATH` can still hand a signed-out visitor to nginx.
-**Preconditions:** the plan's server, started as usual (`WEBSITE_ROOT_ACCEL_PATH` is **not** set). Signed out, then `qa.user@example.com`.
+**Purpose:** `/` is Django's and decides between the apps' home page (signed in) and the website (anyone else); both answers are never shared through a cache.
+**Preconditions:** the plan's server, started as usual. Signed out, then `qa.user@example.com`.
 
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Signed out, `curl -si $BASE/`. | `200` with the **website's** home page (`Everyday online tools. One account. No subscriptions.`, WEB-01), **no** `X-Accel-Redirect`, `Cache-Control` containing `private` and `no-store` and `Vary` containing `Cookie`. |
 | 2 | Sign in as `qa.user` and open `/`. | The apps' home page with the product cards (`Welcome to ZipTrigo`, CORE-01), with the same `private, no-store` and `Vary: Cookie` headers. |
-| 3 | Stop the server and start it again with `WEBSITE_ROOT_ACCEL_PATH=/_website/ python tests_e2e/ai/serve.py` (the server inherits the shell's environment). Signed out, `curl -si $BASE/`. | `200`, an **empty body**, `X-Accel-Redirect: /_website/`, `Cache-Control` containing `private` and `no-store`, and `Vary` containing `Cookie`. (In a deployment still using the old static site nginx replaces this answer with the old home page from its internal `/_website/` location; this server has no nginx, so the empty body is what a browser would show here: that is expected, not a bug. Step 9 and this step disappear when the setting is removed, issue #450 step 3.) |
-| 4 | With the same server, open `/` signed in as `qa.user` (browser). | The apps' home page, `Cache-Control` with `private` and `no-store`, `Vary: Cookie`, and no `X-Accel-Redirect`. |
-| 5 | Press **Logout** in the account menu. | You land on `/` (`302` to `/`); the following request is the signed-out answer of step 3. |
-| 6 | Sign in again, delete only the `sessionid` cookie's value (set it to a made-up one) and reload `/`. | Treated as signed out: the `X-Accel-Redirect` answer of step 3 (an unknown session never shows the apps' home). |
-| 7 | Open `/faq`, `/apps/notes` and `/sitemap.xml` on this server. | `200`: these are the website's pages, served by Django (`web.md`). `/_nuxt/x.js`, `/screenshots/x.webp` and `/not-found` are `404` (the old static site's paths, which no Django view takes: `apps/core/tests/test_website_paths.py`). |
-| 8 | With the same server (setting on), `curl -si -X POST $BASE/` and `curl -si -X PUT $BASE/`. | `405` with `Allow: GET, HEAD`, no `X-Accel-Redirect` (only safe requests are handed to nginx). `curl -sI $BASE/` (HEAD) is `200` with `X-Accel-Redirect: /_website/`. |
-| 9 | **In a deployment still on the old static site (staging, not this server, which has no nginx):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public` from the `/_website/` location, and no `Expires`) and `Vary: Cookie`; the signed-out answer is the website's home page, the other the apps' home. This checks that the headers survive nginx's internal redirect; if one is wrong, fix the `/_website/` location (it must not add `expires` or its own `Cache-Control`). **After the cutover** (the website served by Django, no `/_website/`): the same two requests, with no redirect involved. |
+| 3 | Press **Logout** in the account menu. | You land on `/` (`302` to `/`); the page is the website's home page of step 1. |
+| 4 | Sign in again, delete only the `sessionid` cookie's value (set it to a made-up one) and reload `/`. | Treated as signed out: the website's home page (an unknown session never shows the apps' home). |
+| 5 | Open `/faq`, `/apps/notes` and `/sitemap.xml` on this server. | `200`: these are the website's pages, served by Django (`web.md`). `/_nuxt/x.js`, `/screenshots/x.webp` and `/not-found` are `404` (the old static site's paths do not exist: no redirect, by decision). |
+| 6 | `curl -si -X POST $BASE/` and `curl -si -X PUT $BASE/`. | `405` with `Allow: GET, HEAD`. `curl -sI $BASE/` (HEAD) is `200`. |
+| 7 | **In a deployment (staging, behind nginx; not this server, which has none):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public`, and no `Expires`), `Vary: Cookie` and no `X-Accel-Redirect`; the signed-out answer is the website's home page, the other the apps' home. If a header is doubled or cacheable, fix nginx (it must not add its own cache headers for `/`). |
 
 ### CORE-29 Old host links in stored text (issue #430)
 

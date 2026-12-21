@@ -2,7 +2,7 @@
 
 ## Scope
 
-The website (`apps/web`, issue #450; moved from the separate `ziptrigo/ziptrigo` Nuxt site): the page `/` for a signed-out
+The website (`apps/web`, issue #450; moved from the separate Nuxt site, now the archived `ziptrigo/ziptrigo-web`): the page `/` for a signed-out
 visitor, `/faq`, one page per app (`/apps/<slug>`), `/sitemap.xml`, `/robots.txt`, `/favicon.ico`, the 404 and 500 pages and
 the header that adapts to a signed-in visitor. Its look follows the apps' design system (the sage page and the sage-tinted
 neutrals, Figtree) but it is **its own light-only page** with its own stylesheet (`apps/web/static/web/css/web.css`, built by
@@ -90,7 +90,7 @@ Eight apps, in this order, each with a page `/apps/<slug>`:
 | 1 | Open `/faq`. | HTTP 200, title `FAQ · ZipTrigo`, H1 `Questions, answered`, a sentence linking `Privacy Policy` and `Terms of Use` to `/privacy/` and `/terms/`, seven questions, all closed, and the closing card. |
 | 2 | Click a question; press `Tab` to another one and `Enter`/`Space`. | Each opens and closes (the chevron turns) with the mouse and the keyboard. |
 | 3 | Open `/faq#phone-app`, then change the address to `/faq#free` without reloading. | `Is there a phone app?` is open on arrival; changing the hash opens `Is it really free to start?` too. |
-| 4 | Read the open-source answer. | The address `https://github.com/ziptrigo/ziptrigo-apps` is a link. |
+| 4 | Read the open-source answer. | The address `https://github.com/ziptrigo/ziptrigo` is a link. |
 | 5 | View the page source. | One `<script type="application/ld+json">` of type `FAQPage` with the same seven questions and answers as the page. |
 
 ### WEB-05 Signed in

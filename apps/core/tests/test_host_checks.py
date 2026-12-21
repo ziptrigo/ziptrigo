@@ -15,7 +15,6 @@ def ok(settings):
     settings.LEGACY_BASE_URLS = ['https://app.ziptrigo.com']
     settings.HOST_MOVED_ON = date(2027, 1, 5)
     settings.LEGACY_HOST_UNTIL = date(2027, 4, 5)
-    settings.WEBSITE_ROOT_ACCEL_PATH = '/_website/'
     return settings
 
 
@@ -28,7 +27,6 @@ def test_a_good_configuration_and_an_empty_one_are_quiet(ok, settings):
 
     settings.LEGACY_BASE_URLS = []
     settings.HOST_MOVED_ON = settings.LEGACY_HOST_UNTIL = None
-    settings.WEBSITE_ROOT_ACCEL_PATH = ''
     assert ids() == []
 
 
@@ -64,12 +62,6 @@ def test_moved_after_until_is_flagged(ok):
     ok.HOST_MOVED_ON = date(2027, 5, 1)
 
     assert ids() == ['core.W028']
-
-
-def test_an_accel_path_must_start_with_a_slash(ok):
-    ok.WEBSITE_ROOT_ACCEL_PATH = '_website/'
-
-    assert ids() == ['core.W029']
 
 
 def test_the_checks_are_registered():
