@@ -13,8 +13,7 @@ The GitHub repository is **`ziptrigo/ziptrigo`** (it was `ziptrigo-apps` until 2
 `ziptrigo/ziptrigo-web`). Everything deployed followed the rename (2026-12-21): the infra repo's `apps/ziptrigo`, the containers
 `ziptrigo-prod` / `ziptrigo-staging`, the buckets `ziptrigo[-staging]-058264312820`, the databases `ziptrigo` / `ziptrigo_staging`, the ECR
 repository `ziptrigo` and `/opt/docker/ziptrigo/<env>/` on the VPS, the Python project name in `pyproject.toml` and `admin.APP_NAME`, which is also the
-prefix `inv secrets backup` writes under in `s3://files-058264312820/` (`ziptrigo/`; the backups made before the rename are still under `ziptrigo-apps/`
-until infra's cleanup, issue #470, removes them). Only the local checkout directory may still be called `ziptrigo-apps`.
+prefix `inv secrets backup` writes under in `s3://files-058264312820/` (`ziptrigo/`; the old `ziptrigo-apps/` prefix was deleted on 2026-12-21). Only the local checkout directory may still be called `ziptrigo-apps`.
 
 ```
 manage.py
