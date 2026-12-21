@@ -10,8 +10,11 @@ an account, a credit balance and a layout. Django + HTMX. It started as two micr
 #47 — `README.md` explains why.
 
 The GitHub repository is **`ziptrigo/ziptrigo`** (it was `ziptrigo-apps` until 2026-12-21; the old Nuxt website repository is the archived
-`ziptrigo/ziptrigo-web`). The Python project (`pyproject.toml`), `admin.APP_NAME`, the infra repo's `apps/ziptrigo-apps` and the VPS paths
-keep the name `ziptrigo-apps`, and so does the usual local directory name.
+`ziptrigo/ziptrigo-web`). Everything deployed followed the rename (2026-12-21): the infra repo's `apps/ziptrigo`, the containers
+`ziptrigo-prod` / `ziptrigo-staging`, the buckets `ziptrigo[-staging]-058264312820`, the databases `ziptrigo` / `ziptrigo_staging`, the ECR
+repository `ziptrigo` and `/opt/docker/ziptrigo/<env>/` on the VPS. Only the checkout directory name (`ziptrigo-apps`), the Python project
+name in `pyproject.toml` and `admin.APP_NAME` (which is also the prefix `inv secrets backup` writes under in S3, so renaming it would orphan the
+existing backups) keep the old name.
 
 ```
 manage.py
@@ -497,7 +500,7 @@ The convention: `.env.<environment>` at the repo root where `<environment>` ∈ 
 re-validates env selection and `EMAIL_BACKENDS` at `runserver` startup.
 
 The deployments' env files are `.env.prod` and `.env.staging` at the repo root, next to `.env.local`,
-scp'd to `/opt/docker/ziptrigo-apps/<env>/.env` on the VPS. This repo is their only home; the
+scp'd to `/opt/docker/ziptrigo/<env>/.env` on the VPS. This repo is their only home; the
 `infra` repo holds none. Both deployments run with `ENVIRONMENT=prod` (staging mounts its own file
 as `.env.prod`), which is why `.env.staging` is in `IGNORED_ENV_FILE_SUFFIXES`. With `.env.local` and
 `.env.prod` both present, local runs need `ENVIRONMENT` set. All three are listed in
@@ -530,7 +533,7 @@ model reading is off and a W-9 is typed in (`w9.W002` warns about a key with no 
 File transfer storage is one private S3 bucket per environment (`FILE_TRANSFER_S3_BUCKET`, keys
 `transfers/<transfer_id>/<file_id>` -- deliberately not `.../<filename>` as spec section 11 says,
 see `apps.file_transfer.services.storage`'s module docstring for why), defined with its CORS,
-lifecycle rule and IAM user in the `infra` repo's `apps/ziptrigo-apps` (see its README); local points
+lifecycle rule and IAM user in the `infra` repo's `apps/ziptrigo` (see its README); local points
 `FILE_TRANSFER_S3_ENDPOINT_URL` at Floci. Each part of a multipart upload carries its own SHA-256
 checksum (`x-amz-checksum-sha256`, computed client-side and passed into the presigned URL --
 see `services.uploads.presign_parts`), so that bucket's CORS config (issue #60) must
@@ -2638,15 +2641,15 @@ reader every per-IP rule uses, moved here from `file_transfer` for this issue) n
   existing `ResendTooSoon`.
 - **nginx** (issues #119, #170): a coarse per-IP `limit_req` sits in front of the whole site as
   defense-in-depth below the application layer. It is configured in the separate `infra` repo
-  (`apps/ziptrigo-apps/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`; until #435 also a forward from the old hosts: see
+  (`apps/ziptrigo/nginx.conf`, both `ziptrigo.com` and `staging.ziptrigo.com`; until #435 also a forward from the old hosts: see
   "Single host"), not
   here, and is described here as designed, not as deployed (check the issue's checkboxes). Per
   environment there are two zones, routed by a pair of `map`s on the raw `$request_uri` (what
   gunicorn receives; `$uri` is normalized, so it would let `/x/../go/abc` pass for a short link):
-  the main zone (`ziptrigo_apps_prod` / `_staging`, keyed on `$binary_remote_addr` -- the visitor,
+  the main zone (`ziptrigo_prod` / `_staging`, keyed on `$binary_remote_addr` -- the visitor,
   since both HTTPS server blocks include `cloudflare-realip.conf` -- for everything except the short
   link shapes below) at 20 r/s with `burst=100 nodelay`, and **short links on their own looser
-  zone** (`ziptrigo_apps_go_prod` / `_staging`, 50 r/s, `burst=500`; the `go` in the name is
+  zone** (`ziptrigo_go_prod` / `_staging`, 50 r/s, `burst=500`; the `go` in the name is
   historical, it now serves `/s/` too) instead of an exemption: a scan burst from one NAT address is
   sized to stay well inside it, so a crowd does not see an error, the same reason the app itself
   never refuses the redirect, but a flood of made-up codes (one lookup each, which the app's own
@@ -3804,7 +3807,7 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
      password / request access gates still apply. Previews of other files are refused then (the transfer is unavailable).
   After it the dialog says "This counted as a download." and offers **Open in new tab** (below). The Download buttons hold no request in the Blob path, so a stolen link isn't needed;
   the session record cannot be forged by a visitor (it is in the server-side session and only set by a request that passed the gates).
-- *The bucket's CORS* (the `infra` repo, `apps/ziptrigo-apps/main.tf`) allows **`GET`** (with `PUT` and `HEAD`) from each
+- *The bucket's CORS* (the `infra` repo, `apps/ziptrigo/main.tf`) allows **`GET`** (with `PUT` and `HEAD`) from each
   environment's origin, `https://ziptrigo.com` and `https://staging.ziptrigo.com` (issue #430; applied with joaonc/infra#400 and
   checked with a live preflight from `https://ziptrigo.com` on 2026-12-19), so the Blob path works in both. The fallback (the bucket's URL shown directly, the Download after it still one download through the guard,
   the file transferred twice) only applies if that rule is ever narrowed. The e2e fake bucket answers `GET, PUT` CORS and the browser test
@@ -12018,7 +12021,7 @@ gunicorn must only ever be reachable from nginx's own private Docker bridge addr
 published on a public interface directly**, since `settings.TRUSTED_PROXIES`' default trust list is
 exactly that private range (see "File transfer specifics" and "Rate limiting" above's "Trusted
 proxy"). A coarse per-IP `limit_req` in nginx itself is configured in the `infra` repo
-(`apps/ziptrigo-apps/nginx.conf`, issue #119; main zone plus a looser short link zone for
+(`apps/ziptrigo/nginx.conf`, issue #119; main zone plus a looser short link zone for
 `/go/<code>` and the `/s/` short link shapes (#170), see "Rate limiting" above).
 
 ## State of the test suites

@@ -120,7 +120,7 @@ def test_the_attachment_limits_default_to_50_mib_and_20_files(db):
 # -- ENVIRONMENT=prod ----------------------------------------------------------------------------
 
 REQUIRED = {
-    'TODO_S3_BUCKET': 'ziptrigo-apps-123',
+    'TODO_S3_BUCKET': 'ziptrigo-123',
     'TODO_AWS_ACCESS_KEY_ID': 'AKIAREALKEY',
     'TODO_AWS_SECRET_ACCESS_KEY': 'real-secret',
 }
@@ -135,7 +135,7 @@ OTHER_PROD_SETTINGS = {
     'FILE_TRANSFER_AWS_SECRET_ACCESS_KEY': 'ft-secret',
     'OPENAI_API_KEY': 'sk-real-key',
     'OPENAI_RECEIPTS_MODEL': 'gpt-4o-mini',
-    'RECEIPTS_S3_BUCKET': 'ziptrigo-apps-123',
+    'RECEIPTS_S3_BUCKET': 'ziptrigo-123',
     'RECEIPTS_AWS_ACCESS_KEY_ID': 'AKIAREC',
     'RECEIPTS_AWS_SECRET_ACCESS_KEY': 'rec-secret',
 }

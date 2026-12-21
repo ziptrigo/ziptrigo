@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = {
     'OPENAI_API_KEY': 'sk-real-key',
     'OPENAI_RECEIPTS_MODEL': 'gpt-4o-mini',
-    'RECEIPTS_S3_BUCKET': 'ziptrigo-apps-123',
+    'RECEIPTS_S3_BUCKET': 'ziptrigo-123',
     'RECEIPTS_AWS_ACCESS_KEY_ID': 'AKIAREALKEY',
     'RECEIPTS_AWS_SECRET_ACCESS_KEY': 'real-secret',
 }
@@ -30,7 +30,7 @@ OTHER_PROD_SETTINGS = {
     'FILE_TRANSFER_AWS_ACCESS_KEY_ID': 'AKIAFT',
     'FILE_TRANSFER_AWS_SECRET_ACCESS_KEY': 'ft-secret',
     # To-do attachments (issue #184) are required in production too.
-    'TODO_S3_BUCKET': 'ziptrigo-apps-123',
+    'TODO_S3_BUCKET': 'ziptrigo-123',
     'TODO_AWS_ACCESS_KEY_ID': 'AKIATODO',
     'TODO_AWS_SECRET_ACCESS_KEY': 'todo-secret',
 }

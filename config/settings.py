@@ -1146,7 +1146,7 @@ AWS_SES_SENDER = os.getenv('AWS_SES_SENDER', 'no-reply@ziptrigo.com')
 
 
 # File transfer storage: a private S3 bucket per environment, with its own IAM user (both in the
-# `infra` repo, `apps/ziptrigo-apps`). Separate from the SES credentials (the default chain: IAM
+# `infra` repo, `apps/ziptrigo`). Separate from the SES credentials (the default chain: IAM
 # Roles Anywhere when deployed) because presigned URLs need a long-lived key, not temporary
 # credentials that can expire before the URL does. In dev, point
 # `FILE_TRANSFER_S3_ENDPOINT_URL` at Floci (`docker-compose.floci.yml`).
@@ -1176,7 +1176,7 @@ if os.getenv('ENVIRONMENT') == 'prod':
 # Receipts (issue #98): AI extraction through an OpenAI-compatible, vision-capable API, and S3
 # storage. `RECEIPTS_S3_BUCKET` is the *same* per-environment app bucket as
 # `FILE_TRANSFER_S3_BUCKET` (every receipts key is under `receipts/`); the IAM user behind
-# `RECEIPTS_AWS_*` is scoped to that prefix (both in the `infra` repo, `apps/ziptrigo-apps`). In dev
+# `RECEIPTS_AWS_*` is scoped to that prefix (both in the `infra` repo, `apps/ziptrigo`). In dev
 # point `RECEIPTS_S3_ENDPOINT_URL` at Floci. Local and pytest need none of these (the AI and the
 # storage are faked in tests); `ENVIRONMENT=prod` -- which includes staging -- refuses to start
 # without them, below. There is deliberately no feature flag.
@@ -1304,7 +1304,7 @@ if os.getenv('ENVIRONMENT') == 'prod':
 
 # To-do attachments (issue #184): S3 storage. `TODO_S3_BUCKET` is the *same* per-environment app
 # bucket as `FILE_TRANSFER_S3_BUCKET` and `RECEIPTS_S3_BUCKET` (every key is under `todo/`); the
-# IAM user behind `TODO_AWS_*` is scoped to that prefix (the `infra` repo, `apps/ziptrigo-apps`,
+# IAM user behind `TODO_AWS_*` is scoped to that prefix (the `infra` repo, `apps/ziptrigo`,
 # issue #185). In dev point `TODO_S3_ENDPOINT_URL` at Floci. Local and pytest need none of these
 # (the storage is faked in tests); `ENVIRONMENT=prod` -- which includes staging -- refuses to start
 # without the bucket and both keys, below.

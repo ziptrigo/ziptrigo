@@ -24,7 +24,7 @@ async def redirect_short_url(request: HttpRequest, short_code: str) -> HttpRespo
     # its lookup) -- it's here so `QRCode.scan_count` stays a meaningful count of *distinct*
     # scans rather than inflating under a burst from one shared IP/NAT. Kinder to shared-IP
     # visitors than a 429; documented in CLAUDE.md. Shedding a flood of unknown codes is nginx's
-    # job (the looser `/go/` zone in the infra repo's `apps/ziptrigo-apps/nginx.conf`).
+    # job (the looser `/go/` zone in the infra repo's `apps/ziptrigo/nginx.conf`).
     limited = await ratelimit.ahit_ip(request, 'QR_REDIRECT_IP')
 
     try:

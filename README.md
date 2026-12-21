@@ -288,11 +288,11 @@ All env files live at the repo root and are gitignored:
 | File | Used by | Uploaded to (on `caia`) |
 |---|---|---|
 | `.env.local` | local runs | |
-| `.env.prod` | `ziptrigo.com` | `/opt/docker/ziptrigo-apps/prod/.env` |
-| `.env.staging` | `staging.ziptrigo.com` | `/opt/docker/ziptrigo-apps/staging/.env` |
+| `.env.prod` | `ziptrigo.com` | `/opt/docker/ziptrigo/prod/.env` |
+| `.env.staging` | `staging.ziptrigo.com` | `/opt/docker/ziptrigo/staging/.env` |
 
 ```bash
-scp .env.prod caia:/opt/docker/ziptrigo-apps/prod/.env
+scp .env.prod caia:/opt/docker/ziptrigo/prod/.env
 ```
 
 With both `.env.local` and `.env.prod` present, set `ENVIRONMENT` to run anything directly
@@ -302,7 +302,7 @@ back them up (encrypted, to S3) with `inv secrets backup` and get them back with
 
 The server runs both with `ENVIRONMENT=prod`, mounting the file at `/app/.env.prod`. How the rest
 of the deployment works (compose services, nginx, the file transfer bucket and its credentials) is
-in the `infra` repo, `apps/ziptrigo-apps/README.md`; nothing there holds a copy of these files.
+in the `infra` repo, `apps/ziptrigo/README.md`; nothing there holds a copy of these files.
 
 With `ENVIRONMENT=prod`, the site refuses to start unless `SECRET_KEY`, `JWT_SECRET` and the file
 transfer storage credentials (`FILE_TRANSFER_AWS_ACCESS_KEY_ID`,
@@ -455,7 +455,7 @@ refreshed twice a week by a cron job there, is mounted read-only into the contai
 any other container that wants it. How it is retrieved and kept current, the MaxMind credentials,
 how to check it and how to use it from another container are documented in the `infra` repository:
 [`docs/geoip.md`](https://github.com/joaonc/infra/blob/main/docs/geoip.md) (and
-[`apps/ziptrigo-apps/README.md`](https://github.com/joaonc/infra/blob/main/apps/ziptrigo-apps/README.md)
+[`apps/ziptrigo/README.md`](https://github.com/joaonc/infra/blob/main/apps/ziptrigo/README.md)
 for this app's part).
 
 ### Short URLs: Safe Browsing
@@ -768,7 +768,7 @@ Scopes: `main` (runtime, `[project.dependencies]`) and `dev` (tooling, `[depende
 
 The Docker image runs gunicorn (`config.wsgi`, `WEB_CONCURRENCY` workers, 3 by default; plus the
 scheduler and queue worker, see Background jobs) behind
-nginx on the VPS; the deployment itself lives in the `infra` repo (`apps/ziptrigo-apps`).
+nginx on the VPS; the deployment itself lives in the `infra` repo (`apps/ziptrigo`).
 
 - **Environment**: `.env.prod` / `.env.staging`, see [Configuration](#configuration). Needs `DATABASE_URL`.
 - **Migrations**: with `RUN_MIGRATIONS=1` (set by the deployment), `docker-entrypoint.sh` runs
@@ -791,7 +791,7 @@ nginx on the VPS; the deployment itself lives in the `infra` repo (`apps/ziptrig
   `graceful_timeout` 25 s < the supervisor's 30 s < 40 s.
 - **nginx**: must set `X-Real-IP` from the real client address (not passed through from a
   client-supplied header) -- `file_transfer`'s download-IP logging trusts it and falls back to
-  `REMOTE_ADDR` otherwise. The `infra` repo's `apps/ziptrigo-apps/nginx.conf` also applies a
+  `REMOTE_ADDR` otherwise. The `infra` repo's `apps/ziptrigo/nginx.conf` also applies a
   coarse per-IP `limit_req` (20 r/s, `burst=100`; short links on their own looser zone, 50 r/s,
   `burst=500`: QR's `/go/<code>` and Short URLs' `/s/<code>`, `/s/<code>+` and
   `/s/<code>/unlock`, sized well above what a crowd behind one shared address produces;
