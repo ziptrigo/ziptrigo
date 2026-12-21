@@ -290,7 +290,7 @@ tested by CI. The local run below is therefore mandatory, not optional.
 4. `inv test e2e` (Playwright; locally use the installed Chrome: `pytest -c pytest_e2e.ini
    --browser-channel chrome`) when Django, jazzmin, django-ninja, Pillow or the Playwright
    packages changed.
-5. `docker build --platform linux/amd64 -t ziptrigo-apps:update-check .` — proves the image still
+5. `docker build --platform linux/amd64 -t ziptrigo:update-check .` — proves the image still
    builds with `uv sync --frozen --no-dev` on Linux (binary wheels for `psycopg[binary]`,
    `pillow`, `pillow-heif`, `pypdfium2`, `nh3`, `regex` must exist for Python 3.14 on the image's
    platform) and that `collectstatic` runs. Without `--platform`, Docker on Apple Silicon builds

@@ -7,7 +7,7 @@
 # at this container (see README.md, "Local AWS/S3 emulation (Floci)").
 #
 # SHARED COMPOSE PROJECT — read before editing.
-# The top-level `name` below is `floci`, not this repo's directory name (`ziptrigo-apps`), and on
+# The top-level `name` below is `floci`, not this repo's directory name, and on
 # purpose: two sibling repos on the same dev machine — `wsa` (/Users/joao/code/wsa) and `pfo`
 # (/Users/joao/code/agroserv/pfo) — already run Floci this same way, each with its own
 # docker-compose.floci.yml declaring the identical `floci` service under the identical project name
