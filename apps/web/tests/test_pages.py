@@ -235,7 +235,7 @@ class TestTheFaq:
         html = _html(client.get('/faq'))
 
         assert f'href="{reverse("core:privacy")}"' in html
-        assert '<a href="https://github.com/ziptrigo/ziptrigo-apps"' in html
+        assert '<a href="https://github.com/ziptrigo/ziptrigo"' in html
 
     def test_answers_are_escaped(self):
         from apps.web.templatetags.web_ui import faq_links

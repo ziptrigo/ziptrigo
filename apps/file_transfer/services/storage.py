@@ -78,7 +78,7 @@ def get_storage() -> S3Storage:
     `override_settings` on `FILE_TRANSFER_S3_BUCKET` mid-process has no effect; tests that need a
     different bucket call `reset_storage_cache()` first.
 
-    The client signs with SigV4 (`signature_version='s3v4'`, ziptrigo-apps#100): botocore's
+    The client signs with SigV4 (`signature_version='s3v4'`, ziptrigo#100): botocore's
     default is the legacy SigV2 for presigned URLs in `us-east-1` and other older regions, which
     signs neither a part's `Content-Length` nor its `x-amz-checksum-sha256`, so a part could be
     PUT at any size up to S3's 5 GB. `presign_part_url` now refuses a client that doesn't sign
