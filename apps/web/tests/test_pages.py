@@ -101,7 +101,7 @@ class TestEveryPage:
         assert len(blocks) == 1
         # Nothing inside the data can end its script early: one closing tag per script element.
         assert html.count('</script>') == html.count('<script')
-        if blocks[0]['@type'] != 'FAQPage':
+        if blocks[0].get('@type') != 'FAQPage':
             assert any(url.startswith('https://site.example/') for url in _strings(blocks[0]))
 
     def test_the_home_page_has_the_organization_and_the_site(self, client):
