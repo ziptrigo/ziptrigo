@@ -35,6 +35,18 @@ def _json_ld(html: str) -> list[dict]:
     ]
 
 
+def _strings(value):
+    """Every string inside a parsed JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
 def _directives(response) -> set[str]:
     return {part.strip() for part in response.get('Cache-Control', '').split(',') if part.strip()}
 
@@ -89,8 +101,8 @@ class TestEveryPage:
         assert len(blocks) == 1
         # Nothing inside the data can end its script early: one closing tag per script element.
         assert html.count('</script>') == html.count('<script')
-        text = json.dumps(blocks[0])
-        assert 'https://site.example' in text or blocks[0]['@type'] == 'FAQPage'
+        if blocks[0]['@type'] != 'FAQPage':
+            assert any(url.startswith('https://site.example/') for url in _strings(blocks[0]))
 
     def test_the_home_page_has_the_organization_and_the_site(self, client):
         graph = _json_ld(_html(client.get('/')))[0]['@graph']
