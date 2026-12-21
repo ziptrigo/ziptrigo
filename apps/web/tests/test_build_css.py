@@ -41,11 +41,19 @@ def test_every_asset_has_a_pinned_checksum():
         assert len(digest) == 64 and int(digest, 16) >= 0, asset
 
 
-class _Response(io.BytesIO):
+class _Response:
+    """What `urllib.request.urlopen` returns, as far as the builder uses it."""
+
+    def __init__(self, content: bytes):
+        self._stream = io.BytesIO(content)
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
     def __enter__(self):
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(self, *exc):
         return False
 
 
