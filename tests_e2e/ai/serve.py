@@ -175,6 +175,11 @@ def main() -> None:
         check_floci(env)
         recreate_database(args.port, keep=args.keep_db)
 
+    # The website's stylesheet (apps/web, issue #450) is generated, not committed.
+    if not (ROOT / 'apps/web/static/web/css/web.css').exists():
+        print('Building the website stylesheet (apps/web/build_css.py)...', flush=True)
+        subprocess.run([sys.executable, 'apps/web/build_css.py'], cwd=ROOT, check=True)
+
     e2e_env.write_state(args.port, env)
     manage('migrate', '--noinput', '-v', '0')
     # World Time's city tables (what the container's entrypoint does after `migrate`).

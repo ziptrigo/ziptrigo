@@ -53,8 +53,13 @@ urlpatterns = [
     path('', include('apps.w9.public_urls')),
     # The page a vendor opens to send a W-9 (`/w9r/<code>`, issue #360 phase 5b).
     path('', include('apps.w9.request_urls')),
+    # The website (issue #450): /faq, /apps/<slug>, /sitemap.xml, /robots.txt, /favicon.ico.
+    path('', include('apps.web.urls')),
     path('', include('apps.core.urls')),
 ]
+
+# The 404 page: the website's look for a signed-out visitor, the apps' layout for a signed-in one.
+handler404 = 'apps.web.views.not_found'
 
 # Serve media files. WhiteNoise handles static files; in production, media files should come from
 # object storage or a proper web server instead.

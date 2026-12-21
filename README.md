@@ -75,6 +75,7 @@ ziptrigo-apps/
 │   ├── accounts/
 │   ├── billing/
 │   ├── feedback/
+│   ├── web/                 # the website: home page, FAQ, an app page each (not a product)
 │   ├── qr_code/
 │   ├── file_transfer/
 │   ├── receipts/
@@ -107,7 +108,8 @@ apps/<app>/
 
 | Prefix | App |
 |---|---|
-| `/` | core landing page |
+| `/` | core: the apps' home page for a signed-in user, the website's home page (`web`) for anyone else |
+| `/faq`, `/apps/<slug>`, `/sitemap.xml`, `/robots.txt`, `/favicon.ico` | web: the website (FAQ, one page per app, the files crawlers read) |
 | `/sw.js`, `/manifest.webmanifest` | core: the service worker of push notifications and the web app manifest — at the root because a service worker only controls the pages under its own path |
 | `/push/…` | core: push notifications (`key/`, `subscribe/`, `unsubscribe/`; `action/`, where the service worker posts the button a user tapped) |
 | `/account/…` | accounts (login, register, logout, password reset, email confirmation, settings) |
@@ -162,8 +164,13 @@ source .venv/bin/activate
 inv pip sync
 cp .env.example .env.local          # then fill in the placeholders
 python manage.py migrate
+inv web css                       # the website's stylesheet (generated, not committed)
 inv server run                    # http://localhost:8000
 ```
+
+`inv web css` downloads Tailwind CSS's standalone executable once (checked against a pinned SHA-256) and builds
+`apps/web/static/web/css/web.css`; run it again after changing a template of `apps/web`. Without it the website's pages
+(`/`, `/faq`, `/apps/<slug>`) are unstyled; the apps themselves don't need it. The Docker image builds it itself.
 
 The web process alone is enough to browse the site, but file transfer's background jobs (metering,
 expiry, cleanup) and queued emails need the worker processes too, in separate terminals:
@@ -762,6 +769,8 @@ Scopes: `main` (runtime, `[project.dependencies]`) and `dev` (tooling, `[depende
 3. Add it to `INSTALLED_APPS`, mount its URLs in `config/urls.py` (use `app_name` to namespace
    them) and, if it has an API, add its router in `config/api.py`.
 4. Add it to the products layer of the import-linter contract in `pyproject.toml`.
+5. For a product, add its entry to `apps/web/content/apps.py` (the website's text about it, a test fails without one) and its
+   screenshots to `apps/web/static/web/screenshots/<slug>/`.
 
 ## Deployment
 

@@ -1,7 +1,8 @@
 # Core: site shell
 
 **Scope.** Everything every page shares (`apps/core/templates/core/base.html`) and the landing page
-(`core/home.html`): the header (logo, one link per registered product, the notification bell and
+(`core/home.html`, which since issue #450 only a **signed-in** user sees at `/`: a signed-out visitor gets the
+website, see `web.md`): the header (logo, one link per registered product, the notification bell and
 account menu for a signed-in user or a Login link), the footer (Feedback, copyright), the "Skip to
 content" link, the flash messages, the shared confirmation dialog (`core/partials/confirm_modal.html`),
 the product cards on `/`, the "login required" redirects of the product and account pages
@@ -43,10 +44,12 @@ them in this order:
 
 ---
 
-### CORE-01 Landing page, logged out
+### CORE-01 Landing page
 
-**Purpose:** the landing page renders its content, logo and product cards for an anonymous visitor.
-**Preconditions:** logged out; desktop width (1280 px or wider).
+**Purpose:** the apps' landing page renders its content, logo and product cards. Since issue #450 a signed-out visitor
+gets the website at `/` instead (`web.md`, WEB-01), so this case runs **signed in as `qa.user@example.com`** (the bell and
+account menu in the header are checked in CORE-02 and `notifications.md`); desktop width (1280 px or wider).
+**Preconditions:** signed in as `qa.user@example.com`.
 
 | # | Action | Expected result |
 |---|---|---|
@@ -58,8 +61,10 @@ them in this order:
 
 ### CORE-02 Header and footer, logged out
 
-**Purpose:** the shared header and footer show the anonymous variant.
-**Preconditions:** logged out, on `/`.
+**Purpose:** the shared header and footer show the anonymous variant. Since issue #450 `/` is the website for a signed-out
+visitor, so this case is run on **`/privacy/`** (which has the apps' layout for anyone); where a step says `/`, use `/privacy/`
+and treat "stays on `/`" as "stays on `/privacy/`".
+**Preconditions:** logged out, on `/privacy/`.
 
 | # | Action | Expected result |
 |---|---|---|
@@ -78,14 +83,14 @@ parameter, and signing in returns them to the product.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | On `/`, click the **QR Codes** card. | The URL becomes `/account/login/?next=/qr/`. The login page is shown (no error, no flash of the QR page). |
+| 1 | On `/apps/qr-codes` (the website's page; since #450 `/` is the website for a signed-out visitor, which has no app cards that open an app), click **Open QR Codes**. | The URL becomes `/account/login/?next=/qr/`. The login page is shown (no error, no flash of the QR page). |
 | 2 | Sign in as `qa.user@example.com`. | You land on `/qr/` (heading **QR codes**, title `QR codes - ZipTrigo`), not on the account page. The header now shows the person icon instead of **Login**. |
-| 3 | Log out (account menu > **Logout**). | You are on `/`; the header shows **Login** again. |
-| 4 | Click the **File Transfer** header link. | URL `/account/login/?next=/transfer/`. |
+| 3 | Log out (account menu > **Logout**). | You are on `/` (the website: the header shows **Sign in** and **Get started free**). Go to `/privacy/`: the apps' header shows **Login** again. |
+| 4 | On `/privacy/`, click the **File Transfer** header link. | URL `/account/login/?next=/transfer/`. |
 | 5 | Sign in as `qa.user@example.com`. | You land on `/transfer/` (heading **Your transfers**, title `File Transfer - ZipTrigo`). |
-| 6 | Log out, then click the **Receipts** card. | URL `/account/login/?next=/receipts/`. |
+| 6 | Log out, then on `/apps/receipts` click **Open Receipts**. | URL `/account/login/?next=/receipts/`. |
 | 7 | Sign in as `qa.user@example.com`. | You land on `/receipts/` (heading **Receipts**, title `Receipts - ZipTrigo`). |
-| 8 | Log out. | Back on `/`, logged out. |
+| 8 | Log out. | Back on `/` (the website), logged out. |
 
 ### CORE-04 Other login-required pages
 
@@ -105,10 +110,10 @@ parameter, and signing in returns them to the product.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Go to `/account/login/` (no query string) and sign in as `qa.user@example.com`. | You land on `/`, the landing page (**Welcome to ZipTrigo**, as in CORE-01). The header shows the person icon, not **Login**. |
+| 1 | Go to `/account/login/` (no query string) and sign in as `qa.user@example.com`. | You land on `/`, the apps' landing page (**Welcome to ZipTrigo**, as in CORE-01). The header shows the person icon, not **Login**. |
 | 2 | Log out. Go to `/account/login/?next=https://evil.example.com/` and sign in as `qa.user@example.com`. | You land on `/`, **not** on `evil.example.com` (the browser never leaves `localhost:8765`). |
 | 3 | Log out. Go to `/account/login/?next=//evil.example.com/qr/` and sign in. | You land on `/`, still on `localhost:8765`. |
-| 4 | Log out. | Back on `/`. |
+| 4 | Log out. | Back on `/`, which is now the website (`web.md`). |
 
 ### CORE-06 Logged-in header and account menu
 
@@ -412,22 +417,22 @@ due time** for the time field (TODO-41 covers the rest of To-do).
 | 7 | On `/privacy/` find the **W-9 Tracker** bullet in section 1.1 and the **W-9s** line in section 5 (issue #360). | The bullet says a W-9 contains a taxpayer identification number, that the file is stored as it is, that from what you type in **only the last 4 digits** of the number are kept and the whole number is never entered into a field, and that 1099 decisions per vendor and tax year are kept. Section 5: W-9s are kept until deleted, the Trash period, decisions kept until the vendor is deleted, storage billed. The terms' "You own your content" bullet lists `W-9s`. **Phase 4:** the same bullet also says that you can keep **accounting contacts** and, when you send W-9s to accounting, that the share, your message, the addresses it was emailed to and a **download log** (with the IP address) are kept, that the email carries a link not the files and a code is emailed before the files open; section 4 of the Privacy Policy says the link to W-9s opens only for the people it was emailed to; section 5 says a share stops when it expires (14 days) or is revoked and is deleted about 90 days after it expired, the IP in the log after 90 days; the Terms' section 4 has a **Sending W-9s to accounting** bullet. The effective date is `Nov 30, 2026` on both pages. |
 | 8 | On `/privacy/` find the **Data exports** line in section 1.1, section 5 and the "download a copy of your data" line of section 8 (issue #416). | Section 1.1 says that when you download your data we keep a record of the export (when, the options, the credits, the status) and the zip for a short period (7 days unless stated otherwise in the Service). Section 5 says the zip files are kept for the period shown in the Service (7 days unless stated otherwise) or until you delete the export, are not billed as storage, and that the code we email is deleted with the other email codes. Section 8 says you can download a copy of your data yourself from the **Account** page ("Your data"), after a one-time emailed code, that it is prepared in the background and kept for the period shown on its page (7 days unless stated otherwise), and that it holds the addresses of links you shared (so keep it safe); deletion is still by writing to `info@ziptrigo.com`. The effective date is unchanged. |
 
-### CORE-28 The root page: the apps' home, or the website (issue #430)
+### CORE-28 The root page: the apps' home, or the website (issues #430 and #450)
 
-**Purpose:** `/` is Django's and decides between the apps' home page and the static website; with nothing configured it is the apps' home for everyone, as before.
+**Purpose:** `/` is Django's and decides between the apps' home page (signed in) and the website (anyone else); during the move from the old static site (#450) `WEBSITE_ROOT_ACCEL_PATH` can still hand a signed-out visitor to nginx.
 **Preconditions:** the plan's server, started as usual (`WEBSITE_ROOT_ACCEL_PATH` is **not** set). Signed out, then `qa.user@example.com`.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Signed out, `curl -si $BASE/`. | `200` with the apps' home page (`Welcome to ZipTrigo`); **no** `X-Accel-Redirect`, and no `Cache-Control: no-store` added by this view (the setting is empty, so nothing changes locally). |
-| 2 | Sign in as `qa.user` and open `/`. | The same page with the product cards, as in CORE-01. |
-| 3 | Stop the server and start it again with `WEBSITE_ROOT_ACCEL_PATH=/_website/ python tests_e2e/ai/serve.py` (the server inherits the shell's environment). Signed out, `curl -si $BASE/`. | `200`, an **empty body**, `X-Accel-Redirect: /_website/`, `Cache-Control` containing `private` and `no-store`, and `Vary` containing `Cookie`. (In a deployment nginx replaces this answer with the website's home page from its internal `/_website/` location; this server has no nginx, so the empty body is what a browser would show here: that is expected, not a bug.) |
+| 1 | Signed out, `curl -si $BASE/`. | `200` with the **website's** home page (`Everyday online tools. One account. No subscriptions.`, WEB-01), **no** `X-Accel-Redirect`, `Cache-Control` containing `private` and `no-store` and `Vary` containing `Cookie`. |
+| 2 | Sign in as `qa.user` and open `/`. | The apps' home page with the product cards (`Welcome to ZipTrigo`, CORE-01), with the same `private, no-store` and `Vary: Cookie` headers. |
+| 3 | Stop the server and start it again with `WEBSITE_ROOT_ACCEL_PATH=/_website/ python tests_e2e/ai/serve.py` (the server inherits the shell's environment). Signed out, `curl -si $BASE/`. | `200`, an **empty body**, `X-Accel-Redirect: /_website/`, `Cache-Control` containing `private` and `no-store`, and `Vary` containing `Cookie`. (In a deployment still using the old static site nginx replaces this answer with the old home page from its internal `/_website/` location; this server has no nginx, so the empty body is what a browser would show here: that is expected, not a bug. Step 9 and this step disappear when the setting is removed, issue #450 step 3.) |
 | 4 | With the same server, open `/` signed in as `qa.user` (browser). | The apps' home page, `Cache-Control` with `private` and `no-store`, `Vary: Cookie`, and no `X-Accel-Redirect`. |
 | 5 | Press **Logout** in the account menu. | You land on `/` (`302` to `/`); the following request is the signed-out answer of step 3. |
 | 6 | Sign in again, delete only the `sessionid` cookie's value (set it to a made-up one) and reload `/`. | Treated as signed out: the `X-Accel-Redirect` answer of step 3 (an unknown session never shows the apps' home). |
-| 7 | Open `/faq`, `/apps/`, `/sitemap.xml` on this server. | `404` from Django: these paths belong to the website, which nginx serves in a deployment; Django has no page there (`apps/core/tests/test_website_paths.py`). |
+| 7 | Open `/faq`, `/apps/notes` and `/sitemap.xml` on this server. | `200`: these are the website's pages, served by Django (`web.md`). `/_nuxt/x.js`, `/screenshots/x.webp` and `/not-found` are `404` (the old static site's paths, which no Django view takes: `apps/core/tests/test_website_paths.py`). |
 | 8 | With the same server (setting on), `curl -si -X POST $BASE/` and `curl -si -X PUT $BASE/`. | `405` with `Allow: GET, HEAD`, no `X-Accel-Redirect` (only safe requests are handed to nginx). `curl -sI $BASE/` (HEAD) is `200` with `X-Accel-Redirect: /_website/`. |
-| 9 | **In a deployment (staging, not this server, which has no nginx):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public` from the `/_website/` location, and no `Expires`) and `Vary: Cookie`; the signed-out answer is the website's home page, the other the apps' home. This checks that the headers survive nginx's internal redirect; if one is wrong, fix the `/_website/` location (it must not add `expires` or its own `Cache-Control`). |
+| 9 | **In a deployment still on the old static site (staging, not this server, which has no nginx):** `curl -sI https://staging.ziptrigo.com/` signed out, then again with `-H 'Cookie: sessionid=<a signed-in session>'`. | Both show `Cache-Control: private, no-store` **exactly once** (no second, cacheable `Cache-Control` such as `max-age` or `public` from the `/_website/` location, and no `Expires`) and `Vary: Cookie`; the signed-out answer is the website's home page, the other the apps' home. This checks that the headers survive nginx's internal redirect; if one is wrong, fix the `/_website/` location (it must not add `expires` or its own `Cache-Control`). **After the cutover** (the website served by Django, no `/_website/`): the same two requests, with no redirect involved. |
 
 ### CORE-29 Old host links in stored text (issue #430)
 

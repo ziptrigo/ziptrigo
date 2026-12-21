@@ -1,0 +1,32 @@
+{% extends signed_in|yesno:'core/base.html,web/base.html' %}
+{% comment %}
+  `handler404` (apps.web.views.not_found): the website's look for a signed-out visitor, the apps'
+  layout for a signed-in one. Both blocks are filled; each base uses its own.
+{% endcomment %}
+
+{% block title %}Page not found · ZipTrigo{% endblock %}
+
+{% block main %}
+<main id="main" class="mx-auto max-w-3xl px-6 py-24 text-center">
+  <p class="text-sm font-semibold opacity-85">404</p>
+  <h1 class="mt-3 text-4xl font-semibold tracking-tight">This page doesn’t exist</h1>
+  <p class="mt-4 text-base opacity-85">Try the home page, or pick an app from the list at the bottom.</p>
+  <div class="mt-8">
+    <a
+      href="{{ home_url }}"
+      class="inline-flex items-center justify-center rounded-full bg-ziptrigo-ink px-6 py-3 text-sm font-semibold text-ziptrigo-mist shadow-soft transition hover:bg-ziptrigo-forest focus-ring"
+    >Go to the home page</a>
+  </div>
+</main>
+{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-16 text-center">
+  <p class="text-sm font-semibold text-gray-500 dark:text-gray-400">404</p>
+  <h1 class="mt-3 text-3xl font-bold tracking-tight">This page doesn’t exist</h1>
+  <p class="mt-4 text-gray-700 dark:text-gray-300">Check the address, or go back to your apps.</p>
+  <p class="mt-8">
+    <a href="{{ home_url }}" class="inline-block rounded-lg bg-primary px-5 py-2 font-semibold text-primary-on hover:bg-primary-hover">Go to your apps</a>
+  </p>
+</div>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% load static web_ui %}<!DOCTYPE html>
+{% comment %}
+  The website's own page (issue #450): it does not extend core/base.html, which carries the apps'
+  chrome (the Tailwind Play CDN, htmx, the bell, the product menu, the theme script). It is always
+  the light sage page, whatever the visitor's theme. The stylesheet is built from apps/web/css/input.css
+  (`inv web css`); the only third-party requests are Alpine and Font Awesome, as in the apps.
+{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ seo.title }}{% endblock %}</title>
+  {% if seo %}
+  <meta name="description" content="{{ seo.description }}">
+  <link rel="canonical" href="{{ site_url }}{{ seo.path }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ZipTrigo">
+  <meta property="og:title" content="{{ seo.title }}">
+  <meta property="og:description" content="{{ seo.description }}">
+  <meta property="og:url" content="{{ site_url }}{{ seo.path }}">
+  <meta property="og:image" content="{{ og_image }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ seo.title }}">
+  <meta name="twitter:description" content="{{ seo.description }}">
+  <meta name="twitter:image" content="{{ og_image }}">
+  {% else %}
+  <meta name="robots" content="noindex">
+  {% endif %}
+  <meta name="theme-color" content="#8FA89E">
+  <link rel="icon" type="image/png" href="{% static 'web/images/icon-32.png' %}" sizes="32x32">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="{% static 'web/images/ziptrigo_logo.png' %}">
+  {# Every page uses the text font above the fold: fetching it with the CSS avoids a late swap. #}
+  <link rel="preload" as="font" type="font/woff2" href="{% static 'core/fonts/figtree-latin.woff2' %}" crossorigin="anonymous">
+  <link rel="stylesheet" href="{% static 'web/css/web.css' %}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  {# The components register on alpine:init, so this loads before Alpine. #}
+  <script src="{% static 'web/js/web.js' %}"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  {% if seo.json_ld %}{% json_ld seo.json_ld %}{% endif %}
+</head>
+<body>
+  <div class="relative flex min-h-dvh flex-col bg-ziptrigo-sage text-ziptrigo-ink antialiased">
+    {# Soft blobs painted once and moved only with `transform`: see the aurora block of input.css. #}
+    <div class="aurora" aria-hidden="true">
+      <div class="aurora-blob aurora-blob-forest"></div>
+      <div class="aurora-blob aurora-blob-band"></div>
+      <div class="aurora-blob aurora-blob-moss"></div>
+      <div class="aurora-blob aurora-blob-mist"></div>
+    </div>
+
+    <div class="relative z-10">
+      <a
+        href="#main"
+        class="sr-only z-[60] rounded-md bg-ziptrigo-ink px-4 py-2 text-sm font-semibold text-ziptrigo-mist focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >Skip to content</a>
+      {% include 'web/partials/header.html' %}
+      {% block main %}{% endblock %}
+      {% include 'web/partials/footer.html' %}
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<a
+  href="{% url 'web:app' app.slug %}"
+  class="card group flex h-full flex-col p-6 transition hover:bg-ziptrigo-mist/60 focus-ring"
+>
+  <div class="flex items-center gap-3">
+    <span class="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-ziptrigo-ink text-ziptrigo-mist">
+      <i class="{{ app.icon }} text-lg" aria-hidden="true"></i>
+    </span>
+    <h3 class="text-lg font-semibold tracking-tight">{{ app.name }}</h3>
+  </div>
+  <p class="mt-3 flex-1 text-sm opacity-85">{{ app.tagline }}</p>
+  <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold">
+    Learn more
+    <i class="fas fa-arrow-right text-sm transition group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true"></i>
+  </span>
+</a>

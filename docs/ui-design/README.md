@@ -840,6 +840,15 @@ container mx-auto px-4 py-8 max-w-3xl
 One template serves create and edit (`{% if object %}`): the title verb changes, fields fixed after
 creation become read-only, and create-only controls (Preview, Type/Format, Track) are left out.
 
+### The website
+
+The marketing pages (`apps/web`: `/`, `/faq`, `/apps/<slug>`, the signed-out 404) follow this design system's colour, type and shape
+but are deliberately **their own page**, not `core/base.html`: always the light sage page (no dark mode, no colour schemes: the
+animated aurora background and the contrast figures in `CLAUDE.md`, "Website", were tuned for it), a stylesheet compiled with
+Tailwind CSS v4 (`inv web css`) instead of the Play CDN, no product menu, bell or theme script. Its tokens are the same names
+(`sage-*`, the sage-tinted `gray-*`, `font-sans` Figtree) and its fonts are the apps' own files. Change a colour or font here first,
+then in `apps/web/css/input.css`.
+
 ## 12. Interaction patterns
 
 - **Forms:** htmx post, form-encoded, to a session-authenticated view (never `/api/`). Success →
