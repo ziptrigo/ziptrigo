@@ -640,7 +640,7 @@ class TestXlsx:
 
     def test_the_files_columns_hold_file_names_not_zip_paths(self, client, auth, three):
         workbook = self.open(get(client, '/export.xlsx', auth))
-        by_number = {row[0].value: row[15].value for row in workbook['Tasks'].iter_rows(min_row=2)}
+        by_number = {row[0].value: row[-1].value for row in workbook['Tasks'].iter_rows(min_row=2)}
         assert by_number == {7001: 'rent.pdf', 7002: 'notes.txt'}
 
     def test_it_is_free_and_stores_nothing(self, client, auth, funded_user, three, fake_storage):

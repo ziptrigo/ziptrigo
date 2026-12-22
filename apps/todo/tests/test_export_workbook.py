@@ -5,10 +5,12 @@ formula)."""
 import io
 import re
 import zipfile
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from openpyxl import load_workbook
+
+from apps.accounts.services.timezones import user_today
 
 from ..models import Label, Priority, Project, Resolution, Section, TaskState
 from ..services.export_workbook import (
@@ -65,6 +67,7 @@ class TestSheets:
             'Priority',
             'Due date',
             'Due time',
+            'Hidden until',
             'Project',
             'Section',
             'Labels',
@@ -129,6 +132,7 @@ class TestTasks:
             'Priority 2',
             datetime(2026, 11, 20),
             time(9, 30),
+            None,
             'Home',
             'Soon',
             'Errands, Urgent',
@@ -167,6 +171,35 @@ class TestTasks:
         assert row[header.index('Created')].is_date
         assert row[header.index('Created')].number_format == 'yyyy-mm-dd hh:mm'
         assert row[header.index('Number')].data_type == 'n'
+
+    def test_hidden_until_is_the_day_a_hidden_task_comes_back(self, user):
+        """The site's own answer (`Task.hidden_day`): the due date wins, a parent counts, and a task
+        that shows has none."""
+        today = user_today(user)
+        soon, later = today + timedelta(days=10), today + timedelta(days=90)
+        parent = make_task(user, number=1, due_date=later, hidden_until=soon)
+        make_task(user, number=2, parent=parent)
+        make_task(user, number=3, due_date=soon, hidden_until=later)
+        make_task(user, number=4, due_date=today, hidden_until=later)
+        make_task(user, number=5, hidden_until=today)
+        make_task(user, number=6, hidden_until=later, completed_at=utc(2026, 11, 2))
+        make_task(user, number=7)
+
+        tasks, _, _ = sheets(user)
+
+        day = datetime(soon.year, soon.month, soon.day)
+        assert column(tasks, 'Hidden until') == [day, day, day, None, None, None, None]
+        assert tasks['I2'].is_date and tasks['I2'].number_format == 'yyyy-mm-dd'
+
+    def test_hidden_until_is_asked_for_the_users_own_today(self, user, freeze_now):
+        user.timezone = 'America/Los_Angeles'
+        user.save()
+        make_task(user, hidden_until=date(2027, 1, 12))
+
+        freeze_now(2027, 1, 12, 7)  # 11 PM on the 11th in Los Angeles
+        assert column(sheets(user)[0], 'Hidden until') == [datetime(2027, 1, 12)]
+        freeze_now(2027, 1, 12, 9)
+        assert column(sheets(user)[0], 'Hidden until') == [None]
 
     def test_created_is_the_users_wall_clock(self, user):
         task = make_task(user)
@@ -361,7 +394,7 @@ class TestNeverAFormula:
         assert column(tasks, 'Project') == ['=1+1']
         assert column(tasks, 'Section') == ['@x']
         assert column(tasks, 'Labels') == ['+y']
-        assert [tasks[f'{col}2'].quotePrefix for col in 'IJK'] == [True, True, True]
+        assert [tasks[f'{col}2'].quotePrefix for col in 'JKL'] == [True, True, True]
 
     def test_ordinary_text_is_untouched(self, user):
         make_task(user, title='1 + 1 = 2', description='a=b -- fine')

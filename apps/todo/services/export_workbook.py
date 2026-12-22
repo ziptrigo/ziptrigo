@@ -6,7 +6,8 @@ column holds file names only (there are no zip paths to name).
 Written with openpyxl's **write-only** mode (rows are streamed to a temp file, never all in memory)
 into any binary file object; the caller copies it on.
 
-- *Tasks*: number, title, description, state, resolution, priority, due date, due time, project,
+- *Tasks*: number, title, description, state, resolution, priority, due date, due time, hidden
+  until (the day a hidden task comes back into the lists; empty while it shows), project,
   section, labels (comma-separated), parent (its number), created, closed, comments (how many) and
   files (one line per file: its path in the zip, plus ` (part N)` when there is more than one zip).
   Every live task created in the range (and up to `as_of`): open, closed and subtasks; never the
@@ -51,7 +52,7 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from apps.accounts.models import User
-from apps.accounts.services.timezones import user_tz
+from apps.accounts.services.timezones import user_today, user_tz
 from apps.core.services.export_names import looks_like_formula
 
 from ..models import Comment, Priority, Resolution, Task, TaskState
@@ -73,6 +74,7 @@ TASK_COLUMNS = (
     ('Priority', 12),
     ('Due date', 12),
     ('Due time', 9),
+    ('Hidden until', 12),
     ('Project', 22),
     ('Section', 22),
     ('Labels', 26),
@@ -238,6 +240,7 @@ def write_workbook(
     """Write the workbook of the user's tasks created in `[start, end)` into `target` (a binary
     file object, which the caller rewinds and copies on)."""
     tz = user_tz(user)
+    today = user_today(user)
     scope = task_scope(user, start, end, as_of)
     # The tasks and comments the files refer to are written whatever happened to them since.
     task_filter = Q(**scope) | Q(id__in=files.task_ids)
@@ -284,9 +287,15 @@ def write_workbook(
             'priority',
             'due_date',
             'due_time',
+            'hidden_until',
+            'deleted_at',
             'project__name',
             'section__name',
             'parent__number',
+            'parent__due_date',
+            'parent__hidden_until',
+            'parent__completed_at',
+            'parent__deleted_at',
             'created_at',
             'completed_at',
         )
@@ -301,13 +310,34 @@ def write_workbook(
         priority,
         due_date,
         due_time,
+        hidden_until,
+        deleted_at,
         project,
         section,
         parent,
+        parent_due,
+        parent_hidden,
+        parent_completed,
+        parent_deleted,
         created_at,
         completed_at,
     ) in task_rows.iterator(chunk_size=1000):
         closed = completed_at is not None
+        # Not saved, never read again: only to ask the one rule for "hidden until" (`hidden_day`).
+        row = Task(
+            due_date=due_date,
+            hidden_until=hidden_until,
+            completed_at=completed_at,
+            deleted_at=deleted_at,
+            parent=None
+            if parent is None
+            else Task(
+                due_date=parent_due,
+                hidden_until=parent_hidden,
+                completed_at=parent_completed,
+                deleted_at=parent_deleted,
+            ),
+        )
         if task_id in files.by_task:
             listed_tasks.add(task_id)
         tasks_sheet.append(
@@ -324,6 +354,7 @@ def write_workbook(
                 _text(tasks_sheet, Priority(priority).label if priority else ''),
                 _moment(tasks_sheet, due_date, DATE_FORMAT),
                 _moment(tasks_sheet, due_time, TIME_FORMAT),
+                _moment(tasks_sheet, row.hidden_day(today), DATE_FORMAT),
                 _text(tasks_sheet, project or ''),
                 _text(tasks_sheet, section or ''),
                 _text(tasks_sheet, ', '.join(labels.get(task_id, ()))),

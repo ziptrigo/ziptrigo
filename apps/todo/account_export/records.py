@@ -26,6 +26,7 @@ from ..models import (
     DefaultView,
     EventChannel,
     EventKind,
+    HideUnit,
     InboundEmail,
     InboundEmailStatus,
     InboxCode,
@@ -47,6 +48,7 @@ from ..models import (
     TodoExport,
 )
 from ..models.recurrence import RecurrenceMode
+from ..services import hiding
 from ..services.accounts import inbox_address
 from .files import current_ref, original_ref
 
@@ -93,6 +95,11 @@ def _recurrence(task: Task) -> dict[str, Any] | None:
     }
 
 
+def _hide(task: Task) -> dict[str, Any] | None:
+    rule = hiding.as_dict(hiding.rule_of(task))
+    return {**rule, 'until': iso(rule['until'])} if rule is not None else None
+
+
 def _tasks(context: registry.ExportContext) -> Iterator[registry.Record]:
     queryset = (
         Task.objects.filter(user=context.user)
@@ -121,6 +128,7 @@ def _tasks(context: registry.ExportContext) -> Iterator[registry.Record]:
             'priority': task.priority,
             'due_date': iso(task.due_date),
             'due_time': iso(task.due_time),
+            'hide': _hide(task),
             'closed_at': iso(task.completed_at),
             # The API's reading: no state while closed; a closed task with no resolution recorded
             # was closed as done.
@@ -402,6 +410,16 @@ TASK_SCHEMA = s.obj(
         'priority': s.integer(description='0 none, 1 highest to 3.'),
         'due_date': s.date(nullable=True),
         'due_time': s.string(nullable=True, description='Your local wall-clock time, HH:MM:SS.'),
+        'hide': s.obj(
+            {
+                'amount': s.integer(nullable=True),
+                'unit': s.string(nullable=True, enum=_choices(HideUnit)),
+                'until': s.date(nullable=True),
+            },
+            nullable=True,
+            description='How it is kept out of the lists: `amount` `unit`s before it is due, or '
+            'until a day. It shows from its due date on either way.',
+        ),
         'closed_at': s.datetime(
             nullable=True, description="When it was closed (as Done or as Won't do)."
         ),

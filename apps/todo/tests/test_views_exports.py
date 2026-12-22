@@ -539,7 +539,7 @@ class TestXlsx:
 
     def test_the_files_columns_hold_file_names_not_zip_paths(self, web, three):
         workbook = self.open(web.get(reverse(self.URL)))
-        by_number = {row[0].value: row[15].value for row in workbook['Tasks'].iter_rows(min_row=2)}
+        by_number = {row[0].value: row[-1].value for row in workbook['Tasks'].iter_rows(min_row=2)}
         assert by_number == {7001: 'rent.pdf', 7002: 'notes.txt'}
         [comment] = list(workbook['Comments'].iter_rows(min_row=2))
         assert comment[4].value == 'proof attached' and comment[5].value == 'proof.png'

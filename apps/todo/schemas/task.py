@@ -28,6 +28,9 @@ SettableState = Annotated[
 ResolutionChoice = Annotated[str, Field(json_schema_extra={'enum': ['done', 'wont_do']})]
 SubtaskChoice = Annotated[str, Field(json_schema_extra={'enum': ['done', 'wont_do', 'leave']})]
 
+HideUnitName = Literal['day', 'week', 'month']
+HideUnitChoice = Annotated[str, Field(json_schema_extra={'enum': ['day', 'week', 'month']})]
+
 #: A title is refused over `TITLE_MAX` before anything else is done with it (the AI reading in
 #: particular); a 422.
 Title = Annotated[str, Field(max_length=TITLE_MAX)]
@@ -71,6 +74,29 @@ class TaskRefSchema(Schema):
     trashed: bool = Field(description='In the Trash.')
 
 
+class TaskHideSchema(Schema):
+    """How a task is kept out of the lists until a later day: `amount` `unit`s before it is due
+    (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
+    hidden the same way), or until the day `until` (`amount` and `unit` are `null`; for this task
+    only). What was chosen, not whether the task is hidden now: that is `hidden_until`."""
+
+    amount: int | None
+    unit: HideUnitName | None
+    until: date | None
+
+
+class TaskHideRuleSchema(Schema):
+    """`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it's due; 1 to 365 of
+    `day`, `week` or `month`) or `{"until": "2027-01-12"}` (a day), one or the other. The `null`s of
+    `TaskHideSchema` are accepted, so the value read may be sent back."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    amount: int | None = None
+    unit: HideUnitChoice | None = None
+    until: date | None = None
+
+
 class TaskSchema(Schema):
     """One task, as every task endpoint returns it.
 
@@ -111,6 +137,17 @@ class TaskSchema(Schema):
     due_date: date | None
     due_time: time | None
     due_at: datetime | None
+    hide: TaskHideSchema | None = Field(
+        description='The hide rule set on this task; `null` when it has none. Whether the task is '
+        'hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its '
+        'own, and a rule whose day has passed hides nothing.'
+    )
+    hidden_until: date | None = Field(
+        description="The day the task comes back into the lists, in the owner's time zone; `null` "
+        'while it shows. A task shows from its due date on whatever `hide` says, and a subtask is '
+        'hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see '
+        '`include_hidden`). A hidden task is still open and its reminders are still sent.'
+    )
     closed_at: datetime | None = Field(
         description="When the task was closed (as Done or as Won't do); `null` while it is open."
     )
@@ -321,13 +358,20 @@ class TaskCreateSchema(Schema):
         description='The id of a section of that project (a 400 `section: Unknown section.` for '
         'any other, and without a `project`). The task goes to the end of it.',
     )
+    hide: TaskHideRuleSchema | None = Field(
+        default=None,
+        description='Keeps the task out of the lists until a later day. A 400 `hide: ...` for a '
+        'task due today or earlier, an `amount` with no due date, and an `until` that is not after '
+        'today or is after the due date. With `parse_title` the date read from the title counts, '
+        'so such a refusal can come after the title was read.',
+    )
 
 
 class TaskUpdateSchema(Schema):
     """Body for `PATCH /tasks/{number}`. Every field is optional and only the ones present are
     applied; an explicit `null` **clears** the field (`description` to empty, `priority` to none,
     `due_date` and `due_time`, `labels` to no labels, `parent` to a top-level task, `rrule` to
-    stop repeating). A `title` cannot be empty, so `null` there is a 400.
+    stop repeating, `hide` to show the task). A `title` cannot be empty, so `null` there is a 400.
 
     `state` sets an open task's state: `todo`, `in_progress` or `on_hold` (a 400 for anything else,
     and for a closed task: reopen it first; it cannot be `null`). `blocked_by` **replaces** the set
@@ -379,6 +423,13 @@ class TaskUpdateSchema(Schema):
         'sent with it), at the end of it; `null` takes it out of its section. A 400 for a section '
         'of another project, for a subtask, and for a change inside an archived project. The '
         'section the task already has is a no-op.',
+    )
+    hide: TaskHideRuleSchema | None = Field(
+        default=None,
+        description='Hides the task from the lists until a later day; `null` shows it again. '
+        'Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has '
+        'is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and '
+        'clearing the date removes that rule.',
     )
 
 

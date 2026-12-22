@@ -19,7 +19,7 @@ attachments and storage billing (#184), the "Add tasks by email" settings (#186)
   without the marks (TODO-82);
 - the **Write / Preview** switch of the description editor and the comment forms, rendered by the server with the
   task references the saved text gets (issue #436, TODO-93);
-- hiding a task until a day (issue #473, TODO-94): the dialog of a row, the Hide control of quick add and the task page, the
+- hiding a task until a day (issue #473, TODO-94; its API, CLI and spreadsheet column, TODO-95): the dialog of a row, the Hide control of quick add and the task page, the
   "N hidden" switch of All and of a project, repeats, subtasks, search and saved filters;
 - the task page `/todo/<number>/`: inline title edit, the Markdown description (checklists, `#1234` references,
   links), Complete, Close as won't do, the state chip, Postpone, Move to trash, Restore, Delete forever, then the details (the "Or type a date" box, due
@@ -1430,7 +1430,7 @@ export is ready when its page opens.
 | 2 | Look at the page. | Heading **Export**; a green **Ready** pill, "N files, <size>, in 1 zip file . asked for <date, time>"; "Available to download until **<date in 30 days>**, then it is deleted."; one row `task-files-<YYYY-MM-DD>.zip` (the date is the day the export was asked for **in the account's time zone**: set the account to a zone behind UTC, such as Pacific, and ask for it in the evening there, and it is still that day, not the UTC one) with "N files, with tasks.xlsx" and a **Download** button; "Charged 3N credits."; **Delete**. The sidebar of To-do is still there, **Settings** highlighted. |
 | 3 | `/billing/credits/`. | Balance `B0 - 3N`; the newest row is a Spend "To-do export: N files" for 3N, source To-do. |
 | 4 | Click **Download**, open the zip. | `WSA/<number> - <title>/<file>` for the project task's own files, `WSA/<number> - <title>/comments/<file>` for its comment's, `No project/<number> - <title>/<file>` for the other task, and `tasks.xlsx` at the root. The task in the Trash and its file are absent. Every file's bytes equal the attachment's. |
-| 5 | Open `tasks.xlsx`. | Two sheets, **Tasks** and **Comments**, header row bold and frozen. **Tasks**: number, title, description, state, resolution, priority, due date, due time, project, section, labels, parent, created, closed, comments, files -- one row for every live task created in the range, **including ones with no file, closed ones and subtasks**, not the trashed one; the dates are real dates in the account's time zone; **Files** has one line per file, its path in the zip. **Comments**: task number, task title, created, edited, comment, files; no deleted comment. |
+| 5 | Open `tasks.xlsx`. | Two sheets, **Tasks** and **Comments**, header row bold and frozen. **Tasks**: number, title, description, state, resolution, priority, due date, due time, hidden until, project, section, labels, parent, created, closed, comments, files -- one row for every live task created in the range, **including ones with no file, closed ones and subtasks**, not the trashed one; the dates are real dates in the account's time zone; **Files** has one line per file, its path in the zip. **Comments**: task number, task title, created, edited, comment, files; no deleted comment. |
 | 6 | Add a task titled `=1+1` with a comment `@SUM(1,1)`, export again (delete the first export first) and open the workbook. | The two cells show the text exactly as typed (`=1+1`, `@SUM(1,1)`), **no visible apostrophe**: they are text cells with the quote-prefix style (select one: the formula bar shows the text, and a spreadsheet that edits it keeps it text), nothing is a formula. |
 | 7 | Open the bell, then `/todo/exports/`. | "Your to-do export is ready": "N files in 1 zip file. Available until <date>." opening the export's page. The list shows it with its date, "N files . size . 1 zip file . until <date>", a **Ready** pill and **Open**. |
 | 8 | Delete the export on its page (a confirmation first). | "The export was deleted."; it is gone from the list and its page is a 404; no refund. |
@@ -1722,7 +1722,7 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Read `todo/tasks.json`. | One object per task by number: `id`, `number`, `title` (your Markdown as typed), `description`, `priority`, `due_date`, `due_time` (`HH:MM:SS`, your local time), `closed_at`, `state`, `resolution`, `deleted_at`, `source`, `email_from`, `email_from_authenticated`, `parent`, `labels` (names), `label_ids`, `project_id`, `project`, `section_id`, `section`, `recurrence`, `recurrence_anchor`, `blocked_by`, the four `*position` columns, `charged_credits`, `unpaid`, `created_at`, `updated_at`. |
+| 1 | Read `todo/tasks.json`. | One object per task by number: `id`, `number`, `title` (your Markdown as typed), `description`, `priority`, `due_date`, `due_time` (`HH:MM:SS`, your local time), `hide` (`{"amount": 1, "unit": "month", "until": null}` or `{"amount": null, "unit": null, "until": "2027-01-12"}` for a hidden task, else `null`), `closed_at`, `state`, `resolution`, `deleted_at`, `source`, `email_from`, `email_from_authenticated`, `parent`, `labels` (names), `label_ids`, `project_id`, `project`, `section_id`, `section`, `recurrence`, `recurrence_anchor`, `blocked_by`, the four `*position` columns, `charged_credits`, `unpaid`, `created_at`, `updated_at`. |
 | 2 | Check the states. | An open task has its `state` (`todo`, `in_progress`, `on_hold`, `blocked`) and `resolution: null`; a closed one has `state: null`, `closed_at` and `resolution` `done` or `wont_do`; the one in the Trash has a `deleted_at`. A subtask has its parent's **number** in `parent`; `blocked_by` lists the numbers of the tasks that block it (closed ones too). |
 | 3 | The repeating task. | `recurrence` is `{"id", "rrule": "FREQ=MONTHLY;BYMONTHDAY=1", "mode": "fixed", "anchor_date", "anchor_day", "ended_at", "occurrences_created"}`; every occurrence has it. |
 | 4 | Read `todo/comments.json`. | Each comment: `task` (number), `body`, `created_at`, `edited_at`, `deleted_at`, `revision_count`, **`revisions`** (`[{"body", "replaced_at"}]`, oldest first: the text before each edit) and `attachment_ids`. The deleted comment is there, with its text and `deleted_at`. |
@@ -1811,6 +1811,21 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 18 | Tick it, choose **Priority: No priority** and clear the text; **Save as filter** `Far`. Untick the box on the filter's page and **Update filter**. | The summary ends "including hidden" and the sidebar count includes the hidden tasks; after the update neither does. A filter saved before this feature leaves hidden tasks out. |
 | 19 | Run step 1's request by script for `/todo/<BROKE_N>/hide/`. | 404. |
 | 20 | Repeat steps 1 and 9 on a phone-sized window and in dark mode. | The dialog and the Hide popover fit the screen and are readable; nothing scrolls sideways. |
+
+### TODO-95 Hiding a task through the API, the CLI and in the spreadsheet (issue #473)
+
+**Preconditions:** TODO-55's JWT for `qa.user@example.com` and `inv todo login local qa.user@example.com`; no open task titled `Api tires`. `<D>` is a date 6 months from today, `<D-1m>` a month before it.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | `POST /api/todo/tasks` `{"title": "Api tires", "due_date": "<D>", "hide": {"amount": 1, "unit": "month"}}`. | 201; `hide` is `{"amount": 1, "unit": "month", "until": null}` and `hidden_until` is `<D-1m>`. All on the website does not list it and counts it in "N hidden". |
+| 2 | `GET /api/todo/tasks`, `?include_hidden=true`, `?q=tires`, `?q=tires&include_hidden=false`. | It is missing, listed, listed, missing. |
+| 3 | `PATCH` it with the `hide` just read; with `{"due_date": "<D + 1 month>"}`; with `{"hide": {"until": "<tomorrow>"}}`; with `{"hide": null}`. | Unchanged; `hidden_until` a month later; `hide.until` and `hidden_until` tomorrow; both `null`. |
+| 4 | `PATCH` it with `{"hide": {}}`, `{"hide": {"until": "<today>"}}`, `{"hide": {"amount": 1, "unit": "day", "until": "<D>"}}`, `{"hide": {"amount": 2, "unit": "days"}}`, `{"hide": {"days": 5}}`. | 400 `hide: Choose a date.`, `hide: Choose a day after today.`, `hide: Send either until, or amount with unit, not both.`, `hide: Use day, week or month as the unit.`; the unknown key is a 422. |
+| 5 | `GET /api/todo/tasks/<n>/activity`. | Entries of kind `hide`, channel `api`: "Hidden until 1 month before it's due (...)", "Hidden until ...", "Shown in the lists again". |
+| 6 | `inv todo edit local <n> --hide-before "2 weeks"`, `get local <n>`, `list local`, `list local --include-hidden`. | "Updated ... [Hidden until <date>]"; `Hidden: until <date> (2 weeks before it's due)`; not listed; listed with "Hidden until <date>" in the State column. |
+| 7 | `inv todo add local Api garden --no-parse --hide-for "5 days"`; `edit local <n> --show`; `edit local <n> --hide-for 1y`; `edit local <n> --hide-before 1m --show`. | The new task is hidden until today + 5 days; the first one shows again; both last ones are usage errors that change nothing. |
+| 8 | Hide `Api tires` again and download **Export XLSX** (account page, Apps, To-do, all dates). | The Tasks sheet has **Hidden until** after Due time: a real date for the two hidden tasks, empty for the others. |
 
 ## Out of scope
 
