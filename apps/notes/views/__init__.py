@@ -1,4 +1,11 @@
-from .encrypted import encrypted_new, encrypted_password, encrypted_save, note_encrypt
+from .encrypted import (
+    encrypted_new,
+    encrypted_password,
+    encrypted_save,
+    encrypted_share,
+    note_encrypt,
+)
+from .encrypted_public import shared_open
 from .filters import (
     filter_counts_view,
     filter_delete,
@@ -59,6 +66,7 @@ __all__ = [
     'encrypted_new',
     'encrypted_password',
     'encrypted_save',
+    'encrypted_share',
     'filter_counts_view',
     'filter_delete',
     'filter_page',
@@ -109,6 +117,7 @@ __all__ = [
     'shared_duplicate',
     'shared_edit',
     'shared_image',
+    'shared_open',
     'shared_page',
     'shared_preview',
     'shared_raw',

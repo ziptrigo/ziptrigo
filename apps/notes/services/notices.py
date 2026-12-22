@@ -23,6 +23,8 @@ LOCKED_KEY_PREFIX = 'note_locked:'
 WARNING_KEY = 'notes_renewal_warning'
 #: `Notification.key` of the "edited through a shared link" notice is this plus the note's id.
 EDITED_KEY_PREFIX = 'note_edited:'
+#: `Notification.key` of the "opened for the last time" notice is this plus the link's id.
+OPENED_KEY_PREFIX = 'note_opened:'
 #: The part of a note's title that goes into a notice, an email or a ledger line.
 TITLE_CUT = 60
 
@@ -122,3 +124,34 @@ def notify_edited(user: User, note_id: UUID, title: str) -> None:
             )
     except Exception:
         logger.exception('Could not notify user %s that note %s was edited', user.pk, note_id)
+
+
+def opened_key(link_id: UUID | str) -> str:
+    return f'{OPENED_KEY_PREFIX}{link_id}'
+
+
+def notify_opened(user: User, link_id: UUID, note_id: UUID | None, title: str, label: str) -> None:
+    """Tell the owner a link of an encrypted note was opened for the last time (key
+    `note_opened:<link id>`); `note_id` is `None` when that deleted the note. Nothing for an account
+    that can't sign in."""
+    if not can_notify(user):
+        return
+    through = f'the link for {label}' if label else 'its share link'
+    try:
+        with transaction.atomic():
+            notifications.notify(
+                user,
+                source=SOURCE,
+                title=f'Your encrypted note "{title[:TITLE_CUT]}" was opened'
+                + (' and deleted' if note_id is None else ''),
+                body=f'It was opened for the last time through {through}. '
+                + (
+                    'As you chose, the note is now deleted for good.'
+                    if note_id is None
+                    else 'The link no longer works; you still have the note.'
+                ),
+                url=reverse('notes:note', args=[note_id]) if note_id else reverse('notes:list'),
+                key=opened_key(link_id),
+            )
+    except Exception:
+        logger.exception('Could not notify user %s that link %s was opened', user.pk, link_id)

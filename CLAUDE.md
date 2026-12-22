@@ -9859,7 +9859,7 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
   `ProductApp(label='notes', name='Notes', url_name='notes:list', icon='fas fa-note-sticky')`; the product
   lists in `apps/core/tests/test_products.py`, `apps/accounts/tests/unit/test_app_preferences.py` and
   `tests_e2e/test_app_preferences.py` gained `notes`.
-- **Jobs** (registered in `ready()`, each with a `description`): `notes.purge_trash` (daily, lease 1 h)
+- **Jobs** (registered in `ready()`, each with a `description`): `notes.erase_link_keys` (daily, see "Encryption"), `notes.purge_trash` (daily, lease 1 h)
   calls `services.notes.purge_trash`; `notes.renew` (daily, lease 1 h, `jobs.renew`) runs the three
   renewal steps below; `notes.purge_report_ips` (daily, lease 1 h) nulls the IP of reports older than 90 days
   (see "Sharing, reports and takedown"). The four of the images (`notes.meter_storage`,
@@ -10373,8 +10373,8 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
 
 #### Encryption
 
-Issue #468, encrypted notes, **in progress** (the plan is the comment on the issue): the owner can make, open, edit and re-password one and
-encrypt a note they have; **sharing one, and the text in the API, the CLI and Android, come later**. `static/notes/js/note_crypto.js`
+Issue #468, encrypted notes, **in progress** (the plan is the comment on the issue): the owner can make, open, edit, re-password and share one and
+encrypt a note they have; **the text in the API, the CLI and Android comes later**. `static/notes/js/note_crypto.js`
 (`window.NoteCrypto`, a classic script; its header is the long version) encrypts and decrypts with the browser's WebCrypto; **the server only
 stores what it returns and never receives a password or the text**.
 
@@ -10400,7 +10400,7 @@ stores what it returns and never receives a password or the text**.
   only thing the server can check. `create_note(encryption=)`, `save_note(encrypted=)` (same versions, conflicts and coalescing),
   `services/encryption.py`: `encrypt_note` (one transaction: empties the text and search copy, **deletes every version, revokes every link**;
   refused with images, an upload in progress included, or when the note changed since the page opened) and `change_password` (replaces only `wrapped_key`; not an
-  edit). There is no way back to a readable note. What such a note can't do (readable text, a copy, a share link, an image) is
+  edit). There is no way back to a readable note. What such a note can't do (readable text, a copy, a share link of the ordinary kind, an image) is
   `guards.require_not_encrypted`, `NoteEncryptedError`, decided again under the lock; the API answers 409.
 - **Pages** (`views/encrypted.py`, `templates/notes/encrypted/`, `static/notes/js/encrypted_note.js`), all on the secure layout with the Notes sidebar
   (`static_page` leaves out its htmx and Alpine parts): `notes:new-encrypted`, `notes:encrypt`, and `notes:note` and `notes:history-version`, which answer
@@ -10408,12 +10408,28 @@ stores what it returns and never receives a password or the text**.
   decrypts again what it is about to store before sending it. The note closes on **Close note**, on leaving and on return from the browser's cache.
   **Never give a `name` to a field that holds a password or the text** (a form sent without the script would carry it), never put
   either in a request, and show text with `textContent`. A tag is `{% tag_chip_plain %}` there (no `style` attribute).
+- **Share links** (`services/encrypted_links.py`, `views/encrypted_public.py`, `encrypted/shared.html`, `static/notes/js/encrypted_shared.js`, migration
+  `0008_encrypted_links`). Read-only, each with **its own password**, shown once; default 7 days and one opening. They are made on the opened note's page
+  (`notes:encrypted-share`), never by `links.create_link` or the API. The browser sends the note's key wrapped with the link's password and an access
+  token derived from it; `ShareLink.wrapped_key` and `access_hash` (SHA-256 of the token) store them, with a check constraint (both or neither, read-only, no
+  `password_hash`).
+  - *Visitor*: `/n/<code>` gets only the password's salt and rounds, not the title, and **uses nothing up**; `POST /n/<code>/open` `{token}` hands over the encrypted
+    text and the wrapped key, once the token matches (404 dead link, 422 wrong, 429; the limits are the link passwords', through `passwords.attempt`). `open_link` decides
+    everything again under the locks and counts, so of two last openings one succeeds. **Every other `/n/<code>/...` route answers such a link as
+    a dead one**, since `links.is_available` is false for an encrypted note (`encrypted_links.is_openable` is its counterpart).
+  - *The last opening* (`max_views`) ends the link, or deletes the note too, skipping the Trash (`deletes_note`), and leaves an in-app notice
+    (key `note_opened:<link id>`). An opening is counted when the answer is sent: one lost on the way is still used.
+  - **The key and the token's hash are erased as soon as a link is dead**: at once when revoked or used up, by the daily `notes.erase_link_keys` job when expired.
+    A new way for a link to die has to do it too.
+  - Changing the owner's password leaves the links alone; a link opens the note as it is now. Reporting works, on a page of its own in a new tab (leaving would lose
+    a note that opens once), and for a day after the last opening (`is_reportable`).
+  - `encrypted_common.js` (`EncryptedPage`) is what the owner's and the visitor's scripts share.
 - **Generated passwords**: `static/notes/js/passphrase.js`, five of EFF's 7,776 words (about 64 bits); a typed one needs 12 characters. The share links' own
   generator (`link_password.js`, 256 words) is for passwords the server checks, and must not be used here.
 - **Elsewhere**: a key icon and "Encrypted" (never a padlock: that is an unpaid renewal), search finds titles only, the API and CLI say `encrypted`
   and send no text, the admin shows neither the text nor the key and refuses lookups on them, "Download your data" has both (`notes.json`).
-- **Tests**: `tests/test_encrypted_notes.py` (after encrypting, no column of any table holds the text), `encryption_support.py`, the Playwright
-  `tests_e2e/test_encrypted_notes.py` (no request carries the text or a password); AI cases NOTES-47 to NOTES-49, ADM-84.
+- **Tests**: `tests/test_encrypted_notes.py` (after encrypting, no column of any table holds the text), `test_encrypted_links.py`, `encryption_support.py`, the Playwright
+  `tests_e2e/test_encrypted_notes.py` (no request carries the text or a password); AI cases NOTES-47 to NOTES-51, ADM-84, ADM-85, NOTIF-45.
 
 #### Images
 

@@ -34,6 +34,8 @@
 @source "../../notes/templates/notes/partials/sidebar_filters.html";
 /* `{% tag_chip_plain %}`. */
 @source "../../notes/templatetags/notes_ui.py";
+/* The classes of the report form's fields. */
+@source "../../notes/forms/report.py";
 
 /* `darkMode: 'class'`. */
 @custom-variant dark (&:is(.dark *));

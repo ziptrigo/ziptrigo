@@ -1,0 +1,14 @@
+{% comment %} "Report this note" as a plain form. Needs `link`, `report_form` and maybe `target`. {% endcomment %}
+<form method="post" action="{% url 'n:report' link.code %}"{% if target %} target="{{ target }}" rel="noopener"{% endif %} class="mt-3 max-w-lg space-y-3 text-sm">
+    {% csrf_token %}
+    {% for message in report_form.non_field_errors %}<p role="alert" class="text-red-600 dark:text-red-400">{{ message }}</p>{% endfor %}
+    {% for field in report_form %}
+    <div>
+        <label for="{{ field.id_for_label }}" class="mb-1 block font-medium">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<span class="block text-xs text-gray-500 dark:text-gray-400">{{ field.help_text }}</span>{% endif %}
+        {% for message in field.errors %}<p role="alert" class="text-red-600 dark:text-red-400">{{ message }}</p>{% endfor %}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Submit report</button>
+</form>

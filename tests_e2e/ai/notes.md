@@ -975,6 +975,41 @@ image (NOTES-35); Visitor (no session) in a private window.
 | 2 | `PATCH` it with a `content`; `POST .../duplicate`; `POST .../links`. | A 409 each, saying the note is encrypted. A `PATCH` of the `title` works. |
 | 3 | `inv notes get <env> <id> > x.md; echo $?` and `inv notes download <env> <id>`. | "This note is encrypted: open it on the website with its password to read it." and exit code 1; no file is written by `download`. |
 
+### NOTES-50 Share an encrypted note by link
+
+**Purpose:** the link has a password of its own, opens once, and shows nothing before the right password (issue #468).
+**Preconditions:** `Office Wi-Fi` of NOTES-47, opened with its password, in Context A; a visitor in a private window (Context B), both with the Network panel open.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | **Share**. | "Share this encrypted note", five random words as the link's password, **Expires** "In 7 days", **Times it can be opened** "Once", and "After the last time" with "The link stops working" chosen. |
+| 2 | Choose "No limit", then "Once" again; password `short`, **Create link**. | "After the last time" goes and comes back; "Use at least 12 characters for the password, or generate one." |
+| 3 | Label `Dana`, **Generate**, **Create link**. | "Link created for Dana" with the link `LINK_X` and the password `PW_X`, each with a copy button, "This is the only time you see this password." and "Expires ..., Can be opened once, then the link stops working". The request has neither `PW_X` nor the text. |
+| 4 | **Done**, then look at **Share links**. | The note is still open; the list has `Dana`, the address and its terms, never the password. |
+| 5 | B: open `LINK_X`, reload it twice, look at the page source. | "Encrypted note", "You can open this note once."; no title and no encrypted text in the source. No request goes to another site. |
+| 6 | B: the owner's password `PW`, then `LINK_X/raw` and `LINK_X/download`. | "That password does not open this note. This try did not count as opening it."; both addresses are the neutral **This note isn't available** page. |
+| 7 | B: `PW_X`. | The title and the exact text; "This link has now been used up. Copy what you need ..."; **Copy note** and **Download** (`office-wi-fi.txt`) work. The request carries a `token`, not `PW_X`. |
+| 8 | B: **Report this note**, a reason, **Submit report**. | A new tab says "Thank you, your report has been submitted."; the note stays in the first. |
+| 9 | B: reload the note. | The browser asks first; then the neutral page. |
+| 10 | A: reload the note. | `Dana` is **Used up**, "Opened 1 of 1 time". The bell has the notice of NOTIF-45. |
+| 11 | A, signed in, opens a new link of their own. | "This is your own link. Opening the note here counts like anyone else opening it." |
+| 12 | The share form and the visitor's page at 375 px wide and in dark mode. | Nothing overflows; the text is readable. |
+
+### NOTES-51 Links of an encrypted note: revoke, expiry, password change, delete the note
+
+**Purpose:** a link that ended opens nothing, and nothing usable is left of it (issue #468).
+**Preconditions:** NOTES-50.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Make a link with "No limit" and "Never"; open it twice as the visitor. | Both work; the list says "Opened 2 times". |
+| 2 | Change the note's own password; open the link again. | The link still opens with its own password. |
+| 3 | **Revoke...**, **Revoke this link**. | "Link revoked."; the visitor gets the neutral page. |
+| 4 | Make a link; `python tests_e2e/ai/manage.py shell -c "from django.utils import timezone; from apps.notes.models import *; l=ShareLink.objects.latest('created_at'); l.expires_at=timezone.now(); l.save(); from apps.notes.jobs import erase_link_keys; erase_link_keys(); print([(x.wrapped_key, x.access_hash) for x in ShareLink.objects.filter(note=l.note)])"` | Every link prints `(None, '')`; the last one is **Expired** in the list and the neutral page for the visitor. |
+| 5 | Open the page of a link that opens once in two private windows, enter the password in both, submit both. | One shows the note; the other goes to the neutral page. |
+| 6 | An encrypted note `Burn me`: share it with "Delete the note too"; the visitor opens it. | The text and "The note itself has been deleted."; for the owner `Burn me` is in neither Notes nor the Trash. |
+| 7 | `GET` and `PATCH /api/notes/notes/<id>/links[/<link>]` for a link of `Office Wi-Fi`, then `DELETE` it. | It is listed with `password_protected: true` and no key; changing it is a 409; deleting it revokes it (204). |
+
 ## Out of scope
 
 - **Rate limits over the API** (switched off on this server): the budgets are the website's and are unit-tested

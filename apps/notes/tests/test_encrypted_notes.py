@@ -313,7 +313,7 @@ class TestEncryptingANote:
         with pytest.raises(ValidationError):
             self.encrypt(note)
 
-    def test_a_link_that_survived_would_not_work_either(self, funded_user):
+    def test_a_link_made_for_a_readable_note_never_serves_an_encrypted_one(self, funded_user):
         note = make_encrypted(funded_user)
         assert links.get_available(make_link(note).code) is None
 
@@ -348,7 +348,7 @@ class TestPages:
         html = web.get(reverse('notes:note', args=[note.pk])).content.decode()
         text, key = stored(note)
         assert text['ct'] in html and key['ct'] in html
-        for absent in ('Duplicate', 'Download', 'Share', 'notes:edit'):
+        for absent in ('Duplicate', 'Download', 'notes:edit'):
             assert absent not in html
 
     def test_a_normal_note_offers_to_be_encrypted_unless_read_only(self, web, funded_user):

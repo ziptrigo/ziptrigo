@@ -158,6 +158,9 @@ class TestEveryRouteAsksFirst:
             'unlock': lambda **h: visitor.post(
                 public('unlock', link.code), {'password': 'no'}, **h
             ),
+            'open': lambda **h: visitor.post(
+                public('open', link.code), '{"token": "x"}', content_type='application/json', **h
+            ),
             'image': lambda **h: visitor.get(public('image', link.code, image.pk), **h),
         }
 

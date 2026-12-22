@@ -1,6 +1,7 @@
 from ..limits import MAX_SAVED_FILTERS
 from . import (
     billing,
+    encrypted_links,
     encryption,
     envelopes,
     filters,
@@ -102,6 +103,7 @@ __all__ = [
     'trashed_notes',
     'MAX_SAVED_FILTERS',
     'billing',
+    'encrypted_links',
     'encryption',
     'envelopes',
     'filters',

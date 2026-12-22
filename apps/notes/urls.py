@@ -32,6 +32,7 @@ urlpatterns = [
     path('<uuid:note_id>/edit/', views.note_edit, name='edit'),
     path('<uuid:note_id>/encrypt/', views.note_encrypt, name='encrypt'),
     path('<uuid:note_id>/encrypted/save/', views.encrypted_save, name='encrypted-save'),
+    path('<uuid:note_id>/encrypted/share/', views.encrypted_share, name='encrypted-share'),
     path(
         '<uuid:note_id>/encrypted/password/',
         views.encrypted_password,

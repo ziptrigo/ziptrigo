@@ -1,11 +1,11 @@
 {% extends 'notes/encrypted/layout.html' %}
-{% load core_ui notes_ui %}
+{% load core_ui datetime_format local_time notes_ui %}
 
 {% block title %}{{ note.title }} - Notes - ZipTrigo{% endblock %}
 
 {% block encrypted_content %}
 <div data-page="note" data-content="{{ encrypted_json }}" data-key="{{ key_json }}" data-version="{{ note.version }}" data-title="{{ note.title }}"
-     data-save-url="{% url 'notes:encrypted-save' note.pk %}" data-password-url="{% url 'notes:encrypted-password' note.pk %}">
+     data-save-url="{% url 'notes:encrypted-save' note.pk %}" data-password-url="{% url 'notes:encrypted-password' note.pk %}" data-share-url="{% url 'notes:encrypted-share' note.pk %}">
 {% csrf_token %}
 <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
     <h1 id="note-title" class="min-w-0 break-words text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">{{ note.title }}</h1>
@@ -36,6 +36,7 @@
 <section data-state="open" hidden aria-label="The note">
     <div class="mb-4 flex flex-wrap items-center gap-2">
         {% if can_edit %}<button type="button" data-action="edit" class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50"><i class="fas fa-pen mr-2" aria-hidden="true"></i>Edit</button>{% endif %}
+        {% if can_edit %}<button type="button" data-action="share" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-share-nodes mr-2" aria-hidden="true"></i>Share</button>{% endif %}
         <button type="button" data-action="copy" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-copy mr-2" aria-hidden="true"></i><span aria-live="polite">Copy</span></button>
         {% if can_edit %}<button type="button" data-action="password" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-key mr-2" aria-hidden="true"></i>Change password</button>{% endif %}
     </div>
@@ -76,7 +77,7 @@
 <form data-state="password" id="password-form" hidden autocomplete="off" novalidate class="space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
     <div>
         <h2 class="text-lg font-semibold">Change your password for this note</h2>
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">The text stays the same. A backup made before today still opens with the old password.</p>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">The text and the share links' own passwords stay the same. A backup made before today still opens with the old password.</p>
     </div>
     <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
     <input type="text" autocomplete="username" value="Note: {{ note.title }}" readonly tabindex="-1" aria-hidden="true" class="sr-only">
@@ -88,7 +89,109 @@
         <button type="submit" data-submit data-busy="Changing..." class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Change password</button>
     </div>
 </form>
+
+<form data-state="share" id="share-form" hidden autocomplete="off" novalidate class="space-y-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+    <div>
+        <h2 class="text-lg font-semibold">Share this encrypted note</h2>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Whoever has the link and its password can read the note, without signing in. They can't change it.</p>
+    </div>
+    <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
+    <div>
+        <label for="share-label" class="mb-1 block text-sm font-medium">Label (optional)</label>
+        <input id="share-label" type="text" maxlength="100" autocomplete="off" placeholder="Who is it for?" aria-describedby="share-label-help" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
+        <p id="share-label-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Only you see it. It is not encrypted.</p>
+    </div>
+    {% include 'notes/encrypted/_password.html' with input_id='share-password' label='Password for this link' new=True help="Different from yours, so you never give yours away. At least 12 characters if you type your own." only %}
+    <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+            <label for="share-expiry" class="mb-1 block text-sm font-medium">Expires</label>
+            <select id="share-expiry" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
+                <option value="1">Tomorrow</option>
+                <option value="7" selected>In 7 days</option>
+                <option value="30">In 30 days</option>
+                <option value="">Never</option>
+            </select>
+        </div>
+        <div>
+            <label for="share-views" class="mb-1 block text-sm font-medium">Times it can be opened</label>
+            <select id="share-views" aria-describedby="share-views-help" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
+                <option value="1" selected>Once</option>
+                <option value="3">3 times</option>
+                <option value="10">10 times</option>
+                <option value="">No limit</option>
+            </select>
+            <p id="share-views-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Counted when the right password is entered, not when the link is opened.</p>
+        </div>
+    </div>
+    <fieldset id="share-after">
+        <legend class="mb-1 block text-sm font-medium">After the last time</legend>
+        <div class="grid gap-3 sm:grid-cols-2 text-sm">
+            <label class="flex gap-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3"><input type="radio" id="share-after-link" name="after" checked class="mt-0.5 accent-sage-500"><span><span class="font-medium">The link stops working</span><br><span class="text-gray-600 dark:text-gray-400">You keep the note.</span></span></label>
+            <label class="flex gap-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3"><input type="radio" id="share-after-note" name="after" class="mt-0.5 accent-sage-500"><span><span class="font-medium">Delete the note too</span><br><span class="text-gray-600 dark:text-gray-400">It skips the Trash and can't be restored, even if their connection fails while it opens.</span></span></label>
+        </div>
+    </fieldset>
+    <div class="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" data-action="cancel-share" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</button>
+        <button type="submit" data-submit data-busy="Creating..." class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Create link</button>
+    </div>
+</form>
+
+<section data-state="shared" hidden aria-labelledby="shared-heading" class="space-y-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+    <div>
+        <h2 id="shared-heading" tabindex="-1" class="text-lg font-semibold"></h2>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Send the link and the password in different ways, for example the link by email and the password by phone.</p>
+    </div>
+    <div>
+        <p class="mb-1 text-sm font-medium">1. The link</p>
+        <div class="flex flex-wrap items-center gap-2"><code id="shared-link" class="min-w-0 break-all rounded-lg bg-gray-50 dark:bg-gray-900 px-2 py-1 font-mono text-sm"></code>
+            <button type="button" data-action="copy-link" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-copy mr-2" aria-hidden="true"></i><span aria-live="polite">Copy link</span></button></div>
+    </div>
+    <div>
+        <p class="mb-1 text-sm font-medium">2. The password</p>
+        <div class="flex flex-wrap items-center gap-2"><code id="shared-password" translate="no" class="min-w-0 break-all rounded-lg bg-gray-50 dark:bg-gray-900 px-2 py-1 font-mono text-sm"></code>
+            <button type="button" data-action="copy-link-password" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-copy mr-2" aria-hidden="true"></i><span aria-live="polite">Copy password</span></button></div>
+    </div>
+    <p class="text-sm"><span class="font-medium">This is the only time you see this password.</span> If it gets lost, revoke the link and make another.</p>
+    <p id="shared-terms" class="text-xs text-gray-600 dark:text-gray-400"></p>
+    <div class="flex justify-end"><button type="button" data-action="shared-done" class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Done</button></div>
+</section>
 {% endif %}
+
+{% comment %} The links, which need no password to see or revoke. {% endcomment %}
+<section aria-labelledby="links-heading" class="mt-8">
+    <h2 id="links-heading" class="text-lg font-semibold">Share links</h2>
+    <p id="no-links" {% if links %}hidden {% endif %}class="mt-1 text-sm text-gray-500 dark:text-gray-400">None yet.{% if can_edit %} Open the note to share it.{% endif %}</p>
+    <ul id="links" class="divide-y divide-gray-200 dark:divide-gray-700">
+        {% for link in links %}
+        <li class="py-3 text-sm{% if link.state != 'active' %} opacity-70{% endif %}">
+            <p class="flex flex-wrap items-center gap-2"><span class="font-medium">{{ link.label|default:'No label' }}</span>
+                {% if link.state == 'revoked' %}{% pill 'red' 'Revoked' %}{% elif link.state == 'used' %}{% pill 'gray' 'Used up' %}{% elif link.state == 'expired' %}{% pill 'gray' 'Expired' %}{% endif %}</p>
+            {% if link.state == 'active' %}<p class="mt-1"><code class="break-all font-mono text-xs">{{ link.url }}</code></p>{% endif %}
+            <p class="mt-1 text-xs text-gray-600 dark:text-gray-400">Created {% local_time link.created_at 'short' %}
+                &middot; {% if link.max_views %}Opened {{ link.view_count }} of {{ link.max_views }} time{{ link.max_views|pluralize }}{% else %}Opened {{ link.view_count }} time{{ link.view_count|pluralize }}{% endif %}{% if link.last_viewed_at %}, last {% local_time link.last_viewed_at 'short' %}{% endif %}
+                {% if link.expires_at and link.state != 'revoked' %}&middot; {% if link.state == 'expired' %}Expired{% else %}Expires{% endif %} {{ link.expires_at|fdate }}{% endif %}
+                {% if link.deletes_note and link.state == 'active' %}&middot; Then the note is deleted{% endif %}</p>
+            {% if link.state == 'active' %}
+            <details class="mt-2"><summary class="inline-block cursor-pointer btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Revoke...</summary>
+                <form method="post" action="{% url 'notes:share-revoke' note.pk link.pk %}" class="mt-2">{% csrf_token %}
+                    <p class="mb-2">Anyone who has this link can no longer open the note with it. This can't be undone.</p>
+                    <button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Revoke this link</button></form></details>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    <template id="link-template">
+        <li class="py-3 text-sm">
+            <p class="font-medium" data-link-label></p>
+            <p class="mt-1"><code data-link-url class="break-all font-mono text-xs"></code></p>
+            <p data-link-terms class="mt-1 text-xs text-gray-600 dark:text-gray-400"></p>
+            <details class="mt-2"><summary class="inline-block cursor-pointer btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Revoke...</summary>
+                <form method="post" class="mt-2">{% csrf_token %}
+                    <p class="mb-2">Anyone who has this link can no longer open the note with it. This can't be undone.</p>
+                    <button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Revoke this link</button></form></details>
+        </li>
+    </template>
+</section>
 
 {% comment %} What needs no password: plain links and forms. {% endcomment %}
 <div class="mt-6 flex flex-wrap items-start gap-2">

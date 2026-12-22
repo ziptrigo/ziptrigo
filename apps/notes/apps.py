@@ -81,6 +81,18 @@ class NotesConfig(AppConfig):
         )
         register_job(
             JobSpec(
+                name='notes.erase_link_keys',
+                func=jobs.erase_link_keys,
+                description=(
+                    'Erases the encrypted keys that expired share links of encrypted notes still '
+                    'hold, so they can no longer be used even with a copy of the database.'
+                ),
+                interval=timedelta(hours=24),
+                lease=timedelta(hours=1),
+            )
+        )
+        register_job(
+            JobSpec(
                 name='notes.meter_storage',
                 func=jobs.meter_storage,
                 description=(

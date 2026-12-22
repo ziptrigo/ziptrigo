@@ -44,10 +44,10 @@ from .models import (
     ShareLink,
     Tag,
 )
-from .services import links, reports, shrinking, take_down_note
+from .services import encrypted_links, links, reports, shrinking, take_down_note
 
 #: Never shown, and never reachable by a lookup.
-SECRET_FIELDS = {'code', 'password_hash', 'encrypted_content', 'wrapped_key'}
+SECRET_FIELDS = {'code', 'password_hash', 'encrypted_content', 'wrapped_key', 'access_hash'}
 
 
 class ReadOnlyModelAdmin(admin.ModelAdmin):
@@ -439,6 +439,10 @@ class ShareLinkAdmin(ReadOnlyModelAdmin):
         'label',
         'expires_at',
         'revoked_at',
+        'max_views',
+        'view_count',
+        'last_viewed_at',
+        'deletes_note',
         'last_edited_at',
         'created_at',
     ]
@@ -464,7 +468,8 @@ class ShareLinkAdmin(ReadOnlyModelAdmin):
     @admin.display(description='Now')
     def state(self, obj: ShareLink) -> str:
         state = links.state(obj, timezone.now())
-        if state == 'active' and not links.is_available(obj):
+        works = links.is_available(obj) or encrypted_links.is_openable(obj)
+        if state == 'active' and not works:
             return 'active (note unavailable)'
         return state
 

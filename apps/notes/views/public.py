@@ -13,8 +13,10 @@ the public date wording; the visitor may have no account at all.
 
 **A link may ask for a password** (issue #468, `services.passwords`). Until this session has
 entered the current one, nothing of the note is shown by any route, its title included: the page
-is the password form, the other GETs go to it, an image is the neutral 404, and a POST changes
-nothing. `POST /n/<code>/unlock` checks it. Reporting stays open to anyone who has the link.
+is the password form, the other GETs go to it, an image is the neutral 404, and a POST nothing. `POST /n/<code>/unlock` checks it. checks it. Reporting stays open to anyone who has the link.
+
+A link of an **encrypted note** has a page of its own (`views.encrypted_public`); every other route here
+answers it like a link that doesn't work.
 
 Rate limits: `NOTES_VIEW_IP` is charged before the lookup on every GET (over it, a plain 429 page);
 saving and ticking a box spend `NOTES_LINK_EDIT_IP` and `NOTES_LINK_EDIT_LINK`, the preview
@@ -28,9 +30,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from django.contrib import messages
-from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth.views import redirect_to_login
-from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -61,6 +61,7 @@ from ..services import (
     check_toggle,
     count_copy_images,
     duplicate_shared,
+    encrypted_links,
     images,
     links,
     passwords,
@@ -77,17 +78,11 @@ from .common import (
     parse_cost,
     validation_lines,
 )
+from .encrypted_public import encrypted_report_page, encrypted_shared_page
+from .public_common import PublicHttpRequest, private
 
 EDITOR_MSG = '#editor-msg'
 NOTE_MSG = '#note-msg'
-
-
-class PublicHttpRequest(HttpRequest):
-    """`HttpRequest` typed with the attributes the middleware add at runtime: a visitor has a
-    `user` (anonymous, or signed in) and maybe a session."""
-
-    session: SessionBase
-    user: User | AnonymousUser
 
 
 def signed_in_user(request: PublicHttpRequest) -> User | None:
@@ -113,24 +108,6 @@ def identity_notice(request: PublicHttpRequest, note: Note) -> str:
 
 
 # -- What every answer shares ------------------------------------------------------------------
-
-
-def private(response: HttpResponse) -> HttpResponse:
-    """Mark an answer about one shared note as not cacheable, not to be sent as a referrer and not
-    for search engines: the code in the address is the capability.
-
-    The policy is `strict-origin`, not `no-referrer`: nothing but the site's origin is ever sent as a
-    `Referer` (never the path, which holds the code: not to another site, and not on a same-site
-    request either, such as a link in the note to `/s/...` or another `/n/...`, whose address nginx
-    would write into its access log), but with `no-referrer` a browser sends `Origin: null` on a
-    same-origin form POST (the Fetch spec), which Django's CSRF check refuses, so the page's own
-    plain forms (Duplicate, the report form without JavaScript) would all fail with a 403. With
-    `strict-origin` the `Origin` header is still the page's own origin, so CSRF keeps working
-    (verified by the Playwright test)."""
-    response['Cache-Control'] = 'no-store, private'
-    response['Referrer-Policy'] = 'strict-origin'
-    response['X-Robots-Tag'] = 'noindex, nofollow'
-    return response
 
 
 def unavailable(request: HttpRequest) -> HttpResponse:
@@ -286,8 +263,10 @@ def render_page(
 def shared_page(request: PublicHttpRequest, code: str) -> HttpResponse:
     if (response := _view_limited(request)) is not None:
         return response
-    link = _link_for(code)
-    if link is None:
+    link = links.find(code)
+    if link is not None and encrypted_links.is_openable(link):
+        return encrypted_shared_page(request, link)
+    if link is None or not links.is_available(link):
         return unavailable(request)
     if _needs_password(request, link):
         return password_page(request, link)
@@ -650,6 +629,8 @@ def _report_answer(
     reported: bool = False,
     status: int = 200,
 ) -> HttpResponse:
+    if link.note.is_encrypted:
+        return encrypted_report_page(request, link, None if reported else form, status=status)
     if not is_htmx(request):
         # Reporting needs no password, so the page around the form must not show the note.
         page = password_page if _needs_password(request, link) else render_page
@@ -680,8 +661,8 @@ def report_note(request: PublicHttpRequest, code: str) -> HttpResponse:
     if not limited.allowed:
         return private(ratelimit.web_response(request, limited, retarget='#report-msg'))
 
-    link = _link_for(code)
-    if link is None:
+    link = links.find(code)
+    if link is None or not (links.is_available(link) or encrypted_links.is_reportable(link)):
         return _became_unavailable(request)
 
     note_key = str(link.note_id)

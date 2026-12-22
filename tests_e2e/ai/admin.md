@@ -1419,3 +1419,15 @@ settings page covers To-do too (issue #403).
 | 2 | Open `Office Wi-Fi`. | Read-only; **Content** is empty, and neither the encrypted text nor the key is on the page or in its versions. |
 | 3 | `/admin/notes/note/?wrapped_key__ct__startswith=A`. | A 400. |
 | 4 | **Take down** the note (ADM-61's way). | It works: the owner can open and read it but no longer change it. |
+
+### ADM-85 Links of encrypted notes in the admin
+
+**Purpose:** staff see how a link is used, and nothing that helps to open the note (issue #468).
+**Preconditions:** Session A (`qa.admin`); NOTES-50 done and one more link of `Office Wi-Fi` that still works.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/admin/notes/sharelink/`. | The used link says `used`, the other `active`; both have the **Password** tick. |
+| 2 | Open each. | **Max views**, **View count**, **Last viewed at** and **Deletes note**; no key, no hash and no full code in the page source. |
+| 3 | `/admin/notes/sharelink/?access_hash__startswith=a`. | A 400. |
+| 4 | **Take down** the note; the visitor opens the working link. | The neutral page. |

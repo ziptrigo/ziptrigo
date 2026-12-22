@@ -1,0 +1,49 @@
+{% extends 'notes/encrypted/shared_layout.html' %}
+{% load static %}
+
+{% block title %}Encrypted note - ZipTrigo{% endblock %}
+
+{% comment %} Before the right password is entered this says nothing of the note, not even its title. Needs `link`, `parameters_json`,
+   `views_left` (None: no limit), `is_owner` and `report_form`. {% endcomment %}
+{% block shared_content %}
+<div data-page="shared" data-parameters="{{ parameters_json }}" data-open-url="{% url 'n:open' link.code %}">
+<div data-state="closed" class="mx-auto max-w-md rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+    <h1 class="mb-2 text-2xl font-semibold tracking-tight"><i class="fas fa-key mr-2 text-gray-400" aria-hidden="true"></i>Encrypted note</h1>
+    <p class="text-sm text-gray-600 dark:text-gray-400">Someone shared an encrypted note with you. Enter the password they gave you. It is opened in your browser, and the password is never sent to us.</p>
+    {% if views_left is not None %}<p id="how-often" class="mt-3 text-sm"><span class="font-medium">{% if views_left == 1 %}You can open this note once.{% else %}This note can be opened {{ views_left }} more times.{% endif %}</span> Have somewhere ready to save what you need.</p>{% endif %}
+    {% if is_owner %}<p id="is-owner" class="mt-3 text-sm text-amber-700 dark:text-amber-300"><i class="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>This is your own link. Opening the note here counts like anyone else opening it.</p>{% endif %}
+    <form id="open-form" autocomplete="off" novalidate class="mt-4">
+        {% csrf_token %}
+        {% include 'notes/encrypted/_password.html' with input_id='open-password' label='Password' autocomplete='off' only %}
+        <p data-errors role="alert" hidden class="mt-2 text-sm text-red-600 dark:text-red-400"></p>
+        <div class="mt-4 flex justify-end"><button type="submit" data-submit data-busy="Opening..." disabled class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Open note</button></div>
+    </form>
+</div>
+
+<section data-state="open" hidden aria-labelledby="note-title">
+    <h1 id="note-title" tabindex="-1" class="mb-4 break-words text-3xl font-semibold tracking-tight"></h1>
+    <p id="used-up" role="status" hidden class="mb-4 rounded-xl border border-amber-600/40 dark:border-amber-400/40 bg-amber-50 dark:bg-gray-800 p-4 text-sm"><i class="fas fa-triangle-exclamation mr-1 text-amber-600 dark:text-amber-400" aria-hidden="true"></i><span class="font-medium">This link has now been used up.</span> Copy what you need before you close or reload this page: it can't be opened again.<span id="note-deleted" hidden> The note itself has been deleted.</span></p>
+    <p id="views-left" hidden class="mb-4 text-sm text-gray-600 dark:text-gray-400"></p>
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+        <button type="button" data-action="copy" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-copy mr-2" aria-hidden="true"></i><span aria-live="polite">Copy note</span></button>
+        <button type="button" data-action="download" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-download mr-2" aria-hidden="true"></i>Download</button>
+    </div>
+    <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+        <pre id="note-text" tabindex="0" translate="no" class="overflow-x-auto whitespace-pre-wrap break-words font-mono text-sm"></pre>
+        <p id="note-empty" hidden class="text-sm text-gray-500 dark:text-gray-400">This note is empty.</p>
+    </div>
+</section>
+
+<details class="mt-10 border-t border-gray-200 dark:border-gray-700 pt-4">
+    <summary class="cursor-pointer text-xs text-gray-600 dark:text-gray-400"><i class="fas fa-flag mr-1" aria-hidden="true"></i>Report this note</summary>
+    {# In a new tab: leaving a note that opens once would lose it. #}
+    {% include 'notes/encrypted/_report_form.html' with target='_blank' %}
+</details>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script defer src="{% static 'notes/js/note_crypto.js' %}"></script>
+<script defer src="{% static 'notes/js/encrypted_common.js' %}"></script>
+<script defer src="{% static 'notes/js/encrypted_shared.js' %}"></script>
+{% endblock %}

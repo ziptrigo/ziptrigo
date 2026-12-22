@@ -1,9 +1,10 @@
 /*
- * The pages of encrypted notes (issue #468), over `NoteCrypto` (note_crypto.js) and `NotePassphrase`:
+ * The owner's pages of encrypted notes (issue #468), over `NoteCrypto` (note_crypto.js), `NotePassphrase` and
+ * `EncryptedPage` (encrypted_common.js):
  *
  *   data-page="new"      write a note and encrypt it          (encrypted/new.html)
  *   data-page="convert"  encrypt a note that is readable now   (encrypted/convert.html)
- *   data-page="note"     open, read, edit, change the password (encrypted/note.html, version.html)
+ *   data-page="note"     open, read, edit, share, new password (encrypted/note.html, version.html)
  *
  * What must stay true here:
  *
@@ -18,165 +19,11 @@
 (function () {
     'use strict';
 
-    const page = document.querySelector('[data-page]');
-    if (!page) return;
+    if (!globalThis.EncryptedPage) return; // no `data-page` here
     const Crypto = globalThis.NoteCrypto;
-
-    const PASSWORD_MIN = 12;
-    const MESSAGES = {
-        offline: 'The site could not be reached, so nothing was saved. Check your connection and try again.',
-        signedOut: 'Nothing was saved: your session has ended or the page is out of date. Copy your text, then sign in again.',
-        failed: 'Something went wrong, so nothing was saved. Try again in a moment.',
-        check: 'The encrypted copy could not be verified, so nothing was saved. Try again.',
-        wrong: 'That password does not open this note. Check for typing mistakes and try again.',
-        damaged: 'This note could not be decrypted: what is stored is damaged. If it has earlier versions, try one from its history.',
-    };
-
-    const byId = (id) => document.getElementById(id);
-    const all = (root, selector) => Array.from(root.querySelectorAll(selector));
-
-    /** A refusal to show: `lines`, and `answer` (what the server said) when there is one. */
-    class Refused extends Error {
-        constructor(lines, answer) { super(lines[0]); this.lines = lines; this.answer = answer || {}; }
-    }
-
-    // -- Requests ---------------------------------------------------------------------------------
-
-    function csrfToken() {
-        // The cookie first: it follows a sign-in made in another tab, the page's own copy does not.
-        const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-        const field = document.querySelector('[name=csrfmiddlewaretoken]');
-        return match ? decodeURIComponent(match[1]) : (field ? field.value : '');
-    }
-
-    async function post(url, data) {
-        let response;
-        try {
-            response = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrfToken() },
-                body: JSON.stringify(data),
-            });
-        } catch (_) {
-            throw new Refused([MESSAGES.offline]);
-        }
-        let answer = null;
-        if (!response.redirected) answer = await response.json().catch(() => null);
-        if (response.ok && answer) return answer;
-        if (response.redirected || response.status === 403) {
-            throw new Refused([(answer && answer.error) || MESSAGES.signedOut]);
-        }
-        if (!answer) throw new Refused([MESSAGES.failed]);
-        throw new Refused(answer.errors || [answer.error || MESSAGES.failed], answer);
-    }
-
-    // -- Forms ------------------------------------------------------------------------------------
-
-    function showErrors(form, lines) {
-        const slot = form.querySelector('[data-errors]');
-        slot.replaceChildren(...(lines || []).flatMap((line, index) => (index ? [document.createElement('br'), line] : [line])));
-        slot.hidden = !lines || !lines.length;
-    }
-
-    /** Refuse because of one field: say why and go to it. */
-    function refuseField(input, message) {
-        input.setAttribute('aria-invalid', 'true');
-        input.addEventListener('input', () => input.removeAttribute('aria-invalid'), { once: true });
-        input.focus();
-        throw new Refused([message]);
-    }
-
-    /** Run `work(event)` on submit, one at a time, with the button saying so and refusals shown. */
-    function onSubmit(form, work) {
-        let busy = false;
-        form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            if (busy) return;
-            busy = true;
-            const button = form.querySelector('[data-submit]');
-            const label = button.textContent;
-            showErrors(form, []);
-            button.textContent = button.dataset.busy;
-            form.setAttribute('aria-busy', 'true');
-            try {
-                // One frame first, so that the button is seen changing before the slow part.
-                await new Promise((done) => setTimeout(done, 20));
-                await work(event);
-            } catch (error) {
-                if (error instanceof Refused) showErrors(form, error.lines);
-                else if (error instanceof Crypto.WrongPassword) showErrors(form, [MESSAGES.wrong]);
-                else if (error instanceof Crypto.Damaged) showErrors(form, [MESSAGES.damaged]);
-                else if (error instanceof Crypto.Unsupported) showErrors(form, [error.message]);
-                else { showErrors(form, [MESSAGES.failed]); console.error(error.name); }
-            } finally {
-                busy = false;
-                button.textContent = label;
-                form.removeAttribute('aria-busy');
-            }
-        });
-        form.querySelector('[data-submit]').disabled = false;
-    }
-
-    // -- Password boxes ---------------------------------------------------------------------------
-
-    async function copy(text, button) {
-        const label = button.querySelector('span');
-        const before = button.dataset.label || (button.dataset.label = label.textContent);
-        try {
-            await navigator.clipboard.writeText(text);
-            label.textContent = 'Copied';
-        } catch (_) {
-            label.textContent = 'Could not copy';
-        }
-        setTimeout(() => { label.textContent = before; }, 1500);
-    }
-
-    function setShown(box, shown) {
-        const eye = box.querySelector('[data-eye]');
-        box.querySelector('input').type = shown ? 'text' : 'password';
-        eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
-        eye.firstElementChild.className = shown ? 'fas fa-eye-slash' : 'fas fa-eye';
-    }
-
-    all(page, '[data-password-box]').forEach((box) => {
-        const input = box.querySelector('input');
-        box.querySelector('[data-eye]').addEventListener('click', () => setShown(box, input.type === 'password'));
-        const generate = box.querySelector('[data-generate]');
-        if (!generate) return;
-        generate.addEventListener('click', () => {
-            input.value = globalThis.NotePassphrase.generate();
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            setShown(box, true); // it has to be seen to be saved
-        });
-        box.querySelector('[data-copy-password]').addEventListener('click', (event) => {
-            if (input.value) copy(input.value, event.currentTarget);
-        });
-        // "I saved this password" is about the password that was there when it was ticked.
-        input.addEventListener('input', () => { input.form.querySelector('[data-saved]').checked = false; });
-    });
-
-    /** The new password of a form, once it is long enough and said to be saved. */
-    function newPassword(input) {
-        const saved = input.form.querySelector('[data-saved]');
-        if (input.value.trim().length < PASSWORD_MIN) {
-            refuseField(input, `Use at least ${PASSWORD_MIN} characters for the password, or generate one.`);
-        }
-        if (!saved.checked) refuseField(saved, 'Save the password somewhere safe first, then tick the box: without it the note is lost.');
-        return input.value;
-    }
-
-    function forget(root) {
-        all(root, 'input, textarea').forEach((field) => {
-            if (field.readOnly || field.type === 'hidden') return;
-            if (field.type === 'checkbox') { if (!field.name) field.checked = false; return; }
-            if (!field.name) field.value = '';
-        });
-        all(root, '[data-password-box]').forEach((box) => setShown(box, false));
-        all(root, '[data-errors]').forEach((slot) => { slot.replaceChildren(); slot.hidden = true; });
-    }
-
-    // -- Encrypting -------------------------------------------------------------------------------
+    const {
+        page, Refused, byId, all, post, refuseField, onSubmit, copy, newPassword, forget, verify,
+    } = globalThis.EncryptedPage;
 
     /** A new key wrapped with `password` and the text encrypted with it, both checked by opening them. */
     async function encryptAll(text, password) {
@@ -185,12 +32,6 @@
         const { wrapped } = await Crypto.protect(key, password);
         await verify(await Crypto.open(wrapped, password), encrypted, text);
         return { encrypted, key: wrapped };
-    }
-
-    async function verify(key, encrypted, text) {
-        let again = null;
-        try { again = await Crypto.decryptText(key, encrypted); } catch (_) { /* told below */ }
-        if (again !== text) throw new Refused([MESSAGES.check]);
     }
 
     /** Warn before leaving with something typed and not saved. */
@@ -278,6 +119,7 @@
         const openPassword = byId('open-password');
         const editForm = byId('edit-form');
         const passwordForm = byId('password-form');
+        const shareForm = byId('share-form');
         const status = byId('note-status');
         const shown = byId('note-text');
 
@@ -298,7 +140,8 @@
             state.text = '';
             state.overwrite = false;
             shown.textContent = '';
-            [openForm, editForm, passwordForm].forEach((form) => { if (form) forget(form); });
+            [openForm, editForm, passwordForm, shareForm].forEach((form) => { if (form) forget(form); });
+            if (shareForm) byId('shared-password').textContent = '';
             if (editForm) {
                 byId('conflict').hidden = true;
                 byId('conflict-text').textContent = '';
@@ -357,6 +200,17 @@
             },
             password() { status.textContent = ''; show('password'); byId('old-password').focus(); },
             'cancel-password'() { forget(passwordForm); showText(); },
+            share() {
+                status.textContent = '';
+                forget(shareForm);
+                shareForm.querySelector('[data-generate]').click();
+                show('share');
+                byId('share-label').focus();
+            },
+            'cancel-share'() { forget(shareForm); showText(); },
+            'copy-link'(button) { copy(byId('shared-link').textContent, button); },
+            'copy-link-password'(button) { copy(byId('shared-password').textContent, button); },
+            'shared-done'() { byId('shared-password').textContent = ''; showText(); },
         };
         all(page, '[data-action]').forEach((button) => {
             button.addEventListener('click', () => actions[button.dataset.action](button));
@@ -425,6 +279,62 @@
             showText();
             status.textContent = 'Password changed. Use the new one from now on.';
         });
+
+        if (shareForm) startShare();
+
+        function startShare() {
+            const views = byId('share-views');
+            const after = byId('share-after');
+            const updateAfter = () => {
+                after.hidden = !views.value;
+                if (!views.value) byId('share-after-link').checked = true;
+            };
+            views.addEventListener('change', updateAfter);
+            updateAfter();
+
+            onSubmit(shareForm, async () => {
+                const secret = newPassword(byId('share-password'), { saved: false });
+                const { wrapped, accessToken } = await Crypto.protect(state.key, secret);
+                await verify(await Crypto.open(wrapped, secret), state.stored, state.text);
+                const label = byId('share-label').value.trim();
+                const answer = await post(page.dataset.shareUrl, {
+                    label,
+                    key: wrapped,
+                    access_token: accessToken,
+                    max_views: views.value ? Number(views.value) : null,
+                    deletes_note: byId('share-after-note').checked,
+                    expiry_days: byId('share-expiry').value ? Number(byId('share-expiry').value) : null,
+                });
+                const terms = [answer.expires ? `Expires ${answer.expires}` : 'No expiry', openings(views, byId('share-after-note').checked)].join(' \u00b7 ');
+                addToList(label, answer, terms);
+                forget(shareForm);
+                if (!state.key) return; // closed meanwhile
+                byId('shared-heading').textContent = label ? `Link created for ${label}` : 'Link created';
+                byId('shared-link').textContent = answer.url;
+                byId('shared-password').textContent = secret;
+                byId('shared-terms').textContent = terms;
+                show('shared');
+                byId('shared-heading').focus();
+            });
+
+            function openings(select, deletesNote) {
+                if (!select.value) return 'Can be opened any number of times';
+                const times = select.value === '1' ? 'once' : `${select.value} times`;
+                return `Can be opened ${times}, then ${deletesNote ? 'the link and the note are deleted' : 'the link stops working'}`;
+            }
+
+            /** The new link at the top of the list below, without reloading (which would close the note). */
+            function addToList(label, answer, terms) {
+                const item = byId('link-template').content.cloneNode(true);
+                item.querySelector('[data-link-label]').textContent = label || 'No label';
+                item.querySelector('[data-link-url]').textContent = answer.url;
+                item.querySelector('[data-link-terms]').textContent = terms;
+                const form = item.querySelector('form');
+                form.action = answer.revoke_url;
+                byId('links').prepend(item);
+                byId('no-links').hidden = true;
+            }
+        }
 
         window.addEventListener('pagehide', close);
         window.addEventListener('pageshow', (event) => { if (event.persisted) close(); });
