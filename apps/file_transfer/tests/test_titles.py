@@ -1,12 +1,15 @@
 """The optional title of a send and of a request (issue #318): the services, the send and request
-forms, the pages, the emails (a send's title is never in a subject) and the JWT API."""
+forms, the pages, the emails (a send's title is in no subject but the expiry reminder's) and the
+JWT API."""
 
 import json
 import re
+from datetime import timedelta
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.tokens import CustomAccessToken
 
@@ -222,14 +225,85 @@ def test_the_later_emails_keep_the_title_out_of_subjects_too(
 
     transfer = _send(draft_transfer, title='Secret plans')
     sent_emails.clear()
-    emails.send_expires_soon_notification.call(str(transfer.id))
     emails.send_files_deleted_notification.call(str(transfer.id))
     emails.send_suspended_notification.call(str(transfer.id))
     emails.send_download_notification.call(str(transfer.id), None)
-    assert len(sent_emails) == 4
+    assert len(sent_emails) == 3
     for email in sent_emails:
         assert 'Secret plans' not in email['subject']
     assert any('"Secret plans"' in e['text_body'] for e in sent_emails)
+
+
+def test_the_expiry_reminder_names_the_title_and_lists_the_files(
+    draft_transfer, uploaded_file, fake_storage, sent_emails
+):
+    from .. import services
+    from ..services import emails
+
+    second = services.add_file(draft_transfer, 'notes.txt', 10, storage=fake_storage)
+    fake_storage.seed_object(second.storage_key, 10)
+    services.complete_file_upload(
+        second, [{'PartNumber': 1, 'ETag': 'etag-2'}], storage=fake_storage
+    )
+    transfer = _send(draft_transfer, title='Secret plans')
+    transfer.expires_at = timezone.now() + timedelta(hours=12)
+    transfer.save(update_fields=['expires_at'])
+    sent_emails.clear()
+
+    emails.send_expires_soon_notification.call(str(transfer.id))
+
+    (email,) = sent_emails
+    assert email['subject'] == 'Your transfer "Secret plans" expires tomorrow'
+    lines = email['text_body'].split('\n')
+    assert lines[0].startswith('Your transfer "Secret plans" expires tomorrow (')
+    assert lines[1:6] == ['', 'Files:', '- report.pdf', '- notes.txt', '']
+    assert lines[6].startswith('Manage this transfer: ')
+
+
+def test_the_expiry_reminder_without_a_title_names_no_transfer(
+    draft_transfer, uploaded_file, sent_emails
+):
+    from ..services import emails
+
+    transfer = _send(draft_transfer)
+    transfer.expires_at = timezone.now() + timedelta(hours=12)
+    transfer.save(update_fields=['expires_at'])
+    sent_emails.clear()
+
+    emails.send_expires_soon_notification.call(str(transfer.id))
+
+    (email,) = sent_emails
+    assert email['subject'] == 'Your transfer is about to expire'
+    assert email['text_body'].startswith('Your transfer expires tomorrow (')
+    assert '\nFiles:\n- report.pdf\n' in email['text_body']
+
+
+def test_the_expiry_reminder_of_an_empty_request_lists_no_files(funded_user, sent_emails):
+    from ..services import emails
+
+    transfer = create_request(funded_user, RequestOptions())
+    sent_emails.clear()
+
+    emails.send_expires_soon_notification.call(str(transfer.id))
+
+    (email,) = sent_emails
+    assert email['subject'] == 'Your transfer is about to expire'
+    assert 'Files:' not in email['text_body']
+    assert 'Untitled' not in email['text_body']
+
+
+def test_a_long_expiry_reminder_file_list_is_cut(
+    draft_transfer, uploaded_file, sent_emails, monkeypatch
+):
+    from ..services import emails
+
+    transfer = _send(draft_transfer)
+    sent_emails.clear()
+    monkeypatch.setattr(emails, 'MAX_LISTED_FILES', 0)
+
+    emails.send_expires_soon_notification.call(str(transfer.id))
+
+    assert '\nFiles:\n- and 1 more\n' in sent_emails[0]['text_body']
 
 
 def test_a_transfer_without_a_title_emails_as_before(
