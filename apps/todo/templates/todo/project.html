@@ -17,7 +17,7 @@
         <span class="mt-3 h-3.5 w-3.5 flex-shrink-0 rounded-full{% if project.is_archived %} opacity-60{% endif %}" style="background-color: {{ project.color }}" aria-hidden="true"></span>
         <div class="min-w-0 flex-1">
             <h1 class="break-words text-3xl font-semibold tracking-tight {% if project.is_archived %}text-gray-600 dark:text-gray-300{% else %}text-gray-900 dark:text-gray-100{% endif %}">{{ project.name }}{% if project.is_archived %} <span class="ml-1 inline-flex items-center rounded-full bg-gray-100 dark:bg-gray-700 px-2 py-0.5 align-middle text-xs font-medium text-gray-600 dark:text-gray-300">Archived</span>{% endif %}</h1>
-            <p id="project-counts" class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ project.open_count }} open &middot; {{ project.closed_count }} closed{% if overdue_count %} &middot; <span class="text-red-600 dark:text-red-400">{{ overdue_count }} overdue</span>{% endif %}{% if project.is_archived %} &middot; archived {{ project.archived_at|fdate }}{% endif %}</p>
+            <p id="project-counts" class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ project.open_count }} open &middot; {{ project.closed_count }} closed<span id="project-hidden-count">{% if hidden_count %} &middot; {{ hidden_count }} hidden{% endif %}</span>{% if overdue_count %} &middot; <span class="text-red-600 dark:text-red-400">{{ overdue_count }} overdue</span>{% endif %}{% if project.is_archived %} &middot; archived {{ project.archived_at|fdate }}{% endif %}</p>
         </div>
         <div class="flex flex-wrap gap-2">
             <button type="button" @click="editing = true; $nextTick(() => $refs.name.focus())"
@@ -121,8 +121,9 @@
        {% if link.active %}aria-current="true"{% if link.direction %} title="Click to sort {% if link.direction == 'asc' %}descending{% else %}ascending{% endif %}"{% elif link.key == 'manual' %} title="Drag the rows to put them in your own order"{% endif %}{% endif %}
        class="rounded-md {% if link.active %}font-semibold text-gray-900 dark:text-gray-100{% else %}text-sage-600 dark:text-sage-300 hover:underline{% endif %}">{{ link.label }}{% if link.active and link.direction %}<i class="fas fa-arrow-{% if link.direction == 'asc' %}up{% else %}down{% endif %} ml-1 text-xs" aria-hidden="true"></i><span class="sr-only">, sorted {% if link.direction == 'asc' %}ascending{% else %}descending{% endif %}</span>{% endif %}</a>
     {% endfor %}
+    {% include 'todo/partials/hidden_switch.html' %}
     <a href="{{ page_url }}{% if closed_toggle_query %}?{{ closed_toggle_query }}{% endif %}"
-       class="ml-auto rounded-md text-sage-600 dark:text-sage-300 hover:underline">{% if show_closed %}Hide closed{% else %}Show closed{% endif %}</a>
+       class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">{% if show_closed %}Hide closed{% else %}Show closed{% endif %}</a>
 </div>
 
 {% if truncated %}
@@ -137,9 +138,9 @@
         {% if sortable %}data-sortable data-reorder-url="{% url 'todo:reorder' %}" data-scope="project" data-project="{{ project.pk }}" data-section=""{% if has_sections %} data-sort-group="project-{{ project.pk }}"{% endif %}{% endif %}>
         {% for task in unsectioned %}{% include 'todo/partials/task_row.html' with oob_nav=False sortable=sortable %}
         {% empty %}
-        {% if not has_sections %}<li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if project.is_archived %}No open tasks in this project.{% else %}No open tasks in this project. Add one above.{% endif %}</li>{% endif %}
+        {% if not has_sections %}<li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if hidden_count %}Every open task here is hidden until a later day. Choose Show to list them.{% elif project.is_archived %}No open tasks in this project.{% else %}No open tasks in this project. Add one above.{% endif %}</li>{% endif %}
         {% endfor %}
-        {% if not has_sections %}<template data-empty-state><li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">No open tasks in this project.</li></template>{% endif %}
+        {% if not has_sections %}<template data-empty-state><li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">No open tasks to show in this project.</li></template>{% endif %}
     </ul>
 </div>
 

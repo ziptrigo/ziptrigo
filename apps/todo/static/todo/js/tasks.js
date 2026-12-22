@@ -8,7 +8,7 @@
  *    posts `index` and `checked` to that URL; the answer is the description block again.
  *  - The task page's details save themselves (`form[data-autosave]`): every change of a named
  *    control (the date and time fields' hidden inputs, the priority select, an accepted AI chip)
- *    submits the form, a few at once making one request; the labels and repeat popovers save when
+ *    submits the form, a few at once making one request; the labels, repeat and hide popovers save when
  *    they close (`popover-closed`; changes inside `[data-save-on-close]` wait for it). A form whose
  *    values equal those last sent sends nothing, and a time typed before any date waits for the
  *    date (the server refuses a time alone). A save swaps in only the parts of the panel it
@@ -259,7 +259,9 @@
     // `form[data-autosave]`. What is sent is compared with what was last sent, so a control set to
     // the value it already had sends nothing.
     const lastSent = new WeakMap();
-    const DETAILS_FIELDS = ['due_date', 'due_time', 'rrule', 'recurrence_mode', 'labels'];
+    const DETAILS_FIELDS = [
+        'due_date', 'due_time', 'rrule', 'recurrence_mode', 'labels', 'hide_mode', 'hide_amount', 'hide_unit', 'hide_until',
+    ];
 
     function formState(form) {
         const params = new URLSearchParams(new FormData(form));
@@ -348,7 +350,7 @@
         if (changed.length) parts.push('task-details-fields');
         const touchesDate = changed.includes('due_date') || changed.includes('due_time');
         if (changed.some(function (name) { return name !== 'labels'; })) {
-            parts.push('task-repeat-line');
+            parts.push('task-repeat-line', 'task-hidden-note'); // the day follows the date
         }
         if (touchesDate) parts.push('task-reminders');
         form.setAttribute('hx-select-oob', parts.join(','));

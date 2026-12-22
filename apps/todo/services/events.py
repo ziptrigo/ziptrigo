@@ -36,6 +36,8 @@ gone; `services.event_text` writes the sentence):
   closed it), `subtasks` (how many open subtasks the same close closed) and `subtasks_resolution`.
   `reopened`: `to` (To do or Blocked). `resolution`: `from`, `to`.
 - `title`, `priority`: `from`, `to`. `due`: `from_date`, `from_time`, `to_date`, `to_time` (ISO).
+  `hide` (issue #473): `until` (ISO, or none: shown again), and `amount`, `unit` for "before it's due".
+  `created` carries the same as `hide` for a task made hidden.
   `labels`: `added`, `removed` (names). `repeat`: `from`, `to` (rules, `''` for none), `mode`,
   `reason` (`ended`). `description`: nothing. `checklist`: `checked`, `text`.
 - `blocker_added`, `blocker_removed`: `number`, `title`. `blocked`: `blockers` (`[{number, title}]`).

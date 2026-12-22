@@ -23,7 +23,7 @@ from apps.accounts.services.timezones import user_today
 from apps.core.datetime_format import DisplayFormats, format_date
 
 from ..models import MUTED_STATES, Label, Project, Resolution, Task, TaskState
-from .dates import SORT_DEFAULT, SORTS, not_archived
+from .dates import SORT_DEFAULT, SORTS, hidden, not_archived
 from .search import (
     MODES,
     PreparedQuery,
@@ -69,6 +69,7 @@ QUERY_KEYS = (
     'labels',
     'projects',
     'include_archived',
+    'include_hidden',
     'states',
     'resolution',
     'date_range',
@@ -121,6 +122,10 @@ class FilterParams:
     #: Whether the tasks of archived projects are listed too. Without it they are left out, unless
     #: `projects` names projects (choosing a project asks for its tasks, archived or not).
     include_archived: bool = False
+    #: Whether the tasks hidden until a later day are listed too (issue #473). A query string that
+    #: doesn't say includes them (a search finds hidden tasks); a stored filter that doesn't say
+    #: (one saved before) leaves them out.
+    include_hidden: bool = False
     #: A subset of `STATES` (open states), sorted; an open task in any of them matches. Empty: any.
     #: Closed tasks are not narrowed by it (`include_completed` and `resolution` decide those).
     states: tuple[str, ...] = ()
@@ -137,9 +142,14 @@ class FilterParams:
 
     @classmethod
     def from_raw(
-        cls, raw: Mapping[str, list[Any]], *, valid_label_ids: set[str] | None = None
+        cls,
+        raw: Mapping[str, list[Any]],
+        *,
+        valid_label_ids: set[str] | None = None,
+        hidden_default: bool = False,
     ) -> 'FilterParams':
         """Build from `{key: [values]}` leniently: anything that doesn't validate is dropped.
+        `hidden_default` is `include_hidden` when `raw` doesn't have it.
         `valid_label_ids` (the user's label ids as strings), when given, drops label ids that
         aren't among them (a deleted label, someone else's)."""
 
@@ -173,6 +183,11 @@ class FilterParams:
                 projects.append(project_id)
         projects = projects[:MAX_PROJECTS]
         include_archived = first('include_archived').strip().lower() in _TRUE
+        # The last value: the form sends `0` ahead of its checkbox, so an unticked box says so.
+        hidden_values = raw.get('include_hidden') or []
+        include_hidden = (
+            str(hidden_values[-1]).strip().lower() in _TRUE if hidden_values else hidden_default
+        )
 
         states = {token for token in _tokens(raw.get('states') or []) if token in STATES}
         resolution = first('resolution').strip().lower()
@@ -199,6 +214,7 @@ class FilterParams:
             labels=tuple(sorted(labels)),
             projects=tuple(sorted(projects)),
             include_archived=include_archived,
+            include_hidden=include_hidden,
             states=tuple(sorted(states)),
             resolution=resolution,
             date_range=date_range,
@@ -208,10 +224,13 @@ class FilterParams:
         )
 
     @classmethod
-    def from_query(cls, query: Any, *, valid_label_ids: set[str] | None = None) -> 'FilterParams':
-        """From a `QueryDict` (a GET or a POST)."""
+    def from_query(
+        cls, query: Any, *, valid_label_ids: set[str] | None = None, hidden_default: bool = True
+    ) -> 'FilterParams':
+        """From a `QueryDict` (a GET or a POST). Without `include_hidden` hidden tasks are included
+        (`hidden_default`; on a saved filter's page, whatever the filter says)."""
         raw = {key: query.getlist(key) for key in QUERY_KEYS}
-        return cls.from_raw(raw, valid_label_ids=valid_label_ids)
+        return cls.from_raw(raw, valid_label_ids=valid_label_ids, hidden_default=hidden_default)
 
     @classmethod
     def from_dict(
@@ -255,10 +274,13 @@ class FilterParams:
             data['projects'] = list(self.projects)
         if self.include_archived:
             data['include_archived'] = True
+        if self.include_hidden:  # likewise (issue #473)
+            data['include_hidden'] = True
         return data
 
     def to_pairs(self, *, keep_sort: bool = False) -> list[tuple[str, str]]:
-        """The query-string pairs, defaults left out (`keep_sort` writes the sort anyway)."""
+        """The query-string pairs, defaults left out (`keep_sort` writes the sort and
+        `include_hidden` anyway, for a saved filter's page and the forms that save one)."""
         pairs: list[tuple[str, str]] = []
         if self.q:
             pairs.append(('q', self.q))
@@ -271,6 +293,10 @@ class FilterParams:
         pairs += [('projects', project) for project in self.projects]
         if self.include_archived:
             pairs.append(('include_archived', '1'))
+        if not self.include_hidden:  # in a query string the default is to include them
+            pairs.append(('include_hidden', '0'))
+        elif keep_sort:  # a saved filter's page, whose default is the filter's own
+            pairs.append(('include_hidden', '1'))
         pairs += [('states', state) for state in self.states]
         if self.resolution:
             pairs.append(('resolution', self.resolution))
@@ -349,6 +375,8 @@ class FilterParams:
             condition &= in_any
         elif not self.include_archived:
             condition &= not_archived()
+        if not self.include_hidden:
+            condition &= ~hidden(user_today(user))
         if self.states:
             # A closed task has no state: "Include closed" and the resolution decide those.
             condition &= Q(completed_at__isnull=False) | Q(state__in=self.states)
@@ -392,9 +420,15 @@ class FilterParams:
         return replace(self, **changes)
 
 
-def parse_filter_params(query: Any, user: User | None = None) -> FilterParams:
+def parse_filter_params(
+    query: Any, user: User | None = None, *, hidden_default: bool = True
+) -> FilterParams:
     """`FilterParams` from a `QueryDict`; with `user`, label ids that aren't theirs are dropped."""
-    return FilterParams.from_query(query, valid_label_ids=label_ids(user) if user else None)
+    return FilterParams.from_query(
+        query,
+        valid_label_ids=label_ids(user) if user else None,
+        hidden_default=hidden_default,
+    )
 
 
 def label_ids(user: User) -> set[str]:
@@ -486,6 +520,8 @@ def describe_params(
         parts.append(f'in {", ".join(places)}')
     elif params.include_archived:
         parts.append('including archived projects')
+    if params.include_hidden:
+        parts.append('including hidden')
     if params.date_range == DATE_CUSTOM:
         if params.date_from and params.date_to:
             parts.append(f'{_day(params.date_from)} to {_day(params.date_to)}')

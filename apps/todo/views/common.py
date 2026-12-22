@@ -7,6 +7,7 @@ A trashed task is a 404 too, except where a view says it accepts one (`trashed=T
 
 from collections.abc import Callable, Mapping
 from functools import wraps
+from uuid import UUID
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -25,6 +26,12 @@ from apps.core.htmx import is_htmx
 from ..models import Task, TodoSettings
 from ..services import get_account, month_usage, projects, sidebar_filters, today_count
 
+
+def project_url(project_id: UUID) -> str:
+    """The page of a project."""
+    return reverse('todo:project', args=[project_id])
+
+
 FIELD_LABELS = {
     'title': 'Title',
     'description': 'Description',
@@ -32,6 +39,7 @@ FIELD_LABELS = {
     'due_date': 'Date',
     'due_time': 'Time',
     'labels': 'Labels',
+    'hide': 'Hide',
     'rrule': 'Repeat',
     'recurrence_mode': 'Repeat mode',
     'parent': 'Parent',

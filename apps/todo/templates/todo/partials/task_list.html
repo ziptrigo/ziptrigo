@@ -92,6 +92,7 @@
            {% if link.active %}aria-current="true"{% if link.direction %} title="Click to sort {% if link.direction == 'asc' %}descending{% else %}ascending{% endif %}"{% elif link.key == 'manual' %} title="Drag the rows to put them in your own order"{% endif %}{% endif %}
            class="rounded-md {% if link.active %}font-semibold text-gray-900 dark:text-gray-100{% else %}text-sage-600 dark:text-sage-300 hover:underline{% endif %}">{{ link.label }}{% if link.active and link.direction %}<i class="fas fa-arrow-{% if link.direction == 'asc' %}up{% else %}down{% endif %} ml-1 text-xs" aria-hidden="true"></i><span class="sr-only">, sorted {% if link.direction == 'asc' %}ascending{% else %}descending{% endif %}</span>{% endif %}</a>
         {% endfor %}
+        {% include 'todo/partials/hidden_switch.html' with oob=False %}
     </div>
     {% elif view == 'closed' %}
     <nav data-tabs aria-label="Closed tasks" class="mb-4 flex flex-wrap gap-x-1 border-b border-gray-200 dark:border-gray-700">
@@ -112,10 +113,10 @@
             {% for task in tasks %}{% include 'todo/partials/task_row.html' with oob_nav=False sortable=sortable %}
             {% empty %}
             <li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">
-                {% if view == 'closed' %}{% if resolution == 'done' %}No tasks closed as done yet.{% elif resolution == 'wont_do' %}No tasks closed as won't do yet.{% else %}No closed tasks yet.{% endif %}{% elif view == 'trash' %}The trash is empty.{% else %}No open tasks. Add one above.{% endif %}
+                {% if view == 'closed' %}{% if resolution == 'done' %}No tasks closed as done yet.{% elif resolution == 'wont_do' %}No tasks closed as won't do yet.{% else %}No closed tasks yet.{% endif %}{% elif view == 'trash' %}The trash is empty.{% elif hidden_count %}Every open task here is hidden until a later day. Choose Show to list them.{% else %}No open tasks. Add one above.{% endif %}
             </li>
             {% endfor %}
-            <template data-empty-state><li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if view == 'closed' %}{% if resolution == 'done' %}No tasks closed as done yet.{% elif resolution == 'wont_do' %}No tasks closed as won't do yet.{% else %}No closed tasks yet.{% endif %}{% elif view == 'trash' %}The trash is empty.{% else %}No open tasks. Add one above.{% endif %}</li></template>
+            <template data-empty-state><li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if view == 'closed' %}{% if resolution == 'done' %}No tasks closed as done yet.{% elif resolution == 'wont_do' %}No tasks closed as won't do yet.{% else %}No closed tasks yet.{% endif %}{% elif view == 'trash' %}The trash is empty.{% else %}No open tasks to show. Add one above.{% endif %}</li></template>
         </ul>
     </div>
 

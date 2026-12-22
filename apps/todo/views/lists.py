@@ -12,11 +12,12 @@ reload or a shared link renders the full page.
 
 from datetime import date, timedelta
 from math import ceil
+from urllib.parse import urlencode, urlsplit
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Prefetch, QuerySet
-from django.http import HttpResponse, HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect, QueryDict
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -39,6 +40,7 @@ from ..services import (
     closed_set,
     get_account,
     has_manual_order,
+    hidden_tasks,
     listed_tasks,
     muted_overdue_set,
     order_grouped,
@@ -75,12 +77,22 @@ def page_url(view: str) -> str:
     return reverse(f'todo:{view}')
 
 
-def belongs(task: Task, view: str, today: date) -> bool:
+def belongs(task: Task, view: str, today: date, *, show_hidden: bool = False) -> bool:
     """Whether `task` (as it is now) would still be listed in `view`: after an action on a row,
     one that no longer belongs is removed instead of re-rendered. `subtask` is the list on the task
     page, where a closed subtask stays, and `search`, whose results include closed tasks when
-    asked."""
-    if view in ('subtask', 'search', 'project'):  # `project`: a project's own page
+    asked. A task hidden until a later day (issue #473) leaves All, Upcoming and its project's page
+    unless that list is showing the hidden ones (`show_hidden`); a search and the subtasks of a task
+    list it."""
+    if view in ('subtask', 'search'):
+        return not task.is_trashed
+    if (
+        view in ('all', 'upcoming', 'project')
+        and not show_hidden
+        and task.hidden_day(today) is not None
+    ):
+        return False
+    if view == 'project':  # a project's own page
         return not task.is_trashed
     if view == 'trash':
         return task.is_trashed
@@ -130,13 +142,40 @@ def _query(**params: str) -> str:
     return '&'.join(f'{key}={value}' for key, value in params.items() if value)
 
 
-def sort_links(sort: str, direction: str, sorts: dict | None = None) -> list[dict]:
+def wants_hidden(request: AuthenticatedHttpRequest) -> bool:
+    """Whether the list the request is about shows the hidden tasks too: `?hidden=1` of a page, or
+    `hidden=1` posted by a row of such a list."""
+    return (request.POST if request.method == 'POST' else request.GET).get('hidden') == '1'
+
+
+def hidden_switch(request: AuthenticatedHttpRequest, view: str, count: int) -> dict:
+    """The context of "N hidden · Show" in the sort bar of All and of a project's page
+    (`partials/hidden_switch.html`): how many tasks are hidden and the query that shows them, or
+    leaves them out again. It keeps the page's own query: the request's, or for an action on a row
+    the one of the page it came from (htmx says which)."""
+    query = request.GET
+    if request.method == 'POST':
+        query = QueryDict(urlsplit(request.headers.get('HX-Current-URL', '')).query)
+    shown = wants_hidden(request)
+    keep = {key: query[key] for key in ('sort', 'dir', 'closed') if query.get(key)}
+    return {
+        'hidden_count': count,
+        'show_hidden': shown,
+        'hidden_query': urlencode({**keep, **({} if shown else {'hidden': '1'})}),
+        'hidden_view': view,
+    }
+
+
+def sort_links(
+    sort: str, direction: str, sorts: dict | None = None, *, hidden: bool = False
+) -> list[dict]:
     """What the "Sort by" bar renders, one entry per sort: its `key`, `label`, the `query` of its
     link (`?sort=...&dir=...`, without the `?`; empty for the plain default) and, for the active one,
     its `direction`. A sort's link asks for its own default direction, except the active one, which
     asks for the opposite: a second click reverses it. `sorts` (default: the All page's, with
-    Manual) is what the bar offers."""
+    Manual) is what the bar offers; `hidden` keeps `?hidden=1` in the links."""
     links = []
+    hidden_value = '1' if hidden else ''
     for key, label in (sorts or LIST_SORTS).items():
         active = key == sort
         if key == MANUAL_SORT:  # no second click to reverse: it has no direction
@@ -144,7 +183,7 @@ def sort_links(sort: str, direction: str, sorts: dict | None = None) -> list[dic
                 {
                     'key': key,
                     'label': label,
-                    'query': _query(sort=key),
+                    'query': _query(sort=key, hidden=hidden_value),
                     'active': active,
                     'direction': '',
                 }
@@ -154,6 +193,7 @@ def sort_links(sort: str, direction: str, sorts: dict | None = None) -> list[dic
         query = _query(
             sort=key if key != SORT_DEFAULT else '',
             dir=wanted if wanted != DEFAULT_DIRECTIONS[key] else '',
+            hidden=hidden_value,
         )
         links.append(
             {
@@ -218,9 +258,12 @@ def list_context(request: AuthenticatedHttpRequest, view: str) -> dict:
     if view == 'all':
         # The Manual sort is `Task.all_position`; `manual` in `order_tasks` is a parent's subtasks.
         queryset = order_tasks(
-            decorate(listed_tasks(user)), 'all_manual' if sort == MANUAL_SORT else sort, direction
+            decorate(listed_tasks(user, include_hidden=wants_hidden(request))),
+            'all_manual' if sort == MANUAL_SORT else sort,
+            direction,
         )
         context['sortable'] = sort == MANUAL_SORT
+        context.update(hidden_switch(request, view, hidden_tasks(user).count()))
     elif view == 'closed':
         resolution = request.GET.get('resolution', '')
         resolution = resolution if resolution in Resolution.values else ''
@@ -244,6 +287,7 @@ def list_context(request: AuthenticatedHttpRequest, view: str) -> dict:
         'sort': sort if sort != SORT_DEFAULT else '',
         'dir': direction if direction != DEFAULT_DIRECTIONS[sort] else '',
         'resolution': context.get('resolution', ''),
+        'hidden': '1' if context.get('show_hidden') else '',
     }
     context.update(
         {
@@ -251,7 +295,7 @@ def list_context(request: AuthenticatedHttpRequest, view: str) -> dict:
             'page_obj': page_obj,
             'sort': sort,
             'sorts': LIST_SORTS,
-            'sort_links': sort_links(sort, direction),
+            'sort_links': sort_links(sort, direction, hidden=bool(context.get('show_hidden'))),
             'page_query': _query(**base, page=str(page_obj.number) if page_obj.number > 1 else ''),
             'prev_query': _query(**base, page=str(page_obj.previous_page_number()))
             if page_obj.has_previous()
@@ -357,6 +401,7 @@ def task_list(request: AuthenticatedHttpRequest) -> HttpResponse:
             dir=direction if direction in DIRECTIONS and sort != MANUAL_SORT else '',
             resolution=resolution if view == 'closed' and resolution in Resolution.values else '',
             page=str(int(page)) if page.isascii() and page.isdigit() else '',
+            hidden='1' if view == 'all' and wants_hidden(request) else '',
         )
         return redirect_to_page(page_url(view), query)
 

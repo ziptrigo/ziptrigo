@@ -47,7 +47,6 @@ from ..services import (
     blockers,
     closed_set,
     has_manual_order,
-    listed_tasks,
     open_tasks,
     order_tasks,
     order_today,
@@ -59,7 +58,7 @@ from ..services import (
     trash_set,
     upcoming_set,
 )
-from ..services.dates import DIRECTIONS, MANUAL_SORT, default_order, not_archived
+from ..services.dates import DIRECTIONS, MANUAL_SORT, default_order, hidden, not_archived
 from ..services.filters import (
     DATE_RANGES,
     NO_LABEL,
@@ -133,22 +132,30 @@ def _projects(value: str | None) -> list[str]:
 
 
 def _view_queryset(
-    user, view: str, include_closed: bool, resolution: str = '', archived_too: bool = False
+    user,
+    view: str,
+    include_closed: bool,
+    resolution: str = '',
+    archived_too: bool = False,
+    hidden_too: bool = False,
 ) -> QuerySet:
     if view == 'today':
         return today_set(user)
     if view == 'upcoming':
-        return upcoming_set(user)
+        return upcoming_set(user, include_hidden=hidden_too)
     if view == 'closed':
         return closed_set(user, resolution)
     if view == 'trash':
         return trash_set(user)
     # Tasks of an archived project are left out of the plain lists, as on the website, unless the
-    # request names projects or asks for them (`archived_too`).
-    everything = Task.objects.filter(user=user, deleted_at__isnull=True)
+    # request names projects or asks for them (`archived_too`); so are the ones hidden until a later
+    # day, unless it is a search or the request asks for them (`hidden_too`).
+    queryset = open_tasks(user)
     if include_closed:
-        return everything if archived_too else everything.filter(not_archived())
-    return open_tasks(user) if archived_too else listed_tasks(user)
+        queryset = Task.objects.filter(user=user, deleted_at__isnull=True)
+    if not archived_too:
+        queryset = queryset.filter(not_archived())
+    return queryset if hidden_too else queryset.filter(~hidden(user_today(user)))
 
 
 def _ordered(
@@ -203,6 +210,7 @@ def list_tasks(
     label: str | None = None,
     project: str | None = None,
     include_archived: bool = False,
+    include_hidden: bool | None = None,
     date_range: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -241,6 +249,10 @@ def list_tasks(
       `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever
       `project` and `include_archived` say; `all` leaves them out unless `project` or
       `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.
+    - `include_hidden`: with `view=all` or `upcoming`, whether tasks hidden until a later day (the
+      website's Hide control) are listed. Left out, a search (`q`) finds them and any other list
+      leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`
+      and `parent` alone never leave them out.
     - `date_range`: `any`, `overdue` (open and due before today, **not** On hold or Blocked tasks:
       a muted task is never overdue), `today`, `next_7_days`, `next_30_days`, `no_date` or
       `custom` with `date_from` / `date_to` (`YYYY-MM-DD`, inclusive, either may be left out;
@@ -314,6 +326,7 @@ def list_tasks(
             # `today` and `upcoming`); a filter on Closed, the Trash or a parent's subtasks must
             # not drop their tasks.
             'include_archived': ['1'],
+            'include_hidden': ['1'],  # likewise
             'date_range': [date_range or ''],
             'date_from': [str(parse_date('date_from', date_from) or '')],
             'date_to': [str(parse_date('date_to', date_to) or '')],
@@ -334,6 +347,7 @@ def list_tasks(
             include_closed,
             resolution or '',
             archived_too=include_archived or bool(project_tokens),
+            hidden_too=bool(params.q.strip()) if include_hidden is None else include_hidden,
         )
         if parent_task is not None:
             queryset = queryset.filter(parent=parent_task)

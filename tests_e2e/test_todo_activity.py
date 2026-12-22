@@ -66,7 +66,8 @@ def test_history_loads_on_demand_pages_and_follows_actions(
 
         # An action on the task shows up in the open history (the first page is fetched again).
         page.get_by_role('button', name='Complete', exact=True).click()
-        expect(page.locator('#task-panel')).to_contain_text('Done')
+        # (Not the word "Done": the popovers of an open task's details have a button called that.)
+        expect(page.get_by_role('button', name='Reopen', exact=True)).to_be_visible()
         expect(page.locator('#task-activity-list > li').first).to_contain_text('Closed as Done')
 
         # Hiding and showing again needs no new request and keeps what was loaded.

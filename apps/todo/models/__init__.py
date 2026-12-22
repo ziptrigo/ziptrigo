@@ -27,6 +27,7 @@ from .settings import TodoSettings
 from .task import (
     MUTED_STATES,
     SELECTABLE_STATES,
+    HideUnit,
     Priority,
     Resolution,
     Task,
@@ -43,6 +44,7 @@ __all__ = [
     'EventChannel',
     'EventKind',
     'ExportStatus',
+    'HideUnit',
     'InboundEmail',
     'InboundEmailStatus',
     'InboundMessage',

@@ -58,6 +58,14 @@ class Resolution(models.TextChoices):
     WONT_DO = 'wont_do', "Won't do"
 
 
+class HideUnit(models.TextChoices):
+    """The unit of "hide until N units before it's due" (`Task.hide_before_amount`)."""
+
+    DAY = 'day', 'days'
+    WEEK = 'week', 'weeks'
+    MONTH = 'month', 'months'
+
+
 #: The states that are muted: shown dimmed, never overdue, never moved by "reschedule overdue", and
 #: whose reminders are held until the task leaves them (`services.reminders.release_held`).
 MUTED_STATES = frozenset({TaskState.ON_HOLD, TaskState.BLOCKED})
@@ -146,6 +154,17 @@ class Task(models.Model):
     priority = cast(int, models.PositiveSmallIntegerField(choices=Priority, default=Priority.NONE))
     due_date = cast(date | None, models.DateField(null=True, blank=True))
     due_time = cast(time | None, models.TimeField(null=True, blank=True))
+
+    #: Hidden from the lists before this day, the owner's local date (issue #473, `services.hiding`):
+    #: the day the person chose or, with the two columns below, the one worked out from the due
+    #: date. A task always shows from its due date on, whatever this says (`hidden_day`).
+    hidden_until = cast(date | None, models.DateField(null=True, blank=True))
+    #: "N units before it's due": set together, and then `hidden_until` follows the due date.
+    hide_before_amount = cast(int | None, models.PositiveSmallIntegerField(null=True, blank=True))
+    hide_before_unit = cast(
+        str,
+        models.CharField(max_length=5, choices=HideUnit, blank=True, default='', db_default=''),
+    )
 
     #: "Closed at": set when the task is closed, with either resolution (the name is kept: the API
     #: and everything that reads it call a closed task completed).
@@ -298,6 +317,29 @@ class Task(models.Model):
             return False
         project = self.project
         return project is not None and project.archived_at is not None
+
+    @property
+    def hide_mode(self) -> str:
+        """How the task is hidden: `before` (some time before it's due), `date`, or `''` for not.
+        What the person chose, not whether it is hidden today (`hidden_day`)."""
+        if self.hide_before_amount:
+            return 'before'
+        return 'date' if self.hidden_until is not None else ''
+
+    def hidden_day(self, today_local: date) -> date | None:
+        """The day the task comes back into the lists, or `None` when it shows on `today_local` (the
+        user's today). A subtask is hidden while its open parent is, too. The due date always
+        wins: a task shows from then on. `services.dates.hidden` is the same rule as a query."""
+        if not self.is_open:
+            return None
+        day = self.hidden_until
+        if self.parent_id is not None and self.parent is not None:
+            parent_day = self.parent.hidden_day(today_local)
+            if parent_day is not None and (day is None or parent_day > day):
+                day = parent_day
+        if day is not None and self.due_date is not None:
+            day = min(day, self.due_date)
+        return day if day is not None and day > today_local else None
 
     @property
     def is_dimmed(self) -> bool:

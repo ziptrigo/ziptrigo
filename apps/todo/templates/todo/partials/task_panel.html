@@ -1,6 +1,7 @@
 {% load datetime_format %}
 {% load todo_ui %}
 {% load core_markdown %}
+{% hidden_day task as hidden_on %}
 {% comment %} The task page's content: what every action taken from the page re-renders (`ctx=page`, target #task-panel).
    Needs `task` (with subtask counts), `subtasks`, `labels`, `selected_label_ids`, `today` and `referenced_by`.
    The comments are not in it (`comments.html`, beside it on the page), so these actions leave a draft alone. A trashed task is
@@ -109,6 +110,19 @@
         {% if task.state == 'blocked' %}This task is blocked: it is shown dimmed, never as overdue, and its reminders wait. It goes back to To do when everything blocking it is closed.{% else %}This task is on hold: it is shown dimmed, never as overdue, and its reminders wait.{% endif %}{% if has_held_reminders %} Set it to To do or In progress to get one reminder for what you missed.{% endif %}
     </p>
     {% endif %}
+
+    {% comment %}Always rendered (even empty): a save of the details swaps it in out of band.{% endcomment %}
+    <div id="task-hidden-note">
+    {% if hidden_on %}
+    <p class="{% if not task.is_muted and not task.in_archived_project %}-mt-6 {% endif %}mb-8 text-sm text-gray-500 dark:text-gray-400">
+        <i class="far fa-eye-slash mr-1" aria-hidden="true"></i>This task is hidden{% if not task.hide_mode %} with its parent{% endif %} until {{ hidden_on|fdate:'weekday' }}: it is left out of Upcoming, All{% if task.project_id %} and its project{% endif %}. Search still finds it, and its reminders are still sent.
+        {% if task.hide_mode %}
+        <button type="button" hx-post="{% url 'todo:hide' task.number %}" hx-vals='{"hide_mode": ""}' hx-target="#task-panel" hx-swap="outerHTML"
+                class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">Show it now</button>
+        {% endif %}
+    </p>
+    {% endif %}
+    </div>
 
     <!-- Details -->
     <section class="mb-8" aria-labelledby="details-title">

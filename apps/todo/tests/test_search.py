@@ -720,12 +720,13 @@ class TestFilterParams:
             date_from=date(2026, 11, 1),
             date_to=date(2026, 11, 30),
             sort='priority',
+            include_hidden=True,  # a query string that doesn't say includes them
         )
 
     def test_defaults(self):
         params = FilterParams.from_query(QueryDict(''))
 
-        assert params == FilterParams()
+        assert params == FilterParams(include_hidden=True)
         assert not params.has_criteria
         assert params.to_query() == ''
 
@@ -738,7 +739,7 @@ class TestFilterParams:
 
         params = FilterParams.from_query(query)
 
-        assert params == FilterParams(q='hello', priorities=(3,))
+        assert params == FilterParams(q='hello', priorities=(3,), include_hidden=True)
 
     def test_comma_separated_lists(self):
         params = FilterParams.from_query(QueryDict('priorities=1,2,,3&labels=none,none'))
@@ -774,7 +775,7 @@ class TestFilterParams:
         assert params.labels == tuple(sorted([str(mine.pk), 'none']))
 
     def test_the_canonical_query_leaves_defaults_out_and_sorts_lists(self):
-        params = FilterParams(q='rent', priorities=(1, 2), date_range='today')
+        params = FilterParams(q='rent', priorities=(1, 2), date_range='today', include_hidden=True)
 
         assert params.to_query() == 'q=rent&priorities=1&priorities=2&date_range=today'
         assert params.to_query(keep_sort=True).endswith('&sort=date')
