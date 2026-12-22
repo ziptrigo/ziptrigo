@@ -2,6 +2,31 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Before you open a pull request: run the unit tests
+
+**CI does not run the unit tests.** `.github/workflows/ci.yml` only lints and analyses the code
+(`inv lint all --check`: ruff, ty, import-linter), so a green check says nothing about behaviour.
+Whoever opens the pull request, AI agents included, runs both of these locally first:
+
+```bash
+inv lint all --check
+```
+
+```bash
+inv test unit
+```
+
+- Run the **whole** suite, not only the apps you touched, on the code you are about to push. It takes
+  about 20 minutes, longer than a foreground command may run: start it in the background and wait.
+- Open the pull request only when it passes, and say in its description what was run and the result.
+  For a failure you believe is not yours, show that it also fails on `main` and say so there. If the
+  suite could not be run, say that in the description and do not merge.
+- Run it again after adding commits (review fixes, a merge of `main`) and before merging.
+- Have Node.js installed, or the encrypted-notes tests (`test_note_crypto.py`) are skipped.
+- Without `.env.local` (a new worktree has none) pytest uses SQLite. With it, pytest uses the local
+  Postgres, where a few tests are known to fail (`.claude/commands/update-packages.md`, step 8), and
+  after a new migration needs `ENVIRONMENT=local pytest --create-db` once.
+
 ## Repository shape
 
 One Django 6 project (a modular monolith) serving a website made of independent products that share
@@ -142,8 +167,8 @@ tests_e2e/            Playwright end-to-end tests (separate `pytest_e2e.ini`); `
                       test plans" under Conventions).
 conftest.py           Fixtures shared by every app's tests (`user`, `api_client`, ...).
 pyproject.toml        Deps, ruff/ty/pytest/import-linter config, `inv` module registry.
-.github/workflows/    CI (`ci.yml`): `inv lint all --check` on every push/PR, then `inv test unit` only
-                      when the push or PR changes a file under `apps/`.
+.github/workflows/    CI (`ci.yml`): `inv lint all --check` on every PR and push to `main`. No unit
+                      tests: run them locally (see "Before you open a pull request").
 ```
 
 `AGENTS.md` just redirects here.
@@ -2710,7 +2735,7 @@ committed file, ignoring `info.version`: **unchanged, it writes nothing; changed
 version** (`--bump minor` by default, `major` for a breaking change, `patch` for wording only),
 rewriting the one `API_VERSION = '...'` line and the file. The very first file kept `1.0.0`.
 `--check` writes nothing and exits 1 when the file is out of date. `apps/core/tests/
-test_openapi_doc.py` runs in CI and fails while the committed file differs from the backend or its
+test_openapi_doc.py` (a unit test, so CI does not run it) fails while the committed file differs from the backend or its
 version from `API_VERSION`; its message says to run `inv api generate`. JSON is served live at
 `/api/openapi.json`. No `servers:` block: a client sets its own base URL (the paths start with
 `/api/`). Each app's router sets a tag (accounts' three sub-routers: `Authentication`,
@@ -10364,8 +10389,8 @@ stores what it returns and never receives a password or the text**.
   (or someone with write access to the database could weaken the next password typed).
 - **Never change version 1**: notes encrypted with it have to stay readable. A change is a new `v` that still reads the old one.
   `tests/crypto_vectors.json` holds fixed vectors; `tests/crypto_reference.py` is the same format written again in Python (tests only), so
-  a mistake in one is a disagreement. `tests/test_note_crypto.py` runs the real file in Node (skipped without Node, **a failure in
-  CI**); `tests_e2e/test_secure_pages.py` runs the vectors in a browser.
+  a mistake in one is a disagreement. `tests/test_note_crypto.py` runs the real file in Node (skipped without Node, a failure
+  when the `CI` variable is set); `tests_e2e/test_secure_pages.py` runs the vectors in a browser.
 - **What it can't do**: save a weak password (a stolen database can be guessed offline) or protect from a server that sends
   a changed copy of the script.
 - **Stored** (migration `0007_encrypted_notes`): `Note.is_encrypted`, `encrypted_content` and `wrapped_key` (the owner's), `NoteVersion.encrypted_content`.
@@ -12194,11 +12219,9 @@ proxy"). A coarse per-IP `limit_req` in nginx itself is configured in the `infra
 
 ## State of the test suites
 
-Run everything with `inv test unit`: 0 failures, gated by CI (`.github/workflows/ci.yml`, `inv lint
-all --check` then `inv test unit`). CI runs the tests only when the push or PR changes a file
-under `apps/` (lint always runs), so a change elsewhere that tests depend on -- `admin/`'s CLI
-tests, `config/`, `conftest.py`, `pyproject.toml`, `uv.lock` -- is not tested by CI: run
-`inv test unit` locally for those. Two contracts are worth knowing since they aren't obvious from
+Run everything with `inv test unit`: 0 failures. **CI does not run it** (`.github/workflows/ci.yml`
+only lints), so it is run locally before a pull request is opened: see "Before you open a pull
+request" at the top of this file. Two contracts are worth knowing since they aren't obvious from
 the code alone:
 
 - `JWTAuth`/`AsyncJWTAuth` (`apps/accounts/auth.py`) catch ninja_jwt's `InvalidToken`/
@@ -12303,8 +12326,8 @@ admin-redirect-vs-403 expectation, an unconfirmed-email test fixture) got to gre
   `docs/openapi.yml` and `config/api_version.py` in the same PR.** Choose the bump: `--bump major`
   for a breaking change (an endpoint or field removed or renamed, a type narrowed, a new required
   input, a status code a client relies on changed), `--bump patch` for wording only (summaries,
-  descriptions), the default minor for anything added. Never edit either file by hand. CI fails
-  while the file is stale (`apps/core/tests/test_openapi_doc.py`). Two PRs that both bumped
+  descriptions), the default minor for anything added. Never edit either file by hand. A unit test
+  fails while the file is stale (`apps/core/tests/test_openapi_doc.py`); CI does not run it. Two PRs that both bumped
   conflict on those two files: take main's versions and run `inv api generate` again.
 - **AI-agent test plans** (`tests_e2e/ai/*.md`, one per area plus `preflight.md`, `emails.md` and
   `notifications.md`): **a change that adds, removes or changes something a user or an admin can

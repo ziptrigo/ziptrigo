@@ -73,7 +73,7 @@ these, because the code leans on their behaviour in specific ways:
 - `boto3` (all S3 storage; `signature_version='s3v4'` matters), `gunicorn` (`gunicorn.conf.py`
   hooks), `whitenoise`, `dj-database-url`, `tzdata`, `ua-parser`, `regex` (the `timeout=` of
   `search`), `segno`, `openpyxl`, `reportlab`, `geoip2`, `python-dateutil` (`dateutil.rrule`).
-- Dev tools whose upgrades change what CI enforces: `ruff` (new lint/format rules or formatting
+- Dev tools whose upgrades change what CI or the unit tests enforce: `ruff` (new lint/format rules or formatting
   differences), `ty` (new diagnostics), `import-linter`, `pytest`, `pytest-django`,
   `pytest-asyncio`, `playwright` / `pytest-playwright`.
 
@@ -249,12 +249,12 @@ when they drift:
 
 `manage.py` and `inv api generate` need an env file: in a worktree, symlink the main checkout's
 `.env.local` for these commands only, and remove it before running the unit tests (with
-`.env.local` present pytest uses the local Postgres instead of SQLite, unlike CI).
+`.env.local` present pytest uses the local Postgres instead of SQLite).
 
 ### 8. Verify
 
-CI runs the test suite **only when a file under `apps/` changes**, so a lockfile-only change is not
-tested by CI. The local run below is therefore mandatory, not optional.
+CI **does not run the unit tests**, only linting and static analysis, so the local run below is the
+only test of the upgrade: it is mandatory, not optional.
 
 1. `inv lint all` — ruff (check and format), ty, import-linter. A `ruff` or `ty` upgrade may bring
    new rules or diagnostics: fix them in the code (or, if a new rule is clearly unwanted for this
@@ -283,7 +283,7 @@ tested by CI. The local run below is therefore mandatory, not optional.
      the e2e suite or the e2e server, which runs them sandboxed for real.
    - psycopg: run the relevant suites once against the local Postgres (with `.env.local`), e.g.
      `inv test unit core accounts billing`. Known failures that only happen on Postgres (they pass
-     on SQLite, as in CI): a file transfer test that uses a made-up IP, and the Notes and To-do
+     on SQLite): a file transfer test that uses a made-up IP, and the Notes and To-do
      search tests that swap SQLite's `REGEXP` (`TestSnippetBounds` in
      `apps/notes/tests/test_search.py` and `apps/todo/tests/test_search.py`). Anything else that
      fails there needs explaining.
@@ -310,8 +310,7 @@ tested by CI. The local run below is therefore mandatory, not optional.
   - notable security fixes picked up;
   - what was run: lint, the unit suite (pass/fail, duration), the targeted checks, e2e, the Docker
     build, the admin look-through; and anything that could not be run;
-  - a note that CI will not run the unit tests for a lock-only change if no file under `apps/`
-    changed.
+  - a note that CI does not run the unit tests, so the local run reported here is the only one.
 - Then follow the repo's PR workflow (review the PR with `gh-code-review`, fix the findings, push).
   Ask the user before merging unless they already said to merge.
 
