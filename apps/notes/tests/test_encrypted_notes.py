@@ -11,8 +11,9 @@ from typing import Any
 import pytest
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -38,7 +39,7 @@ from ..services import (
     toggle_checklist,
     trash,
 )
-from .api_support import auth, get, patch, post  # noqa: F401
+from .api_support import auth, get, other_auth, patch, post  # noqa: F401
 from .encryption_support import fake_key, fake_text, make_encrypted
 from .factories import make_link, make_note, make_tag
 
@@ -497,13 +498,19 @@ class TestAnswers:
 
 @pytest.mark.usefixtures('auth')
 class TestOtherClients:
-    def test_the_api_says_it_is_encrypted_and_takes_no_text(self, client, auth, funded_user):  # noqa: F811
+    def test_the_api_returns_it_encrypted_and_takes_no_text(self, client, auth, funded_user):  # noqa: F811
         note = make_encrypted(funded_user)
         body = get(client, f'/notes/{note.pk}', auth).json()
         assert body['encrypted'] and body['content'] == body['content_html'] == ''
-        assert 'wrapped_key' not in body
+        text, key = stored(note)
+        assert (body['encrypted_content'], body['wrapped_key']) == (text, key)
         (item,) = get(client, '/notes', auth).json()['results']
         assert item['encrypted'] and item['excerpt'] == ''
+        assert not {'encrypted_content', 'wrapped_key'} & set(item)
+        (version,) = get(client, f'/notes/{note.pk}/versions', auth).json()
+        assert 'encrypted_content' not in version
+        version = get(client, f'/notes/{note.pk}/versions/{version["id"]}', auth).json()
+        assert version['content'] == '' and version['encrypted_content'] == text
         path = f'/notes/{note.pk}'
         assert patch(client, path, auth, {'content': 'x', 'base_version': 1}).status_code == 409
         assert patch(client, path, auth, {'title': 'New', 'base_version': 1}).status_code == 200
@@ -511,6 +518,23 @@ class TestOtherClients:
         assert post(client, f'{path}/links', auth, {'mode': 'read'}).status_code == 409
         note.refresh_from_db()
         assert note.title == 'New' and note.content == ''
+
+    def test_the_api_of_a_normal_note_and_of_someone_else(  # noqa: F811
+        self, client, auth, other_auth, funded_user
+    ):
+        normal = create_note(funded_user, title='Normal', content='x')
+        body = get(client, f'/notes/{normal.pk}', auth).json()
+        assert body['encrypted_content'] is None and body['wrapped_key'] is None
+        note = make_encrypted(funded_user)
+        assert get(client, f'/notes/{note.pk}', other_auth).status_code == 404
+
+    def test_a_list_leaves_the_encrypted_text_in_the_database(  # noqa: F811
+        self, client, auth, funded_user
+    ):
+        make_encrypted(funded_user)
+        with CaptureQueriesContext(connection) as queries:
+            assert get(client, '/notes', auth).json()['count'] == 1
+        assert not [q for q in queries if 'encrypted_content' in q['sql']]
 
     def test_the_admin_shows_neither_the_text_nor_the_key(self, funded_user, admin_client):
         note = make_encrypted(funded_user)

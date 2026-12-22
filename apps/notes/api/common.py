@@ -251,7 +251,13 @@ def _common(note: Note, context: NoteContext) -> dict[str, Any]:
 
 def note_data(note: Note, context: NoteContext) -> dict[str, Any]:
     """A note (loaded by `decorated`) as the `NoteSchema` dict."""
-    return {**_common(note, context), 'content': note.content, 'content_html': _html(note)}
+    return {
+        **_common(note, context),
+        'content': note.content,
+        'content_html': _html(note),
+        'encrypted_content': note.encrypted_content,
+        'wrapped_key': note.wrapped_key,
+    }
 
 
 def _html(note: Note) -> str:
@@ -359,7 +365,9 @@ def note_page(
     each note carries where it matched."""
     with search_guard() if query is not None else nullcontext():
         count = queryset.count()
-        rows = list(decorated(ordered)[offset : offset + limit])
+        # A list says `encrypted` and no more: each of these can be 200 KB.
+        ordered = decorated(ordered).defer('encrypted_content', 'wrapped_key')
+        rows = list(ordered[offset : offset + limit])
     if query is not None:
         attach_matches(rows, query)
     context = context_for(request)

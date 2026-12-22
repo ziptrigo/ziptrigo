@@ -13,7 +13,8 @@ in the export) and `settings`.
 
 *Generated files* (`markdown.py`): every note as a Markdown file, always, whatever formats were
 ticked: `notes/markdown/<title>.md` (`_Trash/` for a note in the Trash). An image the export holds
-is linked by its relative path in these files, so they open as they look in the site.
+is linked by its relative path in these files, so they open as they look in the site. An encrypted
+note also gets a `.encrypted.json` with what its password opens, explained in `ENCRYPTED_NOTES.txt`.
 
 *Files* (`files.py`): the images of the notes (current, and the kept originals of shrunk ones,
 ticked separately), the Trash's too, never an upload in flight. Each costs
@@ -47,6 +48,10 @@ def register() -> None:
             held_back=(
                 'reports other people made about a note you shared, who made them and what staff '
                 'wrote about them (the reason a note was taken down, if one was, is in the note).',
+                'the readable text of encrypted notes, which we do not have: they are in '
+                'notes/markdown as .encrypted.json files, and notes/ENCRYPTED_NOTES.txt says how to '
+                'open those with the password of the note.',
+                'the encrypted keys of the share links of encrypted notes.',
                 'storage locations and checksums of images, and the plain-text copies kept for '
                 'searching.',
                 'the images themselves, unless you ticked "Also download files": an image record '

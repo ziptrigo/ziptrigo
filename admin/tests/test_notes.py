@@ -6,12 +6,15 @@ a plain HTTP client over `/api/notes/`. The shared plumbing (`api_request`, the 
 tested in `test_cli_utils.py`.
 """
 
+import copy
 import json
+import stat
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from admin import notes
+from admin import note_crypto, notes
 
 pytestmark = pytest.mark.unit
 
@@ -1461,3 +1464,99 @@ class TestImages:
         result = invoke('image-shrink', 'local', NOTE_ID, IMAGE_ID)
 
         assert result.exit_code == 1 and 'already shrunk' in flat(result)
+
+
+# -- encrypted notes --
+
+#: Notes the browser's code encrypted, with their passwords (`apps/notes/tests/crypto_reference.py`).
+VECTORS = json.loads(
+    (Path(__file__).parents[2] / 'apps/notes/tests/crypto_vectors.json').read_text()
+)
+
+
+def encrypted_note(vector: dict = VECTORS[0], **changes) -> dict:
+    return {
+        **NOTE,
+        'title': 'Office Wi-Fi',
+        'content': '',
+        'content_html': '',
+        'encrypted': True,
+        'encrypted_content': vector['encrypted'],
+        'wrapped_key': vector['wrapped'],
+        **changes,
+    }
+
+
+class TestEncryptedNotes:
+    @pytest.mark.parametrize('vector', VECTORS, ids=lambda vector: vector['name'])
+    def test_every_vector_opens(self, vector):
+        opened = note_crypto.decrypt_note(
+            vector['encrypted'], vector['wrapped'], vector['password']
+        )
+        assert opened == vector['text']
+
+    @pytest.mark.parametrize(
+        'part, change, error',
+        [
+            ('encrypted', {'v': 2}, note_crypto.Unsupported),
+            ('wrapped', {'alg': 'none'}, note_crypto.Unsupported),
+            ('kdf', {'iterations': 1000}, note_crypto.Unsupported),
+            ('kdf', {'iterations': 10**9}, note_crypto.Unsupported),
+            ('kdf', {'kdf': 'MD5'}, note_crypto.Unsupported),
+            ('kdf', {'iterations': 'many'}, note_crypto.Damaged),
+            ('kdf', {'salt': 'AAAA'}, note_crypto.WrongPassword),
+            ('encrypted', {'iv': 'A' * 16}, note_crypto.Damaged),
+            ('encrypted', {'ct': 'not base64!'}, note_crypto.Damaged),
+            ('encrypted', {'ct': None}, note_crypto.Damaged),
+        ],
+    )
+    def test_what_the_server_sends_is_not_trusted(self, part, change, error):
+        vector = copy.deepcopy(VECTORS[0])
+        target = vector['wrapped']['kdf'] if part == 'kdf' else vector[part]
+        target.update(change)
+        with pytest.raises(error):
+            note_crypto.decrypt_note(vector['encrypted'], vector['wrapped'], vector['password'])
+
+    def test_get_asks_for_the_password_and_sends_it_nowhere(self, api, monkeypatch):
+        monkeypatch.delenv('NOTES_NOTE_PASSWORD', raising=False)
+        asked = []
+        monkeypatch.setattr(
+            'getpass.getpass', lambda prompt: asked.append(prompt) or VECTORS[0]['password']
+        )
+        api.on('get', NOTE_PATH, FakeResponse(200, encrypted_note()))
+        result = invoke('get', 'local', NOTE_ID)
+        assert result.exit_code == 0
+        assert result.stdout == f'{VECTORS[0]["text"]}\n'
+        assert asked == ['Password of this note: '] and 'encrypted' in result.stderr
+        assert len(api.calls) == 1 and VECTORS[0]['password'] not in repr(api.calls)
+
+    def test_a_wrong_password_prints_nothing(self, api, monkeypatch):
+        monkeypatch.setenv('NOTES_NOTE_PASSWORD', 'something else')
+        api.on('get', NOTE_PATH, FakeResponse(200, encrypted_note()))
+        result = invoke('get', 'local', NOTE_ID)
+        assert result.exit_code == 1 and 'does not open this note' in flat(result)
+        assert VECTORS[0]['text'] not in result.output
+
+    def test_download_writes_a_private_file(self, api, tmp_path, monkeypatch):
+        vector = VECTORS[4]  # accents and emoji
+        monkeypatch.setenv('NOTES_NOTE_PASSWORD', vector['password'])
+        api.on('get', NOTE_PATH, FakeResponse(200, encrypted_note(vector)))
+        result = invoke('download', 'local', NOTE_ID, '--out', str(tmp_path))
+        target = tmp_path / 'office-wi-fi.md'
+        assert result.exit_code == 0 and target.read_bytes().decode() == vector['text']
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        assert 'is not encrypted' in flat(result) and not list(tmp_path.glob('.office*'))
+
+    def test_download_refuses_before_it_asks(self, api, tmp_path, monkeypatch):
+        monkeypatch.setattr('getpass.getpass', lambda prompt: pytest.fail('asked'))
+        (tmp_path / 'office-wi-fi.md').write_text('mine')
+        api.on('get', NOTE_PATH, FakeResponse(200, encrypted_note()))
+        result = invoke('download', 'local', NOTE_ID, '--out', str(tmp_path))
+        assert result.exit_code == 1 and 'already exists' in flat(result)
+
+    def test_an_older_server(self, api):
+        note = encrypted_note()
+        del note['encrypted_content'], note['wrapped_key']
+        api.on('get', NOTE_PATH, FakeResponse(200, note))
+        result = invoke('get', 'local', NOTE_ID)
+        assert result.exit_code == 1 and 'open it on the website' in flat(result)

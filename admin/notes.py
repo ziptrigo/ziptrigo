@@ -12,11 +12,16 @@ saved filters.
 A note is addressed by its id (shown by `list`). The first 5 notes are free; the rest cost credits
 and are renewed every year. Commands that can charge say so and ask first (`--yes` skips the
 question and then accepts whatever it costs).
+
+An encrypted note is decrypted on this computer: `get` and `download` ask for its password, which is
+never sent. It is written and shared on the website only.
 """
 
 import base64
+import getpass
 import hashlib
 import mimetypes
+import os
 import re
 import sys
 from datetime import date, datetime
@@ -29,6 +34,7 @@ from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
+from .note_crypto import NoteCryptoError, decrypt_note
 from .utils import (
     EnvironmentAnnotation,
     NetworkError,
@@ -41,6 +47,7 @@ from .utils import (
     save_token,
     select_environment,
     token_file,
+    write_private_file,
 )
 
 app = typer.Typer(
@@ -54,6 +61,8 @@ app = typer.Typer(
 CLI = 'notes'
 PASSWORD_ENV = 'NOTES_PASSWORD'
 LINK_PASSWORD_ENV = 'NOTES_LINK_PASSWORD'
+#: The password of an encrypted note, which only this computer sees.
+NOTE_PASSWORD_ENV = 'NOTES_NOTE_PASSWORD'
 
 YesAnnotation = Annotated[
     bool,
@@ -234,6 +243,8 @@ def _tag_ids(
 
 def _flags(note: dict) -> str:
     flags = []
+    if note.get('encrypted'):
+        flags.append('encrypted')
     if note.get('has_active_link'):
         flags.append('shared')
     if note.get('locked'):
@@ -423,17 +434,27 @@ def notes_list(
     _print_notes(body, titles.get(view, 'Your notes'), trash=view == 'trash')
 
 
-def _refuse_encrypted(note: dict) -> None:
-    """The API sends no text for an encrypted note: say so instead of writing an empty file."""
-    if note.get('encrypted'):
+def _text(note: dict) -> str:
+    """The note's text. For an encrypted one its password is asked for (or read from
+    `NOTES_NOTE_PASSWORD`) and the text is decrypted here: neither is sent anywhere."""
+    if not note.get('encrypted'):
+        return note['content']
+    if not note.get('encrypted_content') or not note.get('wrapped_key'):  # an older server
         raise _fail('This note is encrypted: open it on the website with its password to read it.')
+    # `getpass` asks on the terminal, never on standard output, which may be on its way to a file.
+    password = os.environ.get(NOTE_PASSWORD_ENV) or getpass.getpass('Password of this note: ')
+    try:
+        return decrypt_note(note['encrypted_content'], note['wrapped_key'], password)
+    except NoteCryptoError as e:
+        raise _fail(str(e)) from None
 
 
 @app.command(name='get')
 def notes_get(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
     """
     Print a note: its Markdown on standard output (so it can be redirected to a file), and what
-    else there is to know about it -- title, id, version, tags, billing -- on standard error.
+    else there is to know about it -- title, id, version, tags, billing -- on standard error. The
+    password of an encrypted note is asked for, or read from NOTES_NOTE_PASSWORD; it is not sent.
 
     Example:
         notes get local 1b6e2f4a-...
@@ -442,8 +463,7 @@ def notes_get(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
     select_environment(environment)
     note = _call('get', f'/notes/{note_id}')
     _print_note_header(note)
-    _refuse_encrypted(note)
-    content = note['content']
+    content = _text(note)
     if content:
         typer.echo(content, nl=not content.endswith('\n'))
 
@@ -662,14 +682,14 @@ def notes_download(
 ):
     """
     Save a note's Markdown to a file named after its title. It is written to a temporary file next
-    to the target and renamed into place only when complete.
+    to the target and renamed into place only when complete. An encrypted note is decrypted first,
+    as `get` does.
 
     Example:
         notes download local 1b6e2f4a-... --out ./plan.md
     """
     select_environment(environment)
     note = _call('get', f'/notes/{note_id}')
-    _refuse_encrypted(note)
     name = f'{_slug(note["title"])}.md'
     target = out if out is not None else Path(name)
     if target.is_dir():
@@ -678,14 +698,20 @@ def notes_download(
         raise _fail(f'Not a folder: {target.parent}')
     if target.exists() and not force:
         raise _fail(f'{target} already exists. Use --force to overwrite it.')
+    content = _text(note)
     partial = target.with_name(f'.{target.name}.part')
     try:
-        partial.write_text(note['content'], encoding='utf-8')
+        if note.get('encrypted'):  # readable by this user only
+            write_private_file(partial, content)
+        else:
+            partial.write_text(content, encoding='utf-8')
         partial.replace(target)
     except OSError as e:
         partial.unlink(missing_ok=True)
         raise _fail(f'Could not write {target}: {e}') from e
-    _say(f'Wrote {target} ({len(note["content"].encode("utf-8")):,} bytes).')
+    _say(f'Wrote {target} ({len(content.encode("utf-8")):,} bytes).')
+    if note.get('encrypted'):
+        _say('The file is not encrypted: delete it when you no longer need it.')
 
 
 # -- Commands: images ----------------------------------------------------------------------------

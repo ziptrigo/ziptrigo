@@ -16,6 +16,47 @@ Title = Annotated[str, Field(max_length=TITLE_MAX * 4)]
 Content = Annotated[str, Field(max_length=CONTENT_MAX * 4)]
 
 
+class NoteEncryptedTextSchema(Schema):
+    """A text encrypted in its owner's browser: AES-256-GCM with the note's key and the additional
+    data `ziptrigo/notes/v1/text`. `iv` is 12 bytes and `ct` the ciphertext followed by its 16-byte
+    tag, both base64url without padding. Decrypted it is the text in UTF-8, a byte `0x80`, and
+    zeros up to a multiple of 256 bytes. `v` is the format's version: refuse one you do not know."""
+
+    v: int
+    alg: str
+    iv: str
+    ct: str
+
+
+class NoteKdfSchema(Schema):
+    """How a password becomes a key: PBKDF2-HMAC-SHA256 of the password (UTF-8, normalised with NFKC)
+    with this `salt` (base64url) and number of `iterations`, 32 bytes. Refuse fewer than 600,000."""
+
+    kdf: str
+    iterations: int
+    salt: str
+
+
+class NoteWrappedKeySchema(Schema):
+    """The note's 32-byte key, itself encrypted with AES-256-GCM. The key that opens it is
+    HKDF-SHA256 (no salt, info `ziptrigo/notes/v1/wrapping-key`, 32 bytes) of what `kdf` gives for
+    the owner's password; the additional data is
+    `ziptrigo/notes/v1/key|<kdf>|<iterations>|<salt>`, with the values as they are in `kdf`. A
+    decryption that fails means a wrong password."""
+
+    v: int
+    alg: str
+    kdf: NoteKdfSchema
+    iv: str
+    ct: str
+
+
+ENCRYPTED_DOC = (
+    'Its text is encrypted with a password only its owner has: `content` is empty. Do not show it as '
+    'an empty note.'
+)
+
+
 class NoteConflictSchema(Schema):
     """A 409. Always a `detail`; a save made on an out-of-date `base_version` also carries what
     is stored now (`current_version`, `current_title`, `current_content`), so the client can merge
@@ -42,8 +83,7 @@ class NoteListItemSchema(Schema):
     title: str
     excerpt: str
     encrypted: bool = Field(
-        description='Its text is encrypted with a password only its owner has: `content` is empty here '
-        'and the note is read on the website. Do not show it as an empty note.'
+        description=ENCRYPTED_DOC + ' Read the note itself for `encrypted_content`.'
     )
     version: int
     tags: list[NoteTagRefSchema]
@@ -89,15 +129,23 @@ class NoteSchema(Schema):
     checklist box, not on archiving, tagging or ordering.
 
     A note is read-only while it is `locked`, `taken_down` or in the Trash (`deleted_at`).
+
+    **An encrypted note** (`encrypted`) has no `content`: `encrypted_content` and `wrapped_key` are
+    what its owner's browser made, and only the note's password opens them. Ask for it and decrypt
+    on the device; never send it to the site. Its text is written on the website only: here a
+    change of the `content`, a copy and a new share link are a 409, everything else works.
     """
 
     id: UUID
     title: str
     content: str
     content_html: str
-    encrypted: bool = Field(
-        description='Its text is encrypted with a password only its owner has: `content` is empty here '
-        'and the note is read on the website. Do not show it as an empty note.'
+    encrypted: bool = Field(description=ENCRYPTED_DOC + ' See `encrypted_content`.')
+    encrypted_content: NoteEncryptedTextSchema | None = Field(
+        description='The text of an encrypted note; `null` for any other.'
+    )
+    wrapped_key: NoteWrappedKeySchema | None = Field(
+        description="An encrypted note's key, encrypted with its password; `null` for any other."
     )
     version: int
     tags: list[NoteTagRefSchema]

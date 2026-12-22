@@ -116,7 +116,7 @@ def write_private_file(path: Path, text: str) -> None:
     except BaseException:
         os.close(fd)
         raise
-    with os.fdopen(fd, 'w') as fh:
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         fh.write(text)
 
 

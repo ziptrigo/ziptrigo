@@ -966,14 +966,17 @@ image (NOTES-35); Visitor (no session) in a private window.
 
 ### NOTES-49 An encrypted note in the API and the CLI
 
-**Purpose:** other clients say it is encrypted instead of showing an empty note (issue #468).
-**Preconditions:** NOTES-47; the CLI signed in (NOTES-29).
+**Purpose:** the API returns it encrypted; the CLI opens it on this computer (issue #468).
+**Preconditions:** NOTES-47 (its password `PW`); the CLI signed in (NOTES-29).
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | `GET /api/notes/notes/<id>`. | `encrypted` is `true`, `content` is empty; no key and no encrypted text. |
-| 2 | `PATCH` it with a `content`; `POST .../duplicate`; `POST .../links`. | A 409 each, saying the note is encrypted. A `PATCH` of the `title` works. |
-| 3 | `inv notes get <env> <id> > x.md; echo $?` and `inv notes download <env> <id>`. | "This note is encrypted: open it on the website with its password to read it." and exit code 1; no file is written by `download`. |
+| 1 | `GET /api/notes/notes/<id>`, and a normal note. | `encrypted` is `true`, `content` is empty, `encrypted_content` and `wrapped_key` are objects with `v` 1 and `ct`. For the normal note both are `null`. |
+| 2 | `GET /api/notes/notes`, `GET .../<id>/versions` and one version of it. | The two lists have neither value (the note says `encrypted`); the one version has `encrypted_content`. |
+| 3 | `PATCH` it with a `content`; `POST .../duplicate`; `POST .../links`. | A 409 each, saying the note is encrypted. A `PATCH` of the `title` works. |
+| 4 | `inv notes list <env>`. | The note's **Flags** say `encrypted`. |
+| 5 | `inv notes get <env> <id> > x.md`, typing a wrong password, then again with `PW`. | "Password of this note:" on the terminal, nothing typed shows. "That password does not open this note." and exit code 1; then `x.md` holds exactly the text and nothing else. |
+| 6 | `NOTES_NOTE_PASSWORD=<PW> inv notes download <env> <id> --out y.md; ls -l y.md`. | No question; the text; "The file is not encrypted: delete it when you no longer need it."; `-rw-------`. Delete `x.md` and `y.md`. |
 
 ### NOTES-50 Share an encrypted note by link
 
@@ -1009,6 +1012,18 @@ image (NOTES-35); Visitor (no session) in a private window.
 | 5 | Open the page of a link that opens once in two private windows, enter the password in both, submit both. | One shows the note; the other goes to the neutral page. |
 | 6 | An encrypted note `Burn me`: share it with "Delete the note too"; the visitor opens it. | The text and "The note itself has been deleted."; for the owner `Burn me` is in neither Notes nor the Trash. |
 | 7 | `GET` and `PATCH /api/notes/notes/<id>/links[/<link>]` for a link of `Office Wi-Fi`, then `DELETE` it. | It is listed with `password_protected: true` and no key; changing it is a 409; deleting it revokes it (204). |
+
+### NOTES-52 Encrypted notes in "Download your data"
+
+**Purpose:** a person can open their encrypted notes without the site (issue #468).
+**Preconditions:** NOTES-47 (`Office Wi-Fi`, password `PW`); a normal note; Python 3 with `cryptography`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Account > **Your data**: an export with JSON (ACC-56's way); unzip it. | `notes/notes.json` has the encrypted note with an empty `content`; `notes/markdown/Office Wi-Fi.md` says it is encrypted; `Office Wi-Fi.encrypted.json` is next to it; `notes/ENCRYPTED_NOTES.txt` exists. The text is nowhere in the zip. |
+| 2 | Follow `ENCRYPTED_NOTES.txt`: save the program, run it on `markdown/Office Wi-Fi.encrypted.json`, type `PW`. | The exact text. A wrong password ends in `InvalidTag`. |
+| 3 | `README.txt`, "HELD BUT NOT EXPORTED". | It says the readable text of encrypted notes is not there and names `ENCRYPTED_NOTES.txt`. |
+| 4 | An export of a user with no encrypted note. | No `ENCRYPTED_NOTES.txt`. |
 
 ## Out of scope
 

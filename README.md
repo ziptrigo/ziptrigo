@@ -586,6 +586,7 @@ inv notes list local --q "deploy*" --tag work --shared
 inv notes get local <note-id> > plan.md                    # the Markdown on stdout
 inv notes edit local <note-id> --title "Weekly plan v2" --file plan.md
 inv notes share local <note-id> --edit --expires 2026-12-31
+inv notes get local <encrypted-note-id>      # asks for the note's own password (or NOTES_NOTE_PASSWORD) and decrypts it here
 inv notes share local <note-id> --password   # visitors enter it first; NOTES_LINK_PASSWORD or a hidden prompt
 ```
 

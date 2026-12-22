@@ -1,8 +1,11 @@
 """Notes' part of "Download your data" (issue #416): the records, the Markdown files, the images
 and what they cost, built through the real engine against the fake buckets."""
 
+import json
 import posixpath
 import re
+import subprocess
+import sys
 from datetime import timedelta
 from urllib.parse import unquote
 
@@ -262,6 +265,44 @@ class TestEncryptedNotes:
         assert 'This note is encrypted' in zipped.text('notes/markdown/Wi-Fi.md')
         assert not any(secret.encode() in data for data in zipped.names.values())
         assert assert_matches_schemas(zipped, 'notes') > 3
+
+    def test_the_explained_program_really_opens_one(self, funded_user, bucket, tmp_path):
+        """The program in ENCRYPTED_NOTES.txt, cut out of the export and run on its file, whatever
+        formats were ticked."""
+        secret, password = (
+            'S\u00e3o Jo\u00e3o\nexample-only-4821 \U0001f511\n',
+            'cora\u00e7\u00e3o caf\u00e9 12',
+        )
+        encrypted, key = really_encrypt(secret, password)
+        create_note(
+            funded_user, title='Wi-Fi', encryption=envelopes.clean_encryption(encrypted, key)
+        )
+        zipped = built(funded_user, bucket, 'notes', json=False, xlsx=True)
+        text = zipped.text('notes/ENCRYPTED_NOTES.txt')
+        program = text.split('----- decrypt.py -----\n')[1].split('----- end of')[0]
+        (tmp_path / 'decrypt.py').write_text(program, encoding='utf-8')
+        note = tmp_path / 'note.json'
+        note.write_bytes(zipped.names['notes/markdown/Wi-Fi.encrypted.json'])
+        assert json.loads(note.read_text(encoding='utf-8'))['title'] == 'Wi-Fi'
+
+        def run(typed: str) -> subprocess.CompletedProcess:
+            # `getpass` reads the terminal; here it is answered from the outside.
+            asked = f'import getpass, runpy; getpass.getpass = lambda *a: {typed!r}; '
+            return subprocess.run(
+                [sys.executable, '-c', asked + "runpy.run_path('decrypt.py')", str(note)],
+                cwd=tmp_path,
+                capture_output=True,
+                timeout=60,
+            )
+
+        # `-c` leaves argv as ['-c', path], which is what the program expects after its own name.
+        assert run(password).stdout.decode() == secret
+        wrong = run('something else')
+        assert wrong.returncode != 0 and b'InvalidTag' in wrong.stderr and not wrong.stdout
+
+    def test_someone_with_none_gets_no_explanation(self, funded_user, bucket, stocked):
+        zipped = built(funded_user, bucket, 'notes')
+        assert not [name for name in zipped.names if 'encrypted' in name.lower()]
 
 
 class TestMarkdownFiles:

@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.10.1
+  version: 3.11.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -7487,9 +7487,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteVersionSchema'
-      description: 'One version, with the title and content the note had after that save (`content` is empty for a
+      description: 'One version, with the title and content the note had after that save (for a version of an
 
-        version of an encrypted note).'
+        encrypted note, `encrypted_content`).'
       tags:
       - Notes
       security:
@@ -17654,7 +17654,7 @@ components:
           title: Excerpt
           type: string
         encrypted:
-          description: 'Its text is encrypted with a password only its owner has: `content` is empty here and the note is read on the website. Do not show it as an empty note.'
+          description: 'Its text is encrypted with a password only its owner has: `content` is empty. Do not show it as an empty note. Read the note itself for `encrypted_content`.'
           title: Encrypted
           type: boolean
         version:
@@ -18215,6 +18215,54 @@ components:
           title: Password
       title: NoteLinkUpdateSchema
       type: object
+    NoteEncryptedTextSchema:
+      description: 'A text encrypted in its owner''s browser: AES-256-GCM with the note''s key and the additional
+
+        data `ziptrigo/notes/v1/text`. `iv` is 12 bytes and `ct` the ciphertext followed by its 16-byte
+
+        tag, both base64url without padding. Decrypted it is the text in UTF-8, a byte `0x80`, and
+
+        zeros up to a multiple of 256 bytes. `v` is the format''s version: refuse one you do not know.'
+      properties:
+        v:
+          title: V
+          type: integer
+        alg:
+          title: Alg
+          type: string
+        iv:
+          title: Iv
+          type: string
+        ct:
+          title: Ct
+          type: string
+      required:
+      - v
+      - alg
+      - iv
+      - ct
+      title: NoteEncryptedTextSchema
+      type: object
+    NoteKdfSchema:
+      description: 'How a password becomes a key: PBKDF2-HMAC-SHA256 of the password (UTF-8, normalised with NFKC)
+
+        with this `salt` (base64url) and number of `iterations`, 32 bytes. Refuse fewer than 600,000.'
+      properties:
+        kdf:
+          title: Kdf
+          type: string
+        iterations:
+          title: Iterations
+          type: integer
+        salt:
+          title: Salt
+          type: string
+      required:
+      - kdf
+      - iterations
+      - salt
+      title: NoteKdfSchema
+      type: object
     NoteSchema:
       description: 'One note, as every note endpoint returns it.
 
@@ -18234,7 +18282,16 @@ components:
         checklist box, not on archiving, tagging or ordering.
 
 
-        A note is read-only while it is `locked`, `taken_down` or in the Trash (`deleted_at`).'
+        A note is read-only while it is `locked`, `taken_down` or in the Trash (`deleted_at`).
+
+
+        **An encrypted note** (`encrypted`) has no `content`: `encrypted_content` and `wrapped_key` are
+
+        what its owner''s browser made, and only the note''s password opens them. Ask for it and decrypt
+
+        on the device; never send it to the site. Its text is written on the website only: here a
+
+        change of the `content`, a copy and a new share link are a 409, everything else works.'
       properties:
         id:
           format: uuid
@@ -18250,9 +18307,19 @@ components:
           title: Content Html
           type: string
         encrypted:
-          description: 'Its text is encrypted with a password only its owner has: `content` is empty here and the note is read on the website. Do not show it as an empty note.'
+          description: 'Its text is encrypted with a password only its owner has: `content` is empty. Do not show it as an empty note. See `encrypted_content`.'
           title: Encrypted
           type: boolean
+        encrypted_content:
+          anyOf:
+          - $ref: '#/components/schemas/NoteEncryptedTextSchema'
+          - type: 'null'
+          description: The text of an encrypted note; `null` for any other.
+        wrapped_key:
+          anyOf:
+          - $ref: '#/components/schemas/NoteWrappedKeySchema'
+          - type: 'null'
+          description: An encrypted note's key, encrypted with its password; `null` for any other.
         version:
           title: Version
           type: integer
@@ -18330,6 +18397,8 @@ components:
       - content
       - content_html
       - encrypted
+      - encrypted_content
+      - wrapped_key
       - version
       - tags
       - archived_at
@@ -18346,6 +18415,39 @@ components:
       - created_at
       - updated_at
       title: NoteSchema
+      type: object
+    NoteWrappedKeySchema:
+      description: 'The note''s 32-byte key, itself encrypted with AES-256-GCM. The key that opens it is
+
+        HKDF-SHA256 (no salt, info `ziptrigo/notes/v1/wrapping-key`, 32 bytes) of what `kdf` gives for
+
+        the owner''s password; the additional data is
+
+        `ziptrigo/notes/v1/key|<kdf>|<iterations>|<salt>`, with the values as they are in `kdf`. A
+
+        decryption that fails means a wrong password.'
+      properties:
+        v:
+          title: V
+          type: integer
+        alg:
+          title: Alg
+          type: string
+        kdf:
+          $ref: '#/components/schemas/NoteKdfSchema'
+        iv:
+          title: Iv
+          type: string
+        ct:
+          title: Ct
+          type: string
+      required:
+      - v
+      - alg
+      - kdf
+      - iv
+      - ct
+      title: NoteWrappedKeySchema
       type: object
     NoteCreateSchema:
       additionalProperties: false
@@ -18811,6 +18913,11 @@ components:
           description: The note content as that save left it.
           title: Content
           type: string
+        encrypted_content:
+          anyOf:
+          - $ref: '#/components/schemas/NoteEncryptedTextSchema'
+          - type: 'null'
+          description: 'The same for an encrypted note, whose `content` is empty: the note''s own `wrapped_key` opens it, whatever the password was then.'
       required:
       - id
       - number
@@ -18821,6 +18928,7 @@ components:
       - created_at
       - updated_at
       - content
+      - encrypted_content
       title: NoteVersionSchema
       type: object
     WorldTimeEventLocationSchema:

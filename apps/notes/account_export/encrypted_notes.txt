@@ -1,0 +1,61 @@
+YOUR ENCRYPTED NOTES
+====================
+
+This export has notes that you encrypted with a password. ZipTrigo never had those passwords,
+so the notes are encrypted here too. You can read them without the site.
+
+Each one is in the markdown folder as "<title>.encrypted.json". Treat a password you chose
+yourself with care: whoever has this export can try to guess it, as often as they like.
+
+
+READ ONE WITH PYTHON
+--------------------
+1. Install Python 3 and, in a terminal, run:  pip install cryptography
+2. Save the program between the two lines below as decrypt.py.
+3. Run:  python decrypt.py "markdown/My note.encrypted.json"
+   It asks for the note's password and prints the text.
+
+----- decrypt.py -----
+import base64, getpass, hashlib, json, sys, unicodedata
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+def b64(text):
+    return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+
+with open(sys.argv[1], encoding='utf-8') as file:
+    note = json.load(file)
+text, wrapped = note['encrypted_content'], note['wrapped_key']
+kdf = wrapped['kdf']
+assert text['v'] == wrapped['v'] == 1, 'This program reads version 1 only.'
+
+password = unicodedata.normalize('NFKC', getpass.getpass('Password: ')).encode()
+master = hashlib.pbkdf2_hmac('sha256', password, b64(kdf['salt']), kdf['iterations'])
+opener = HKDF(SHA256(), 32, None, b'ziptrigo/notes/v1/wrapping-key').derive(master)
+label = f"ziptrigo/notes/v1/key|{kdf['kdf']}|{kdf['iterations']}|{kdf['salt']}".encode()
+key = AESGCM(opener).decrypt(b64(wrapped['iv']), b64(wrapped['ct']), label)
+padded = AESGCM(key).decrypt(b64(text['iv']), b64(text['ct']), b'ziptrigo/notes/v1/text')
+sys.stdout.buffer.write(padded.rstrip(b'\x00')[:-1])
+----- end of decrypt.py -----
+
+An "InvalidTag" error means that the password is wrong.
+
+
+THE FORMAT
+----------
+Bytes are written as base64url without padding. "v" is the version of the format, 1.
+
+- From the password to a key: the password in UTF-8, normalised with NFKC, goes through
+  PBKDF2-HMAC-SHA256 with the "salt" and number of "iterations" in wrapped_key.kdf, giving 32
+  bytes. HKDF-SHA256 of those, with no salt and the info "ziptrigo/notes/v1/wrapping-key",
+  gives the 32 bytes that open the note's key.
+- wrapped_key: the note's own 32-byte key, encrypted with AES-256-GCM. "iv" is the nonce (12
+  bytes) and "ct" the ciphertext followed by the 16-byte tag. The additional data is
+  "ziptrigo/notes/v1/key|<kdf>|<iterations>|<salt>", with the values as they are written in
+  wrapped_key.kdf.
+- encrypted_content: the text, encrypted the same way with the note's key. The additional data
+  is "ziptrigo/notes/v1/text". Decrypted, it is the text in UTF-8, one byte 0x80, and zeros up
+  to a multiple of 256 bytes.
+- Earlier versions of a note (versions.json, when you asked for JSON files) have an
+  encrypted_content of their own and are opened with the same key.
