@@ -6,10 +6,12 @@
    `today`, and `sortable` for a drag handle. `data-group` is the state group (in_progress, todo, muted): a drag stays inside it. Its actions are htmx posts that answer this row again, or
    nothing when the row no longer belongs to the list (`views.tasks.after_action`); the <li> carries the
    target and the values every action sends. With `oob` the row is sent out of band, to refresh a row the action
-   did not answer. {% endcomment %}
+   did not answer. A task hidden until a later day (issue #473) is only listed where hidden tasks are asked for (`show_hidden`, a
+   search, a parent's subtasks): dimmed, with the day it comes back. {% endcomment %}
+{% hidden_day task as hidden_on %}
 <li id="task-{{ task.number }}" data-task-id="{{ task.pk }}" data-group="{{ task.state_group }}"{% if task.parent_id %} data-subtask="1"{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}
     hx-target="#task-{{ task.number }}" hx-swap="outerHTML swap:200ms"
-    hx-vals='{"view": "{{ view }}", "ctx": "row"{% if sortable %}, "sortable": "1"{% endif %}}'
+    hx-vals='{"view": "{{ view }}", "ctx": "row"{% if sortable %}, "sortable": "1"{% endif %}{% if show_hidden %}, "hidden": "1"{% endif %}}'
     class="task-row row-leave row-enter cursor-pointer flex items-start gap-3 px-4 py-3 sm:px-6 hover:bg-gray-50 dark:hover:bg-gray-700 transition duration-150 ease-in-out">
     {% if sortable %}
     {% comment %}A span with role=button, not a <button>: Firefox will not start a drag from a button inside the draggable row.
@@ -49,14 +51,14 @@
     <div class="min-w-0 flex-1">
         <div class="flex items-baseline gap-2">
             <a href="{% url 'todo:task' task.number %}"
-               class="task-title md-inline min-w-0 truncate text-sm font-medium {% if task.is_completed or task.is_trashed %}text-gray-500 dark:text-gray-400 line-through{% elif task.is_dimmed %}text-gray-500 dark:text-gray-400{% else %}text-gray-900 dark:text-gray-100{% endif %} hover:underline rounded-md">{{ task.title|markdown_inline }}</a>
+               class="task-title md-inline min-w-0 truncate text-sm font-medium {% if task.is_completed or task.is_trashed %}text-gray-500 dark:text-gray-400 line-through{% elif task.is_dimmed or hidden_on %}text-gray-500 dark:text-gray-400{% else %}text-gray-900 dark:text-gray-100{% endif %} hover:underline rounded-md">{{ task.title|markdown_inline }}</a>
             <span class="flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">#{{ task.number }}</span>
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             {% if not task.is_completed and not task.is_trashed %}{% include 'todo/partials/state_menu.html' %}{% endif %}
             {% if view == 'closed' %}{% resolution_pill task True %}{% else %}{% resolution_pill task %}{% endif %}
             {% priority_flag task %}
-            {% if not task.is_completed %}{% due_badge task %}{% repeat_chip task %}{% endif %}
+            {% if not task.is_completed %}{% due_badge task %}{% hidden_pill hidden_on %}{% repeat_chip task %}{% endif %}
             {% if task.subtask_total %}
             <span class="text-xs text-gray-500 dark:text-gray-400" title="Subtasks completed"><i class="fas fa-list-check mr-1" aria-hidden="true"></i>{{ task.subtask_done }}/{{ task.subtask_total }}</span>
             {% endif %}

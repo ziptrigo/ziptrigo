@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>To-do: hide tasks until a day - ZipTrigo (mock)</title>
+    <link rel="icon" type="image/png" href="../../../apps/core/static/core/images/logo_32x32.png">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script src="../reference/assets/reference.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="../../../apps/core/static/core/css/color_schemes.css">
+    <link rel="stylesheet" href="../../../apps/core/static/core/css/site.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+</head>
+<!--
+  MOCK for review (issue #473, hide tasks until a certain day), not wired to the site. "Today" is Tue 12/22/2026.
+  The rules are worked out live, so hiding, showing and changing a due date behave as proposed.
+  Decided with the owner:
+    - hidden tasks are left out of Today, Upcoming, All and their project's page; "N hidden · Show" lists them dimmed;
+    - whole days, in the account's time zone; a task just reappears (no notice, no mark).
+  Proposed, shown here:
+    - three ways to say it: a time before the due date (follows the date), for a time from today, until a date;
+    - a task always shows from its due date on, whatever the rule says;
+    - search includes hidden tasks; a saved filter keeps its own "Include hidden".
+  Built. The site has its own date fields and
+  the row's message is "Show it now"; otherwise it is as drawn.
+  Screens (amber bar): 1 All tasks (quick add, row menu, dialog), 2 project page, 3 task page, 4 search and filters,
+  5 the messages and edge cases.
+-->
+<body x-data="mock" x-cloak class="min-h-screen flex flex-col bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans" @keydown.escape.window="dialog = null">
+
+    <!-- Mock switcher (not part of the design) -->
+    <div class="bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100 text-sm">
+        <div class="container mx-auto px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span class="font-semibold"><i class="fas fa-flask mr-1" aria-hidden="true"></i>Mock</span>
+            <template x-for="[key, label] in screens" :key="key">
+                <button type="button" @click="go(key)" class="underline" :class="screen === key && 'font-semibold'" x-text="label"></button>
+            </template>
+            <span class="ml-auto">Today is Tue 12/22/2026</span>
+        </div>
+    </div>
+
+    <header class="bg-gray-100 dark:bg-gray-800 shadow-sm border border-gray-200 dark:border-gray-700">
+        <nav class="container mx-auto px-4 py-4 flex justify-between items-center" aria-label="Site">
+            <div class="flex flex-wrap gap-x-6 gap-y-2">
+                <a href="#" class="text-lg font-semibold"><img src="../../../apps/core/static/core/images/logo_32x32.png" alt="" class="inline h-6 w-6 mr-1 align-text-bottom">ZipTrigo</a>
+                <a href="#" class="text-lg hidden md:inline"><i class="fas fa-list-check mr-1" aria-hidden="true"></i>To-do</a>
+            </div>
+            <button id="theme-toggle" type="button" class="p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700" aria-label="Toggle theme" title="Toggle theme">
+                <img id="theme-icon" alt="" class="h-6 w-6"
+                     src="../../../apps/core/static/core/images/theme-system_128x128.png"
+                     data-system="../../../apps/core/static/core/images/theme-system_128x128.png"
+                     data-light="../../../apps/core/static/core/images/theme-light_128x128.png"
+                     data-dark="../../../apps/core/static/core/images/theme-dark_128x128.png">
+            </button>
+        </nav>
+    </header>
+
+    <div class="container mx-auto px-4 py-6 max-w-6xl flex-grow">
+        <div class="flex flex-col gap-4 md:flex-row md:gap-8">
+
+            <!-- Sidebar -->
+            <div class="md:w-48 md:flex-shrink-0">
+                <form class="mb-3" role="search" @submit.prevent="openSearch()">
+                    <label for="side-q" class="sr-only">Search tasks</label>
+                    <input id="side-q" x-model="q" type="search" placeholder="Search tasks" class="control w-full text-sm">
+                </form>
+                <nav aria-label="To-do">
+                    <ul class="flex gap-1 overflow-x-auto pb-1 md:flex-col">
+                        <template x-for="[key, label, icon] in nav" :key="key">
+                            <li class="flex-shrink-0"><a href="#" @click.prevent="key === 'all' && go('all')" :aria-current="screen === key ? 'page' : null"
+                                class="side-link" :class="screen === key && 'current'"><i :class="icon" class="w-4 text-center text-sage-400" aria-hidden="true"></i><span x-text="label"></span>
+                                <span x-show="key === 'today'" class="ml-auto text-xs text-gray-500 dark:text-gray-400">1</span></a></li>
+                        </template>
+                    </ul>
+                </nav>
+                <p class="side-head">Projects</p>
+                <a href="#" @click.prevent="go('project')" class="side-link" :class="screen === 'project' && 'current'"><span class="mx-[3px] h-2.5 w-2.5 rounded-full" style="background:#e9a23b" aria-hidden="true"></span>House<span class="ml-auto text-xs text-gray-500 dark:text-gray-400" x-text="inProject().length"></span></a>
+                <p class="side-head">Filters</p>
+                <a href="#" @click.prevent="openFilter()" class="side-link" :class="screen === 'search' && isFilter && 'current'"><i class="fas fa-filter w-4 text-center text-sage-400" aria-hidden="true"></i>House jobs<span class="ml-auto text-xs text-gray-500 dark:text-gray-400" x-text="filterCount()"></span></a>
+            </div>
+
+            <main class="min-w-0 flex-1">
+                <!-- The page's message slot (#todo-msg) -->
+                <div aria-live="polite" class="mb-4 text-sm" x-show="msg">
+                    <p class="text-green-700 dark:text-green-400"><i class="fas fa-check mr-1" aria-hidden="true"></i><span x-text="msg && msg.text"></span>
+                        <button type="button" x-show="!!(msg && msg.undo)" @click="unhide(msg.undo)" class="ml-1 rounded-md text-sage-600 dark:text-sage-300 hover:underline">Show it now</button></p>
+                </div>
+
+                <!-- ============ 1. ALL TASKS / 2. PROJECT PAGE (the same list and bar) ============ -->
+                <section x-show="screen === 'all' || screen === 'project'">
+                    <h1 class="mb-1 text-3xl font-semibold tracking-tight" x-text="screen === 'all' ? 'All tasks' : 'House'"></h1>
+                    <p x-show="screen === 'project'" class="mb-4 text-sm text-gray-500 dark:text-gray-400"><span x-text="inProject().length"></span> open · 5 closed<span x-show="hiddenHere().length"> · <span x-text="hiddenHere().length"></span> hidden</span></p>
+
+                    <!-- Quick add -->
+                    <form @submit.prevent="add()" class="mb-6 mt-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 shadow-sm">
+                        <div class="flex flex-col gap-2 sm:flex-row">
+                            <label for="new-title" class="sr-only">Task title</label>
+                            <input id="new-title" x-model="draft.title" placeholder="Add a task (#project @label)" class="control min-w-0 flex-1">
+                            <button type="submit" class="btn-primary btn"><i class="fas fa-plus mr-2" aria-hidden="true"></i>Add task</button>
+                        </div>
+                        <div class="mt-2 flex flex-wrap items-end gap-2">
+                            <div><label for="new-due" class="lbl">Date</label><input id="new-due" x-model="draft.dueText" @change="setDue(draft)" placeholder="mm/dd/yyyy" class="control w-32 text-sm"></div>
+                            <div><span class="lbl">Priority</span><span class="fake">None <i class="fas fa-chevron-down ml-2 text-xs" aria-hidden="true"></i></span></div>
+                            <div><span class="lbl">Labels</span><span class="fake"><i class="fas fa-tag mr-2" aria-hidden="true"></i>Add labels</span></div>
+                            <div><span class="lbl">Repeat</span><span class="fake"><i class="fas fa-repeat mr-2" aria-hidden="true"></i>Repeat</span></div>
+                            <div data-hide-popover="draft"></div>
+                        </div>
+                    </form>
+
+                    <!-- Sort bar, with the hidden switch on the right -->
+                    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                        <span class="text-gray-500 dark:text-gray-400">Sort by</span>
+                        <span class="font-semibold">Due date<i class="fas fa-arrow-up ml-1 text-xs" aria-hidden="true"></i></span>
+                        <span class="link">Priority</span><span class="link">Newest</span><span class="link">Title</span><span class="link">Manual</span>
+                        <span x-show="hiddenHere().length" class="ml-auto text-gray-500 dark:text-gray-400">
+                            <i class="far fa-eye-slash mr-1" aria-hidden="true"></i><span x-text="hiddenHere().length + ' hidden'"></span> ·
+                            <button type="button" @click="showHidden = !showHidden" :aria-pressed="showHidden" class="rounded-md text-sage-600 dark:text-sage-300 hover:underline" x-text="showHidden ? 'Hide again' : 'Show'"></button>
+                        </span>
+                    </div>
+                    <div class="card"><ul class="divide-y divide-gray-200 dark:divide-gray-700">
+                        <template x-for="task in listed()" :key="task.n">
+                            <li class="flex items-start gap-3 px-4 py-3 sm:px-6 hover:bg-gray-50 dark:hover:bg-gray-700">
+                                <button type="button" class="mt-0.5 h-5 w-5 flex-shrink-0 rounded-full border-2 border-gray-300 dark:border-gray-500" :aria-label="'Complete ' + task.title"></button>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-baseline gap-2"><a href="#" @click.prevent="openTask(task)" class="min-w-0 truncate text-sm font-medium hover:underline" :class="isHidden(task) && 'text-gray-500 dark:text-gray-400'" x-text="task.title"></a><span class="flex-shrink-0 text-xs text-gray-500 dark:text-gray-400" x-text="'#' + task.n"></span></div>
+                                    <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span class="pill gray"><i class="far fa-circle text-[10px]" aria-hidden="true"></i>To do</span>
+                                        <span x-show="task.due" class="pill" :class="same(task.due, today) ? 'green' : 'gray'"><i class="far fa-calendar text-[10px]" aria-hidden="true"></i><span x-text="same(task.due, today) ? 'Today' : short(task.due)"></span></span>
+                                        <span x-show="isHidden(task)" class="pill gray" :title="'Hidden ' + ruleText(task.rule)"><i class="far fa-eye-slash text-[10px]" aria-hidden="true"></i><span x-text="'Hidden until ' + short(until(task))"></span></span>
+                                        <span x-show="task.repeats" class="pill gray" :title="task.repeats"><i class="fas fa-repeat text-[10px]" aria-hidden="true"></i><span x-text="task.repeats"></span></span>
+                                        <span x-show="task.house && screen === 'all'" class="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"><span class="h-2 w-2 rounded-full" style="background:#e9a23b" aria-hidden="true"></span>House</span>
+                                    </div>
+                                </div>
+                                <!-- The row's existing buttons; the Postpone menu gains the Hide items -->
+                                <div class="flex flex-shrink-0 items-center">
+                                    <div class="relative" x-data="{ menu: false }" @click.outside="menu = false">
+                                        <button type="button" @click="menu = !menu" :aria-expanded="menu" class="icon-btn" :aria-label="'Postpone or hide ' + task.title" title="Postpone or hide"><i class="far fa-calendar-plus" aria-hidden="true"></i></button>
+                                        <div x-show="menu" class="absolute right-0 top-full z-40 mt-2 w-60 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 shadow-lg">
+                                            <button type="button" class="item" @click="menu = false">Tomorrow</button>
+                                            <button type="button" class="item" @click="menu = false">Next week</button>
+                                            <button type="button" class="item" @click="menu = false">Next weekend</button>
+                                            <button type="button" class="item" @click="menu = false">Pick a date…</button>
+                                            <div class="my-1 border-t border-gray-200 dark:border-gray-700"></div>
+                                            <button type="button" class="item" x-show="canHide(task) && !isHidden(task)" @click="menu = false; openDialog(task)"><i class="far fa-eye-slash mr-2" aria-hidden="true"></i>Hide until…</button>
+                                            <button type="button" class="item" x-show="isHidden(task)" @click="menu = false; openDialog(task)"><i class="far fa-eye-slash mr-2" aria-hidden="true"></i>Change when it's hidden…</button>
+                                            <button type="button" class="item" x-show="isHidden(task)" @click="menu = false; unhide(task)"><i class="far fa-eye mr-2" aria-hidden="true"></i>Show it now</button>
+                                            <p x-show="!canHide(task)" class="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">Due today, so it can't be hidden.</p>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="icon-btn" aria-label="Move to a project" title="Move to project"><i class="fas fa-folder" aria-hidden="true"></i></button>
+                                    <button type="button" class="icon-btn" aria-label="Move to trash" title="Move to trash"><i class="fas fa-trash" aria-hidden="true"></i></button>
+                                </div>
+                            </li>
+                        </template>
+                    </ul></div>
+                    <p class="note mt-6"><strong>Try it:</strong> press Show, hide a task from its calendar menu, or add one with Hide set. The "N hidden" switch sits in the sort bar, not under the list, because All tasks is paged and the bottom can be 50 rows away. It is a link (<span class="font-mono">?hidden=1</span>), so a reload keeps it, and it disappears when nothing is hidden. On the project page the counts and progress bar still include hidden tasks.</p>
+                </section>
+
+                <!-- ============ 3. TASK PAGE ============ -->
+                <section x-show="screen === 'task'">
+                    <p class="mb-2 text-sm text-gray-500 dark:text-gray-400"><span x-text="'#' + task.n"></span></p>
+                    <h1 class="mb-6 text-3xl font-semibold tracking-tight" x-text="task.title"></h1>
+                    <div class="mb-8 flex flex-wrap gap-3">
+                        <button type="button" class="btn btn-primary"><i class="fas fa-check mr-2" aria-hidden="true"></i>Complete</button>
+                        <button type="button" class="btn btn-secondary"><i class="far fa-calendar-plus mr-2" aria-hidden="true"></i>Postpone</button>
+                        <button type="button" class="btn btn-secondary"><i class="fas fa-trash mr-2" aria-hidden="true"></i>Move to trash</button>
+                    </div>
+                    <p x-show="isHidden(task)" class="-mt-6 mb-8 text-sm text-gray-500 dark:text-gray-400">
+                        <i class="far fa-eye-slash mr-1" aria-hidden="true"></i>This task is hidden until <span x-text="long(until(task))"></span>: it is left out of Upcoming, All and its project. Search still finds it, and its reminders are still sent.
+                        <button type="button" @click="task.rule = { mode: '' }" class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">Show it now</button>
+                    </p>
+                    <h2 class="mb-4 border-b border-sage-200 dark:border-sage-700 pb-2 text-xl font-semibold">Details</h2>
+                    <div class="flex flex-wrap items-end gap-3">
+                        <div><label for="task-due" class="lbl">Date</label><input id="task-due" x-model="task.dueText" @change="setDue(task)" placeholder="mm/dd/yyyy" class="control w-32 text-sm"></div>
+                        <div><span class="lbl">Time</span><span class="fake w-24">&nbsp;</span></div>
+                        <div><span class="lbl">Priority</span><span class="fake">None <i class="fas fa-chevron-down ml-2 text-xs" aria-hidden="true"></i></span></div>
+                        <div><span class="lbl">Labels</span><span class="fake"><i class="fas fa-tag mr-2" aria-hidden="true"></i>Add labels</span></div>
+                        <div><span class="lbl">Repeat</span><button type="button" class="fake" @click="task.repeats = task.repeats ? '' : 'Every 6 months'"><i class="fas fa-repeat mr-2" aria-hidden="true"></i><span x-text="task.repeats || 'Repeat'"></span></button></div>
+                        <div data-hide-popover="task"></div>
+                        <p class="pb-2 text-xs text-gray-500 dark:text-gray-400" role="status">Saved</p>
+                    </div>
+                    <h2 class="mb-4 mt-8 border-b border-sage-200 dark:border-sage-700 pb-2 text-xl font-semibold">History</h2>
+                    <ul class="space-y-2 text-sm text-gray-700 dark:text-gray-300">
+                        <li>Hidden until 1 month before it's due (05/22/2027) <span class="text-gray-500 dark:text-gray-400">· 12/22/2026, 9:05 AM</span></li>
+                        <li>Shown in the lists again <span class="text-gray-500 dark:text-gray-400">· 12/22/2026, 9:04 AM</span></li>
+                    </ul>
+                    <p class="note mt-6"><strong>Try it:</strong> change the date (say 03/22/2027) and see the return day follow it. Press Repeat, then open Hide: the hint explains what the next occurrence does. Clear the date and "before it's due" is no longer available.</p>
+                </section>
+
+                <!-- ============ 4. SEARCH AND FILTERS ============ -->
+                <section x-show="screen === 'search'">
+                    <h1 class="mb-1 text-3xl font-semibold tracking-tight" x-text="isFilter ? 'House jobs' : 'Search'"></h1>
+                    <p class="mb-4 text-sm text-gray-500 dark:text-gray-400" x-text="isFilter ? 'Saved filter: ' + summary(savedHidden) : 'Search the titles, descriptions and comments of your tasks.'"></p>
+                    <div class="card mb-6 p-3">
+                        <div class="flex gap-2"><label for="q" class="sr-only">Search text</label><input id="q" x-model="q" type="search" placeholder="Search tasks, e.g. pay*rent" class="control min-w-0 flex-1"><button type="button" class="btn btn-primary"><i class="fas fa-magnifying-glass mr-2" aria-hidden="true"></i>Search</button></div>
+                        <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-gray-700 dark:text-gray-300">
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" class="rounded accent-sage-500"> Regex</label>
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" class="rounded accent-sage-500"> Include closed</label>
+                            <label class="inline-flex items-center gap-2 rounded-md ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-gray-800"><input type="checkbox" x-model="includeHidden" class="rounded accent-sage-500"> Include hidden</label>
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" class="rounded accent-sage-500"> Include archived projects</label>
+                        </div>
+                        <div class="mt-3 flex flex-wrap gap-4 border-t border-gray-200 dark:border-gray-700 pt-3 text-sm">
+                            <label class="inline-flex items-center gap-2"><span class="font-medium">Project</span><input type="checkbox" x-model="onlyHouse" class="rounded accent-sage-500"> House</label>
+                        </div>
+                    </div>
+                    <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
+                        <span class="text-gray-600 dark:text-gray-300"><span x-text="found().length"></span> task<span x-show="found().length !== 1">s</span> · <span x-text="summary(includeHidden)"></span></span>
+                        <button type="button" x-show="!isFilter" @click="savedHidden = includeHidden; isFilter = true; msg = { text: 'Saved the filter House jobs.' }" class="btn btn-secondary ml-auto"><i class="fas fa-filter mr-2" aria-hidden="true"></i>Save as filter</button>
+                        <button type="button" x-show="isFilter && includeHidden !== savedHidden" @click="savedHidden = includeHidden; msg = { text: 'Filter updated.' }" class="btn btn-secondary ml-auto">Update filter</button>
+                    </div>
+                    <div class="card"><ul class="divide-y divide-gray-200 dark:divide-gray-700">
+                        <template x-for="task in found()" :key="task.n">
+                            <li class="flex items-center gap-3 px-4 py-3 sm:px-6"><span class="h-5 w-5 flex-shrink-0 rounded-full border-2 border-gray-300 dark:border-gray-500" aria-hidden="true"></span>
+                                <div class="min-w-0"><a href="#" @click.prevent="openTask(task)" class="text-sm font-medium hover:underline" :class="isHidden(task) && 'text-gray-500 dark:text-gray-400'" x-text="task.title"></a>
+                                    <div class="mt-1 flex flex-wrap gap-2"><span x-show="task.due" class="pill gray"><i class="far fa-calendar text-[10px]" aria-hidden="true"></i><span x-text="short(task.due)"></span></span><span x-show="isHidden(task)" class="pill gray"><i class="far fa-eye-slash text-[10px]" aria-hidden="true"></i><span x-text="'Hidden until ' + short(until(task))"></span></span></div></div></li>
+                        </template>
+                        <li x-show="!found().length" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">No tasks match.</li>
+                    </ul></div>
+                    <p class="note mt-6">The box is ticked when you search, so the search bar always finds hidden tasks. A filter saves the box as you see it. Filters you already have keep leaving hidden tasks out until you tick it and choose Update filter.</p>
+                </section>
+
+                <!-- ============ 5. MESSAGES AND EDGE CASES ============ -->
+                <section x-show="screen === 'rules'">
+                    <h1 class="mb-6 text-3xl font-semibold tracking-tight">Messages and edge cases</h1>
+                    <div class="card"><dl class="divide-y divide-gray-200 dark:divide-gray-700 text-sm">
+                        <template x-for="[what, says] in rules" :key="what">
+                            <div class="grid gap-1 px-4 py-3 sm:grid-cols-5 sm:gap-4 sm:px-6"><dt class="font-medium sm:col-span-2" x-text="what"></dt><dd class="text-gray-600 dark:text-gray-300 sm:col-span-3" x-text="says"></dd></div>
+                        </template>
+                    </dl></div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- The row's Hide dialog: one per page, like the Move dialog -->
+    <div x-show="dialog" x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-[2px]" @click.self="dialog = null">
+        <div role="dialog" aria-modal="true" aria-labelledby="hide-title" class="mx-4 w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 p-6 shadow-2xl">
+            <p id="hide-title" class="mb-1 text-lg font-semibold">Hide until…</p>
+            <p class="mb-4 text-sm text-gray-600 dark:text-gray-400"><span class="font-medium text-gray-900 dark:text-gray-100" x-text="editing.title"></span><span x-show="editing.due" x-text="', due ' + short(editing.due)"></span></p>
+            <div data-hide-fields="editing"></div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button type="button" @click="dialog = null" class="btn rounded-lg bg-gray-100 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600">Cancel</button>
+                <button type="button" @click="saveDialog()" :disabled="!!error(editing)" class="btn btn-primary disabled:opacity-50">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- The Hide fields: one partial, used by the quick add and task page popovers and by the dialog. __T__ is the task. -->
+    <template id="hide-fields">
+        <fieldset class="space-y-2 text-sm">
+            <legend class="sr-only">When this task shows in the lists</legend>
+            <label class="opt"><input type="radio" name="__R__" value="" x-model="__T__.rule.mode" class="accent-sage-500"> Always shown</label>
+            <div>
+                <label class="opt" :class="!__T__.due && 'opacity-60'"><input type="radio" name="__R__" value="before" x-model="__T__.rule.mode" @change="fill(__T__)" :disabled="!__T__.due" class="accent-sage-500"> Until some time before it's due</label>
+                <p x-show="!__T__.due" class="ml-6 text-xs text-gray-500 dark:text-gray-400">Needs a due date.</p>
+                <div x-show="__T__.rule.mode === 'before'" class="ml-6 mt-1 flex items-center gap-2">
+                    <input type="number" min="1" max="365" x-model.number="__T__.rule.n" aria-label="How long before" class="control w-20 !py-1"><select x-model="__T__.rule.unit" aria-label="Unit" class="control !py-1"><option value="day">days</option><option value="week">weeks</option><option value="month">months</option></select> before
+                </div>
+            </div>
+            <div>
+                <label class="opt"><input type="radio" name="__R__" value="for" x-model="__T__.rule.mode" @change="fill(__T__)" class="accent-sage-500"> For some time from today</label>
+                <div x-show="__T__.rule.mode === 'for'" class="ml-6 mt-1 flex items-center gap-2">
+                    <input type="number" min="1" max="365" x-model.number="__T__.rule.n" aria-label="How long" class="control w-20 !py-1"><select x-model="__T__.rule.unit" aria-label="Unit" class="control !py-1"><option value="day">days</option><option value="week">weeks</option><option value="month">months</option></select>
+                </div>
+            </div>
+            <div>
+                <label class="opt"><input type="radio" name="__R__" value="date" x-model="__T__.rule.mode" @change="fill(__T__)" class="accent-sage-500"> Until a date</label>
+                <div x-show="__T__.rule.mode === 'date'" class="ml-6 mt-1"><input x-model="__T__.rule.date" placeholder="mm/dd/yyyy" aria-label="Show it from" class="control w-36 !py-1"></div>
+            </div>
+            <div aria-live="polite" class="border-t border-gray-200 dark:border-gray-700 pt-2">
+                <p x-show="error(__T__)" class="text-red-600 dark:text-red-400" x-text="error(__T__)"></p>
+                <p x-show="!error(__T__)" class="text-gray-700 dark:text-gray-200" x-text="outcome(__T__)"></p>
+                <p x-show="__T__.repeats && __T__.rule.mode && !error(__T__)" class="mt-1 text-xs text-gray-500 dark:text-gray-400" x-text="__T__.rule.mode === 'before' ? 'It repeats: each next one is hidden the same way.' : 'It repeats: this applies to this one only. The next one starts shown.'"></p>
+            </div>
+        </fieldset>
+    </template>
+
+    <!-- Mock-only shorthand; in Django these are the Tailwind class lists of docs/ui-design/README.md. -->
+    <style>[x-cloak] { display: none !important; }</style>
+    <style type="text/tailwindcss">
+        .card { @apply rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm; }
+        .control { @apply rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5; }
+        .fake { @apply inline-flex items-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-200; }
+        .lbl { @apply mb-1 block text-xs text-gray-500 dark:text-gray-400; }
+        .btn-primary { @apply inline-flex items-center justify-center rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-gray-900 hover:bg-sage-400; }
+        .btn-secondary { @apply inline-flex items-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700; }
+        .icon-btn { @apply rounded-full p-2 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600; }
+        .item { @apply block w-full rounded-lg px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700; }
+        .opt { @apply flex cursor-pointer items-center gap-2 text-gray-700 dark:text-gray-200; }
+        .pill { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium; }
+        .pill.gray { @apply bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300; }
+        .pill.green { @apply bg-green-50 text-green-700 dark:bg-green-400/10 dark:text-green-300; }
+        .link { @apply text-sage-600 dark:text-sage-300; }
+        .note { @apply rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-100; }
+        .side-link { @apply flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800; }
+        .side-link.current { @apply bg-sage-100 dark:bg-gray-700 font-semibold text-gray-900 dark:text-gray-100; }
+        .side-head { @apply px-3 pb-1 pt-4 text-xs font-semibold text-gray-500 dark:text-gray-400; }
+    </style>
+
+    <script>
+        // Put the one set of Hide fields where it is used, before Alpine starts.
+        const FIELDS = document.getElementById('hide-fields').innerHTML;
+        const fieldsFor = (name) => FIELDS.replaceAll('__T__', name).replaceAll('__R__', 'hide-' + name);
+        document.querySelectorAll('[data-hide-fields]').forEach((el) => { el.innerHTML = fieldsFor(el.dataset.hideFields); });
+        document.querySelectorAll('[data-hide-popover]').forEach((el) => {
+            const t = el.dataset.hidePopover;
+            el.innerHTML = `<div class="relative" x-data="{ open: false }" @click.outside="open = false">
+                <span class="lbl">Hide</span>
+                <button type="button" class="fake btn" @click="open = !open; $nextTick(() => keepInside($refs.pop))" :aria-expanded="open" aria-haspopup="dialog"><i class="far fa-eye-slash mr-2 text-gray-500 dark:text-gray-400" aria-hidden="true"></i><span x-text="${t}.rule.mode && !error(${t}) ? button(${t}) : 'Always shown'"></span></button>
+                <div x-show="open" x-ref="pop" role="dialog" aria-label="Hide" class="absolute left-0 top-full z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-lg">${fieldsFor(t)}</div></div>`;
+        });
+
+        const day = (y, m, d) => new Date(y, m - 1, d);
+        const pad = (n) => String(n).padStart(2, '0');
+        const fmt = (d) => `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`;
+        const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const TODAY = day(2026, 12, 22);
+        function parse(text) {
+            const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((text || '').trim());
+            if (!m) return null;
+            const d = day(+m[3], +m[1], +m[2]);
+            return d.getMonth() === m[1] - 1 ? d : null;
+        }
+        // Months clamp to the month's last day, as the repeat rules do (03/31 less a month is 02/28).
+        function shift(date, n, unit) {
+            if (unit !== 'month') return new Date(date.getFullYear(), date.getMonth(), date.getDate() + n * (unit === 'week' ? 7 : 1));
+            const last = new Date(date.getFullYear(), date.getMonth() + n + 1, 0).getDate();
+            return new Date(date.getFullYear(), date.getMonth() + n, Math.min(date.getDate(), last));
+        }
+        const make = (n, title, due, rule = { mode: '' }, extra = {}) => ({ n, title, due, dueText: due ? fmt(due) : '', rule, repeats: '', house: false, ...extra });
+
+        document.addEventListener('alpine:init', () => Alpine.data('mock', () => ({
+            today: TODAY, screen: 'all', msg: null, showHidden: false, dialog: null, isFilter: false,
+            q: '', includeHidden: true, savedHidden: false, onlyHouse: false,
+            screens: [['all', '1. All tasks'], ['project', '2. Project page'], ['task', '3. Task page'], ['search', '4. Search and filters'], ['rules', '5. Messages and edge cases']],
+            nav: [['today', 'Today', 'fas fa-calendar-day'], ['upcoming', 'Upcoming', 'fas fa-calendar-week'], ['all', 'All tasks', 'fas fa-list'], ['closed', 'Closed', 'fas fa-circle-check'], ['trash', 'Trash', 'fas fa-trash']],
+            tasks: [
+                make(41, 'Call the plumber', day(2026, 12, 22), undefined, { house: true }),
+                make(38, 'Pay rent', day(2027, 1, 1), undefined, { repeats: 'Every month on the 1st', house: true }),
+                make(35, 'Book the dentist', day(2027, 1, 11)),
+                make(29, 'Renew the passport', day(2027, 3, 15)),
+                make(22, 'Replace car tires', day(2027, 6, 22), { mode: 'before', n: 1, unit: 'month' }),
+                make(24, 'Service the boiler', day(2027, 9, 1), { mode: 'before', n: 2, unit: 'week' }, { repeats: 'Every year', house: true }),
+                make(31, 'Plan the garden beds', null, { mode: 'date', date: '01/12/2027' }, { house: true }),
+                make(33, 'Sort the photo archive', null),
+            ],
+            draft: make(0, '', null), task: null, editing: make(0, '', null),
+            rules: [
+                ['Task due today or overdue', "It can't be hidden. The row menu says so; the fields say: This task is due today or earlier. Postpone it before hiding it."],
+                ['A day after the due date', 'Refused: It is due 01/11/2027. Choose that day or an earlier one.'],
+                ['The due date moves earlier than the hide date', 'Nothing is refused. The task shows from its due date, so hiding never makes you miss one.'],
+                ['The due date is removed', 'A "before it\'s due" rule goes with it and the task shows. A fixed date stays.'],
+                ['"5 days from now"', 'Saved as the day it lands on (12/27/2026), so it does not slide forward.'],
+                ['Repeating task', 'A "before it\'s due" rule is copied to each next occurrence. A fixed date belongs to one occurrence only.'],
+                ['Subtasks', 'Hidden with their parent, unless due today or earlier. A subtask can also be hidden on its own. The parent\'s page always lists them all.'],
+                ['Reminders', 'Sent as usual: you set them on purpose. (On hold and archived projects hold theirs.)'],
+                ['After hiding from a row', 'The row leaves and the page says: Hidden until 01/29/2027. Show it now.'],
+                ['Closed and Trash', 'They list everything, hidden or not.'],
+                ['Limits and credits', 'A hidden task is an open task: it counts toward the limit and costs the same.'],
+            ],
+
+            init() { this.task = this.tasks.find((t) => t.n === 22); this.go(location.hash.slice(1)); },
+            go(key) { this.screen = this.screens.some(([k]) => k === key) ? key : 'all'; this.msg = null; if (this.screen === 'search') this.isFilter = false; history.replaceState(null, '', '#' + this.screen); scrollTo(0, 0); },
+            openTask(task) { this.task = task; this.go('task'); },
+            openSearch() { this.go('search'); this.includeHidden = true; this.onlyHouse = false; },
+            openFilter() { this.go('search'); this.isFilter = true; this.q = ''; this.onlyHouse = true; this.includeHidden = this.savedHidden; },
+            summary(hidden) { return [this.onlyHouse && 'in House', this.q && `"${this.q}"`, hidden && 'including hidden'].filter(Boolean).join(' · ') || 'all open tasks'; },
+
+            // -- the rule: `until` is the stored column, `isHidden` the condition the lists use
+            until(t) {
+                const r = t.rule;
+                if (r.mode === 'before' && t.due && r.n > 0) return shift(t.due, -r.n, r.unit);
+                if (r.mode === 'for' && r.n > 0) return shift(TODAY, r.n, r.unit);
+                return r.mode === 'date' ? parse(r.date) : null;
+            },
+            isHidden(t) { const u = this.until(t); return !!u && u > TODAY && (!t.due || t.due > TODAY); },
+            canHide(t) { return !t.due || t.due > TODAY; },
+            error(t) {
+                if (!t.rule.mode) return '';
+                if (!this.canHide(t)) return 'This task is due today or earlier. Postpone it before hiding it.';
+                const u = this.until(t);
+                if (!u) return t.rule.mode === 'date' ? 'Choose a date.' : 'Choose a number from 1 to 365.';
+                if (t.rule.mode === 'date' && u <= TODAY) return 'Choose a day after today.';
+                if (t.due && u > t.due) return `It is due ${fmt(t.due)}. Choose that day or an earlier one.`;
+                return '';
+            },
+            outcome(t) {
+                if (!t.rule.mode) return 'Shown in the lists.';
+                const u = this.until(t);
+                return u && u > TODAY ? `Comes back on ${this.long(u)}.` : `That day has passed (${fmt(u)}), so it stays in the lists.`;
+            },
+            ruleText(r) { return r.mode === 'before' ? `until ${r.n} ${r.unit}${r.n === 1 ? '' : 's'} before it's due` : 'until a date'; },
+            button(t) { const r = t.rule; return r.mode === 'before' ? `${r.n} ${r.unit}${r.n === 1 ? '' : 's'} before due` : 'Until ' + fmt(this.until(t)); },
+            keepInside(el) { el.style.left = '0'; const over = el.getBoundingClientRect().right - document.documentElement.clientWidth + 8; if (over > 0) el.style.left = -over + 'px'; },
+            fill(t) { const r = t.rule; r.n = r.n || 1; r.unit = r.unit || this.unitFor(t); r.date = r.date || ''; },
+            setDue(t) { t.due = parse(t.dueText); if (!t.due && t.rule.mode === 'before') t.rule = { mode: '' }; },
+            short(d) { return d ? fmt(d) : ''; }, long(d) { return d ? `${WEEKDAYS[d.getDay()]} ${fmt(d)}` : ''; },
+            same(a, b) { return !!a && +a === +b; },
+
+            // -- the lists
+            inProject() { return this.tasks.filter((t) => t.house); },
+            here() { return this.screen === 'project' ? this.inProject() : this.tasks; },
+            hiddenHere() { return this.here().filter((t) => this.isHidden(t)); },
+            sorted(list) { return [...list].sort((a, b) => (a.due || 9e15) - (b.due || 9e15) || a.n - b.n); },
+            listed() { return this.sorted(this.here().filter((t) => this.showHidden || !this.isHidden(t))); },
+            found() { return this.sorted(this.tasks.filter((t) => t.title.toLowerCase().includes(this.q.trim().toLowerCase()) && (this.includeHidden || !this.isHidden(t)) && (!this.onlyHouse || t.house))); },
+            filterCount() { return this.inProject().filter((t) => this.savedHidden || !this.isHidden(t)).length; },
+
+            // -- actions
+            openDialog(t) { this.dialog = t; this.editing = { ...t, rule: { n: 1, unit: this.unitFor(t), ...t.rule, mode: t.rule.mode || (t.due ? 'before' : 'for') } }; },
+            // The first suggestion is one that hides the task: a month before when that is still ahead, else a week, else a day.
+            unitFor(t) { return ['month', 'week', 'day'].find((unit) => !t.due || shift(t.due, -1, unit) > TODAY) || 'day'; },
+            saveDialog() { const t = this.dialog; t.rule = this.keep(this.editing); this.dialog = null; this.told(t, 'Hidden until '); },
+            keep(t) { return t.rule.mode === 'for' ? { mode: 'date', date: fmt(this.until(t)) } : { ...t.rule }; },   // "from now" is saved as its day
+            told(t, words) { this.msg = this.isHidden(t) ? { text: words + this.short(this.until(t)) + '.', undo: t } : { text: 'Saved.' }; },
+            unhide(t) { t.rule = { mode: '' }; this.msg = { text: `${t.title} is back in the lists.` }; },
+            add() {
+                const d = this.draft; this.setDue(d);
+                if (!d.title.trim() || this.error(d)) return;
+                const t = make(Math.max(...this.tasks.map((x) => x.n)) + 1, d.title.trim(), d.due, this.keep(d), { house: this.screen === 'project' });
+                this.tasks.push(t); this.draft = make(0, '', null);
+                if (this.isHidden(t)) this.told(t, 'Task added. Hidden until '); else this.msg = { text: 'Task added.' };
+            },
+        })));
+        document.addEventListener('click', (e) => { if (e.target.closest('a[href="#"]')) e.preventDefault(); });
+    </script>
+</body>
+</html>

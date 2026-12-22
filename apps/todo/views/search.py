@@ -53,10 +53,14 @@ def page_url_for(saved: SavedFilter | None) -> str:
 
 def requested_params(request: AuthenticatedHttpRequest, saved: SavedFilter | None) -> FilterParams:
     """The params the request asks for. A saved filter's page without any of the filter keys in
-    its query string shows the filter as saved."""
-    if saved is not None and not any(key in request.GET for key in QUERY_KEYS):
-        return stored_params(saved, request.user)
-    return parse_filter_params(request.GET, request.user)
+    its query string shows the filter as saved; one that doesn't say whether hidden tasks are
+    included does what the filter does."""
+    if saved is None:
+        return parse_filter_params(request.GET, request.user)
+    stored = stored_params(saved, request.user)
+    if not any(key in request.GET for key in QUERY_KEYS):
+        return stored
+    return parse_filter_params(request.GET, request.user, hidden_default=stored.include_hidden)
 
 
 def _page_query(params: FilterParams, saved: SavedFilter | None, page: int = 1) -> str:
@@ -177,7 +181,11 @@ def search_list(request: AuthenticatedHttpRequest) -> HttpResponse:
             saved = SavedFilter.objects.filter(pk=UUID(raw_filter), user=request.user).first()
         except ValueError:
             saved = None
-    params = parse_filter_params(request.GET, request.user)
+    params = parse_filter_params(
+        request.GET,
+        request.user,
+        hidden_default=saved is None or stored_params(saved).include_hidden,
+    )
     page_url = page_url_for(saved)
     if not is_htmx(request):
         query = _page_query(params, saved, _page_number(request))

@@ -79,7 +79,8 @@ def test_adding_a_blocker_blocks_the_task_and_closing_it_frees_it(
         page.goto(f'{receipts_server.url}/todo/92002/')
         expect(page.locator('#blockers [data-blocks="92001"]')).to_contain_text('#92001 Bk main')
         page.get_by_role('button', name='Complete', exact=True).click()
-        expect(page.locator('#task-panel')).to_contain_text('Done')
+        # (Not the word "Done": the popovers of an open task's details have a button called that.)
+        expect(page.get_by_role('button', name='Reopen', exact=True)).to_be_visible()
 
         # The blocked task is To do again, and the notifications page says so.
         page.goto(f'{receipts_server.url}/todo/92001/')

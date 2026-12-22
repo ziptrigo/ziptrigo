@@ -35,6 +35,7 @@ from ..schemas import (
     TaskCreatedSchema,
     TaskCreateSchema,
     TaskDetailSchema,
+    TaskHideRuleSchema,
     TaskListSchema,
     TaskSchema,
     TaskUpdateSchema,
@@ -47,7 +48,7 @@ from ..services import (
     blockers,
     closed_set,
     has_manual_order,
-    listed_tasks,
+    hiding,
     open_tasks,
     order_tasks,
     order_today,
@@ -59,7 +60,7 @@ from ..services import (
     trash_set,
     upcoming_set,
 )
-from ..services.dates import DIRECTIONS, MANUAL_SORT, default_order, not_archived
+from ..services.dates import DIRECTIONS, MANUAL_SORT, default_order, hidden, not_archived
 from ..services.filters import (
     DATE_RANGES,
     NO_LABEL,
@@ -133,22 +134,30 @@ def _projects(value: str | None) -> list[str]:
 
 
 def _view_queryset(
-    user, view: str, include_closed: bool, resolution: str = '', archived_too: bool = False
+    user,
+    view: str,
+    include_closed: bool,
+    resolution: str = '',
+    archived_too: bool = False,
+    hidden_too: bool = False,
 ) -> QuerySet:
     if view == 'today':
         return today_set(user)
     if view == 'upcoming':
-        return upcoming_set(user)
+        return upcoming_set(user, include_hidden=hidden_too)
     if view == 'closed':
         return closed_set(user, resolution)
     if view == 'trash':
         return trash_set(user)
     # Tasks of an archived project are left out of the plain lists, as on the website, unless the
-    # request names projects or asks for them (`archived_too`).
-    everything = Task.objects.filter(user=user, deleted_at__isnull=True)
+    # request names projects or asks for them (`archived_too`); so are the ones hidden until a later
+    # day, unless it is a search or the request asks for them (`hidden_too`).
+    queryset = open_tasks(user)
     if include_closed:
-        return everything if archived_too else everything.filter(not_archived())
-    return open_tasks(user) if archived_too else listed_tasks(user)
+        queryset = Task.objects.filter(user=user, deleted_at__isnull=True)
+    if not archived_too:
+        queryset = queryset.filter(not_archived())
+    return queryset if hidden_too else queryset.filter(~hidden(user_today(user)))
 
 
 def _ordered(
@@ -203,6 +212,7 @@ def list_tasks(
     label: str | None = None,
     project: str | None = None,
     include_archived: bool = False,
+    include_hidden: bool | None = None,
     date_range: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -241,6 +251,10 @@ def list_tasks(
       `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever
       `project` and `include_archived` say; `all` leaves them out unless `project` or
       `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.
+    - `include_hidden`: with `view=all` or `upcoming`, whether tasks hidden until a later day (the
+      website's Hide control) are listed. Left out, a search (`q`) finds them and any other list
+      leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`
+      and `parent` alone never leave them out.
     - `date_range`: `any`, `overdue` (open and due before today, **not** On hold or Blocked tasks:
       a muted task is never overdue), `today`, `next_7_days`, `next_30_days`, `no_date` or
       `custom` with `date_from` / `date_to` (`YYYY-MM-DD`, inclusive, either may be left out;
@@ -314,6 +328,7 @@ def list_tasks(
             # `today` and `upcoming`); a filter on Closed, the Trash or a parent's subtasks must
             # not drop their tasks.
             'include_archived': ['1'],
+            'include_hidden': ['1'],  # likewise
             'date_range': [date_range or ''],
             'date_from': [str(parse_date('date_from', date_from) or '')],
             'date_to': [str(parse_date('date_to', date_to) or '')],
@@ -334,6 +349,7 @@ def list_tasks(
             include_closed,
             resolution or '',
             archived_too=include_archived or bool(project_tokens),
+            hidden_too=bool(params.q.strip()) if include_hidden is None else include_hidden,
         )
         if parent_task is not None:
             queryset = queryset.filter(parent=parent_task)
@@ -429,11 +445,25 @@ def _check_reminders(user, payload: TaskCreateSchema, *, has_date: bool) -> None
         raise ValidationError({NON_FIELD_ERRORS: reminders.NO_DATE_MESSAGE})
 
 
+def _hide_rule(hide: TaskHideRuleSchema | None) -> hiding.HideRule | None:
+    return hiding.read_fields(**hide.model_dump()) if hide is not None else None
+
+
 def _check_create(user, payload: TaskCreateSchema, parent: Task | None) -> None:
     """Everything `POST /tasks` can refuse without writing, before the create budget is spent and
     before the title is sent to the model: the fields, a creation blocked by an unpaid repeating
     task (`TaskCreationBlockedError`, the 409), the cap on open tasks and a balance that can't pay
     (402) -- the very checks email intake makes before its own AI call -- and the reminders."""
+    fields = payload.model_fields_set
+    # The reading of the title may still set the date, when the body doesn't.
+    may_get_date = payload.parse_title and not fields & {'due_date', 'due_time'}
+    hide = _hide_rule(payload.hide)
+    if hide is not None and may_get_date:
+        # The date it is judged against may still come from the title (it wins over the repeat rule's
+        # first one): only a day that has passed is refused now, `create_task` decides the rest.
+        if hide.until is not None:
+            hiding.check(hide, None, user_today(user))
+        hide = None
     due = services.check_new_task(
         user,
         title=payload.title,
@@ -449,10 +479,8 @@ def _check_create(user, payload: TaskCreateSchema, parent: Task | None) -> None:
         blocked_by=payload.blocked_by,
         project=payload.project,
         section=payload.section,
+        hide=hide,
     )
-    fields = payload.model_fields_set
-    # The reading of the title may still set the date, when the body doesn't.
-    may_get_date = payload.parse_title and not fields & {'due_date', 'due_time'}
     _check_reminders(user, payload, has_date=due is not None or may_get_date)
 
 
@@ -496,6 +524,7 @@ def _create(user, payload: TaskCreateSchema, parent: Task | None):
             blocked_by=payload.blocked_by,
             project=project,
             section=payload.section,
+            hide=_hide_rule(payload.hide),
             source=TaskSource.API,
             **values,
         )
@@ -518,8 +547,8 @@ def create_task(request, payload: TaskCreateSchema):
     reminders, the state and the blockers; a title over 500 characters is a 422), and only then are `TODO_CREATE_USER` and, for
     `parse_title`, the date reader's budget spent: a refused request costs neither and never calls
     the model. What only the creating transaction can decide (a race for the last slot or the last
-    credits, a repeat rule that fails against the final date) is still refused after the create
-    budget was spent.
+    credits, a repeat rule or, with `parse_title`, a `hide` that doesn't fit the final date) is still
+    refused after the create budget was spent.
     """
     user = request.auth
     try:
@@ -663,7 +692,10 @@ def update_task(request, number: int, payload: TaskUpdateSchema):
     `state` says), else it gets `state`. Sent alone, `state` keeps the links. A `state` equal to the
     task's current one is a no-op (so a client may send back the state it read, `blocked`
     included; `blocked` as a change is a 400), and a request that changes nothing -- the same
-    `blocked_by`, the same `state`, no other field -- spends no budget.
+    `blocked_by`, `state` or `hide`, no other field -- spends no budget.
+
+    `hide` keeps the task out of the lists until a later day (`null` shows it): see
+    `TaskUpdateSchema`.
 
     `project` moves the task (and its subtasks) to another project, or out of its project with
     `null`; `section` puts it in a section of the project it ends up in. Both follow the website's
@@ -696,6 +728,10 @@ def update_task(request, number: int, payload: TaskUpdateSchema):
     set_blockers = 'blocked_by' in changes
     wanted = changes.pop('blocked_by', None)
     with mapped_errors():
+        if 'hide' in changes:
+            changes['hide'] = _hide_rule(payload.hide)
+            if changes['hide'] == hiding.rule_of(task):  # what it already has is a no-op
+                del changes['hide']
         if 'parent' in changes:
             changes['parent'] = task_from_body(request.auth, changes['parent'])
         if changes:

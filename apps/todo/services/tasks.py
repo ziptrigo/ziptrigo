@@ -46,11 +46,12 @@ from ..models import (
     TaskState,
     TodoSettings,
 )
-from . import attachments, blockers, comments, dates, events, projects, reminders
+from . import attachments, blockers, comments, dates, events, hiding, projects, reminders
 from . import recurrence as recurrence_service
 from .accounts import allocate_number, get_account, lock_account
 from .billing import cannot_afford, charge_task_creation
 from .dates import next_all_position, next_position, next_today_position
+from .hiding import HideRule
 from .limits import DESCRIPTION_MAX, TITLE_MAX
 from .references import sync_references
 from .task_state import lock_tasks, write_state
@@ -69,6 +70,7 @@ UPDATABLE = frozenset(
         'parent',
         'rrule',
         'recurrence_mode',
+        'hide',
     }
 )
 
@@ -248,6 +250,7 @@ class _CleanedTask:
     blockers: list[Task] = field(default_factory=list)
     project: Project | None = None
     section: Section | None = None
+    hide: HideRule | None = None
 
 
 def _clean_new_task(
@@ -268,6 +271,8 @@ def _clean_new_task(
     project: Project | str | UUID | None = None,
     allow_archived_project: bool = False,
     section: Section | str | UUID | None = None,
+    hide: HideRule | None = None,
+    check_hide: bool = True,
 ) -> _CleanedTask:
     """Validate the fields of a new task (no writes, no locks): what `create_task` and
     `check_new_task` share."""
@@ -299,6 +304,8 @@ def _clean_new_task(
         raise _error('rrule', 'Unknown repeat rule.')
     if cleaned_rule and cleaned_date is None:
         cleaned_date = recurrence_service.first_date(cleaned_rule, user_today(user))
+    if check_hide:
+        hiding.check(hide, cleaned_date, user_today(user))
     return _CleanedTask(
         title=cleaned_title,
         description=cleaned_description,
@@ -313,6 +320,7 @@ def _clean_new_task(
         blockers=cleaned_blockers,
         project=cleaned_project,
         section=cleaned_section,
+        hide=hide,
     )
 
 
@@ -332,6 +340,7 @@ def check_new_task(
     blocked_by: Iterable[int] = (),
     project: Project | str | UUID | None = None,
     section: Section | str | UUID | None = None,
+    hide: HideRule | None = None,
 ) -> date | None:
     """Everything `create_task` would refuse that can be told without writing anything, in the same
     order: the fields (`ValidationError`), a creation blocked by an unpaid repeating task
@@ -359,6 +368,7 @@ def check_new_task(
         blocked_by=blocked_by,
         project=project,
         section=section,
+        hide=hide,
     )
     settings = TodoSettings.load()
     account = get_account(user)
@@ -389,6 +399,7 @@ def create_task(
     project: Project | str | UUID | None = None,
     allow_archived_project: bool = False,
     section: Section | str | UUID | None = None,
+    hide: HideRule | None = None,
     source: str = TaskSource.WEB,
     email_from: str = '',
     email_from_authenticated: bool = False,
@@ -420,6 +431,10 @@ def create_task(
     subtask added to a parent in an archived project is allowed and is muted with it.
     `section` (a section of that project, or its id) puts it in a section, at the end of it.
 
+    `hide` keeps the task out of the lists until a day (`services.hiding`). The next occurrence of a
+    repeating task takes its predecessor's rule as it is, never refused: completing a task must
+    not fail because its next date is close.
+
     `email_from` and `email_from_authenticated` (a task made from an email, issue #186) are stored
     on the task so its page needs no lookup of the email: the From address and whether SES
     authenticated the sender.
@@ -446,6 +461,8 @@ def create_task(
         project=project,
         allow_archived_project=allow_archived_project,
         section=section,
+        hide=hide,
+        check_hide=previous is None,
     )
     cleaned_title, cleaned_description = cleaned.title, cleaned.description
     cleaned_priority, cleaned_time = cleaned.priority, cleaned.due_time
@@ -527,6 +544,7 @@ def create_task(
             position=next_position(cleaned_parent),
             today_position=next_today_position(user, cleaned_date),
             all_position=next_all_position(user),
+            **hiding.columns(cleaned.hide, cleaned_date),
         )
         task.save()
         _record_created(task, cleaned_parent, previous, cleaned_rule or _rule_of(recurrence))
@@ -554,6 +572,8 @@ def _record_created(task: Task, parent: Task | None, previous: Task | None, rrul
         data['rrule'] = rrule
     if parent is None and task.project_id is not None and task.project is not None:
         data['project'] = task.project.name
+    if task.hidden_until is not None:
+        data['hide'] = hiding.event_data(hiding.rule_of(task), task.due_date)
     automatic = task.source in (TaskSource.RECURRENCE, TaskSource.EMAIL)
     entries = [events.entry(task, EventKind.CREATED, data, automatic=automatic)]
     if parent is not None and task.source != TaskSource.RECURRENCE:
@@ -604,15 +624,34 @@ def _clean_changes(
 
 def check_update_task(task: Task, *, changes: Mapping[str, Any]) -> None:
     """What `update_task` would refuse that can be told without writing anything: an unknown key
-    (`ValueError`), a trashed task, an invalid field, a bad repeat rule, a task moved under itself.
+    (`ValueError`), a trashed task, an invalid field, a bad repeat rule, a task moved under itself,
+    a new hide rule that doesn't fit the task.
     For a caller that wants to refuse before spending a rate-limit budget.
 
     It reads the task as the caller loaded it and takes no lock, so what `update_task` only decides
     under the row lock (the task has been trashed, completed or moved since; a task with subtasks
     moved under a parent; a subtask given a repeat rule) can still be refused there.
     """
-    _clean_changes(task, changes)
-    _rule_action(task, changes)  # the repeat rule's syntax
+    values, *_ = _clean_changes(task, changes)
+    rule_action = _rule_action(task, changes)  # the repeat rule's syntax
+    due = values.get('due_date', task.due_date)
+    if due is None and rule_action is not None and rule_action[0] == 'set':
+        due = recurrence_service.first_date(rule_action[1], user_today(task.user))
+    _new_hide_rule(task, changes, due)
+
+
+def _new_hide_rule(
+    task: Task, changes: Mapping[str, Any], due: date | None
+) -> tuple[bool, HideRule | None]:
+    """Whether `changes` ask for another hide rule than `task` has, and which: refused when it doesn't
+    fit a task due `due`. The rule the task already has is never judged (`services.hiding`)."""
+    rule = changes.get('hide')
+    if 'hide' not in changes or rule == hiding.rule_of(task):
+        return False, None
+    if rule is not None and task.is_completed:
+        raise _error('hide', hiding.CLOSED_MESSAGE)
+    hiding.check(rule, due, user_today(task.user))
+    return True, rule
 
 
 def update_task(
@@ -627,7 +666,9 @@ def update_task(
     `rrule` / `recurrence_mode` edit the repeat rule (`services.recurrence`): a rule that differs
     from the running one replaces it (the anchor becomes the task's date, which is filled with the
     rule's first date when the task has none); the same rule and mode change nothing, the anchor
-    included; an empty `rrule` stops repeating. A change also makes this task the occurrence whose
+    included; an empty `rrule` stops repeating. `hide` (a `HideRule`, or `None` to show the task)
+    says when the task comes back into the lists (`services.hiding`); a rule relative to the due
+    date follows a new one. A change also makes this task the occurrence whose
     completion creates the next one (`Task.recurrence_anchor`) and starts the `COUNT` again.
 
     Every real change is written to the task's activity log (`services.events`), one entry per
@@ -697,6 +738,18 @@ def update_task(
             'due_time' in values and values['due_time'] != current.due_time
         )
         had_date = current.due_date is not None
+        new_due = values.get('due_date', current.due_date)
+        hide_changed, hide = _new_hide_rule(current, changes, new_due)
+        # What the log says about hiding, `(rule, automatic)`: nothing when only the day of a
+        # relative rule moved, since the `due` entry says that already.
+        hide_logged = (hide, False) if hide_changed else None
+        if hide_changed:
+            values.update(hiding.columns(hide, new_due))
+        elif due_changed:
+            follows = hiding.follow_due_date(current, new_due)
+            values.update(follows)
+            if follows and new_due is None:  # the rule went with the date
+                hide_logged = (None, True)
         old_labels = (
             {label.pk: label.name for label in task.labels.all()} if labels is not None else {}
         )
@@ -738,6 +791,7 @@ def update_task(
             moves,
             description_changed,
             checklist,
+            hide_logged,
         )
         if description_changed:
             sync_references(task)
@@ -762,6 +816,7 @@ def _record_update(
     moves: bool,
     description_changed: bool,
     checklist: tuple[bool, str] | None,
+    hide_logged: tuple[HideRule | None, bool] | None,
 ) -> None:
     """The activity-log entries of an `update_task` that wrote: one per field that really changed
     (`current` is the row as it was under the lock). A stopped repeat rule is recorded by
@@ -786,6 +841,10 @@ def _record_update(
     )
     if due is not None:
         entries.append(due)
+    if hide_logged is not None:
+        rule, automatic = hide_logged
+        data = hiding.event_data(rule, values.get('due_date', current.due_date))
+        entries.append(events.entry(task, EventKind.HIDE, data, automatic=automatic))
     if labels is not None:
         new_labels = {label.pk: label.name for label in labels}
         added = sorted(name for pk, name in new_labels.items() if pk not in old_labels)
@@ -1169,24 +1228,39 @@ def postpone_target(today: date, preset: str, chosen: date | None = None) -> dat
     raise _error('preset', 'Choose when to postpone the task to.')
 
 
+NOT_POSTPONABLE_MESSAGE = 'Only open tasks can be postponed.'
+
+
 def postpone_task(task: Task, *, preset: str, date: date | None = None) -> Task:
     """Move the due date to a preset or a chosen date, keeping the time. "Today" is the owner's.
     A task with no due date gets one. Postponing one occurrence never moves a repeating
     schedule (that is the recurrence sub-issue's rule; nothing here touches it). Its reminders
-    follow the new date."""
+    follow the new date, and so does the day of a hide rule relative to it. The row is locked and
+    read again first: that day is worked out from the rule the task has *now*."""
     if not task.is_open:
-        raise _error(NON_FIELD_ERRORS, 'Only open tasks can be postponed.')
+        raise _error(NON_FIELD_ERRORS, NOT_POSTPONABLE_MESSAGE)
     target = postpone_target(user_today(task.user), preset, date)
-    had_date = task.due_date is not None
-    moved = target != task.due_date
-    old_date = task.due_date
     with transaction.atomic():
-        if moved:
-            task.due_date = target
-            task.today_position = 0  # a place in another day's Today order means nothing
-        task.save(update_fields=['due_date', 'today_position', 'updated_at'])
+        lock_account(task.user_id)
+        current = lock_tasks(task.pk).get(task.pk)
+        if current is None:
+            raise _error(NON_FIELD_ERRORS, 'This task no longer exists.')
+        if not current.is_open:
+            raise _error(NON_FIELD_ERRORS, NOT_POSTPONABLE_MESSAGE)
+        old_date = current.due_date
+        moved = target != old_date
+        values = {
+            'due_date': target,
+            # A place in another day's Today order means nothing.
+            'today_position': 0 if moved else current.today_position,
+            **hiding.columns(hiding.rule_of(current), target),
+        }
+        for name, value in values.items():
+            setattr(task, name, value)
+        task.due_time = current.due_time  # for the reminders and the log below
+        task.save(update_fields=[*values, 'updated_at'])
         if moved:  # its reminders follow the new date (a task with no date gets the default one)
-            reminders.on_due_changed(task, had_date=had_date)
+            reminders.on_due_changed(task, had_date=old_date is not None)
             due = events.due_entry(task, old_date, task.due_time, target, task.due_time)
             if due is not None:
                 events.record_many([due])
@@ -1205,6 +1279,14 @@ def reschedule_overdue(user: User) -> int:
         pending = reminders.reminders_of_tasks(overdue)
         moved = list(overdue.values_list('pk', 'user_id', 'due_date', 'due_time', 'number'))
         count = overdue.update(due_date=today, today_position=0, updated_at=timezone.now())
+        # The day of a "before it's due" rule follows (it is in the past either way: the tasks show).
+        relative = Task.objects.filter(
+            pk__in=[pk for pk, *_ in moved], hide_before_amount__isnull=False
+        )
+        for amount, unit in set(relative.values_list('hide_before_amount', 'hide_before_unit')):
+            relative.filter(hide_before_amount=amount, hide_before_unit=unit).update(
+                hidden_until=hiding.before(today, amount, unit)
+            )
         events.record_many(
             events.Entry(
                 pk, user_id, EventKind.DUE, events.due_data(old_date, old_time, today, old_time)

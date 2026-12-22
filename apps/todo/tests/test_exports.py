@@ -668,7 +668,7 @@ class TestBuild:
         assert workbook.sheetnames == ['Tasks', 'Comments']
         tasks = {row[0].value: row for row in workbook['Tasks'].iter_rows(min_row=2)}
         assert sorted(tasks) == [7001, 7002]
-        assert tasks[7002][15].value == 'No project/7002 - Call the bank/notes.txt'
+        assert tasks[7002][-1].value == 'No project/7002 - Call the bank/notes.txt'
         [comment] = list(workbook['Comments'].iter_rows(min_row=2))
         assert comment[4].value == 'proof attached'
         assert comment[5].value == 'Home/7001 - Pay rent/comments/proof.png'
@@ -761,10 +761,10 @@ class TestBuild:
         assert 'tasks.xlsx' not in zip_of(fake_storage, export, 2).namelist()
         workbook = workbook_of(fake_storage, export)
         lines = []
-        for sheet, index in ((workbook['Tasks'], 15), (workbook['Comments'], 5)):
+        for sheet in (workbook['Tasks'], workbook['Comments']):  # the last column: Files
             for row in sheet.iter_rows(min_row=2):
-                if row[index].value:
-                    lines += row[index].value.split('\n')
+                if row[-1].value:
+                    lines += row[-1].value.split('\n')
         assert sorted(lines) == sorted(
             f'{item.path} (part {item.part_number})' for item in export.items.all()
         )
@@ -797,7 +797,7 @@ class TestBuild:
         assert 'No project/7002 - Call the bank/notes.txt' not in archive.namelist()
         # ... and the workbook does not claim it.
         files = [
-            row[15].value for row in workbook_of(fake_storage, export)['Tasks'].iter_rows(min_row=2)
+            row[-1].value for row in workbook_of(fake_storage, export)['Tasks'].iter_rows(min_row=2)
         ]
         assert files == ['Home/7001 - Pay rent/rent.pdf', None]
         assert export.items.get(path='No project/7002 - Call the bank/notes.txt').skipped

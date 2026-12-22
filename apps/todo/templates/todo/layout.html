@@ -3,7 +3,7 @@
 {% load static %}
 
 {% comment %} Shared by every To-do page: the sidebar (a top bar on phones), the "Tasks are blocked" banner, the
-   page-level message slot and the one confirmation modal the whole page shares, the close dialog and the Move dialog. Pages that reorder
+   page-level message slot and the one confirmation modal the whole page shares, the close dialog, the Move dialog and the Hide dialog. Pages that reorder
    load SortableJS and the shared helper (core/partials/sortable_script.html) in `todo_js_libs`. {% endcomment %}
 {% block content %}
 {% comment %} `data-scroll-hint` (tasks.js sets `data-more-right` while there is more to scroll to): on a phone the menus are
@@ -63,6 +63,7 @@
     {% include 'core/partials/confirm_modal.html' %}
     {% include 'todo/partials/close_dialog.html' %}
     {% include 'todo/partials/move_dialog.html' %}
+    {% include 'todo/partials/hide_dialog.html' %}
     {% include 'todo/partials/image_dialog.html' %}
 </div>
 {% endblock %}
@@ -73,6 +74,7 @@
 {% comment %} Classic (not deferred): its alpine:init listener must exist before Alpine starts. {% endcomment %}
 <script src="{% static 'core/js/markdown_field.js' %}"></script>
 <script src="{% static 'todo/js/recurrence.js' %}"></script>
+<script src="{% static 'todo/js/hide.js' %}"></script>
 <script src="{% static 'todo/js/close_dialog.js' %}"></script>
 <script src="{% static 'todo/js/image_dialog.js' %}"></script>
 <script defer src="{% static 'todo/js/tasks.js' %}"></script>

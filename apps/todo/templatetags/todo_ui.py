@@ -95,6 +95,21 @@ def due_badge(context, task: Task) -> SafeString:
     )
 
 
+@register.simple_tag(takes_context=True)
+def hidden_day(context, task: Task) -> date | None:
+    """The day a hidden task comes back into the lists, `None` when it shows (`Task.hidden_day`):
+    `{% hidden_day task as hidden_on %}`."""
+    return task.hidden_day(context.get('today') or user_today(context['request'].user))
+
+
+@register.simple_tag
+def hidden_pill(day: date | None) -> SafeString:
+    """`Hidden until 05/22/2027` for the day `hidden_day` gave."""
+    if day is None:
+        return SafeString('')
+    return pill_html('gray', f'Hidden until {format_date(day, "compact")}', icon='far fa-eye-slash')
+
+
 #: State -> (pill tone, icon) of the state chip: To do is the plain one, In progress stands out,
 #: On hold and Blocked (muted) are grey like the dimmed row.
 _STATE_STYLE = {

@@ -451,7 +451,7 @@ class TestCreateEndpoint:
         assert response.status_code == 200
         assert response['HX-Redirect'] == reverse('todo:filter', args=[saved.pk])
         assert stored_params(saved) == FilterParams(
-            q='rent*', mode='regex', priorities=(1, 2), sort='title'
+            q='rent*', mode='regex', priorities=(1, 2), sort='title', include_hidden=True
         )
 
     def test_a_flash_message_follows(self, web):
@@ -562,7 +562,8 @@ class TestFilterPage:
 
         assert 'Update filter' in text(response)
         assert (
-            response['HX-Push-Url'] == f'{reverse("todo:filter", args=[saved.pk])}?q=pay&sort=date'
+            response['HX-Push-Url']
+            == f'{reverse("todo:filter", args=[saved.pk])}?q=pay&include_hidden=0&sort=date'
         )
 
     def test_a_bad_filter_id_in_the_list_is_ignored(self, web, saved):
@@ -630,7 +631,7 @@ class TestRenameUpdateDeleteReorderEndpoints:
 
         assert response['HX-Redirect'] == reverse('todo:filter', args=[saved.pk])
         assert stored_params(SavedFilter.objects.get(pk=saved.pk)) == FilterParams(
-            q='new', priorities=(3,), sort='title'
+            q='new', priorities=(3,), sort='title', include_hidden=True
         )
         assert 'Updated the filter Old.' in text(web.get(response['HX-Redirect']))
 

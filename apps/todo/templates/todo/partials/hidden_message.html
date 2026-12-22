@@ -1,0 +1,14 @@
+{% comment %} What the list page's message slot says after a task was hidden, shown again or added hidden (`text`), out of
+   band; with `undo`, a way back: a plain POST, so the page comes back with the task in its list. {% endcomment %}
+<div id="todo-msg" hx-swap-oob="true" class="mb-4 text-sm" aria-live="polite">
+    <div class="flex flex-wrap items-baseline gap-x-2 text-green-700 dark:text-green-400">
+        <span><i class="fas fa-check mr-1" aria-hidden="true"></i>{{ text }}</span>
+        {% if undo %}
+        <form method="post" action="{% url 'todo:hide' task.number %}">
+            {% csrf_token %}
+            <input type="hidden" name="hide_mode" value="">
+            <button type="submit" class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">Show it now</button>
+        </form>
+        {% endif %}
+    </div>
+</div>

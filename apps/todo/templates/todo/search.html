@@ -51,6 +51,8 @@
                 {% endfor %}
             </select>
         </span>
+        {% comment %}The `0` ahead of the box says "unticked": without any value hidden tasks are included (or as the saved filter says).{% endcomment %}
+        <label class="inline-flex items-center gap-2"><input type="hidden" name="include_hidden" value="0"><input type="checkbox" name="include_hidden" value="1"{% if params.include_hidden %} checked{% endif %} class="rounded border-gray-300 dark:border-gray-600 accent-sage-500"> Include hidden</label>
         {% if filter_projects %}<label class="inline-flex items-center gap-2"><input type="checkbox" name="include_archived" value="1"{% if params.include_archived %} checked{% endif %} class="rounded border-gray-300 dark:border-gray-600 accent-sage-500"> Include archived projects</label>{% endif %}
     </div>
 

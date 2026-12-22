@@ -15,7 +15,13 @@ from ..services import complete_task, create_task
 from .factories import make_label
 
 HTMX = {'HTTP_HX_REQUEST': 'true'}
-PARTS = ('task-msg', 'task-details-fields', 'task-repeat-line', 'task-reminders')
+PARTS = (
+    'task-msg',
+    'task-details-fields',
+    'task-repeat-line',
+    'task-hidden-note',
+    'task-reminders',
+)
 
 
 def _details_form(html: str) -> str:
@@ -45,9 +51,10 @@ class TestDetailsForm:
         assert 'id="details-save-status"' in form and 'role="status"' in form
         assert re.search(r'<div id="task-details-fields"[^>]*data-reminder-count="\d+"', form)
         assert form.index('id="task-details-fields"') < form.index('id="details-save-status"')
-        # Labels and repeat save when their popover closes.
-        assert form.count('data-save-on-close') == 2
+        # Labels, repeat and hide (whose script says so itself) save when their popover closes.
+        assert form.count('data-save-on-close') == 3
         assert form.count("'popover-closed'") == 2
+        assert 'x-data="hideControl"' in form
 
     def test_a_completed_task_has_no_repeat_popover(self, web, funded_user):
         task = create_task(funded_user, title='T', due_date=date(2026, 11, 3))

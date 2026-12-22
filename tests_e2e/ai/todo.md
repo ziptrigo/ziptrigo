@@ -19,6 +19,8 @@ attachments and storage billing (#184), the "Add tasks by email" settings (#186)
   without the marks (TODO-82);
 - the **Write / Preview** switch of the description editor and the comment forms, rendered by the server with the
   task references the saved text gets (issue #436, TODO-93);
+- hiding a task until a day (issue #473, TODO-94; its API, CLI and spreadsheet column, TODO-95): the dialog of a row, the Hide control of quick add and the task page, the
+  "N hidden" switch of All and of a project, repeats, subtasks, search and saved filters;
 - the task page `/todo/<number>/`: inline title edit, the Markdown description (checklists, `#1234` references,
   links), Complete, Close as won't do, the state chip, Postpone, Move to trash, Restore, Delete forever, then the details (the "Or type a date" box, due
   date, time, priority, labels, repeat), reminders, subtasks (add, complete, reorder), "Referenced by", then,
@@ -627,7 +629,7 @@ task, and a parent with two open subtasks.
 |---|---|---|
 | 1 | On **Today** complete the only task due today (click its circle). | The row leaves and, without a reload, the empty state appears in its place: a check icon, "Nothing due today", "Add a task above." (after a reload with an overdue task still listed it would read "Nothing else due today"). The sidebar count drops. |
 | 2 | Complete the only overdue task from its circle (or, on a fresh overdue task, use **Reschedule overdue to today** and confirm). | When the Overdue list loses its last task the whole Overdue section disappears (its heading and its button too) without a reload. |
-| 3 | Open **Upcoming**; trash the only task of a day. | That day's list shows "Nothing due" in its place. Do the same on **All** with the last open task: "No open tasks. Add one above."; on **Closed**: "No closed tasks yet."; on **Trash** delete the last one forever: "The trash is empty." |
+| 3 | Open **Upcoming**; trash the only task of a day. | That day's list shows "Nothing due" in its place. Do the same on **All** with the last open task: "No open tasks to show. Add one above."; on **Closed**: "No closed tasks yet."; on **Trash** delete the last one forever: "The trash is empty." |
 | 4 | On **All** trash the parent that has two open subtasks. | The parent's row **and** both subtask rows leave the list at once. In **Trash** all three are listed; restoring or deleting the parent forever there removes the subtask rows too. A subtask trashed on its own earlier stays listed. |
 | 5 | Trash a parent with subtasks, open **Trash** and restore one subtask (red "Restore the parent task first."), then restore the parent. | The red message is cleared by the successful restore. |
 
@@ -1428,7 +1430,7 @@ export is ready when its page opens.
 | 2 | Look at the page. | Heading **Export**; a green **Ready** pill, "N files, <size>, in 1 zip file . asked for <date, time>"; "Available to download until **<date in 30 days>**, then it is deleted."; one row `task-files-<YYYY-MM-DD>.zip` (the date is the day the export was asked for **in the account's time zone**: set the account to a zone behind UTC, such as Pacific, and ask for it in the evening there, and it is still that day, not the UTC one) with "N files, with tasks.xlsx" and a **Download** button; "Charged 3N credits."; **Delete**. The sidebar of To-do is still there, **Settings** highlighted. |
 | 3 | `/billing/credits/`. | Balance `B0 - 3N`; the newest row is a Spend "To-do export: N files" for 3N, source To-do. |
 | 4 | Click **Download**, open the zip. | `WSA/<number> - <title>/<file>` for the project task's own files, `WSA/<number> - <title>/comments/<file>` for its comment's, `No project/<number> - <title>/<file>` for the other task, and `tasks.xlsx` at the root. The task in the Trash and its file are absent. Every file's bytes equal the attachment's. |
-| 5 | Open `tasks.xlsx`. | Two sheets, **Tasks** and **Comments**, header row bold and frozen. **Tasks**: number, title, description, state, resolution, priority, due date, due time, project, section, labels, parent, created, closed, comments, files -- one row for every live task created in the range, **including ones with no file, closed ones and subtasks**, not the trashed one; the dates are real dates in the account's time zone; **Files** has one line per file, its path in the zip. **Comments**: task number, task title, created, edited, comment, files; no deleted comment. |
+| 5 | Open `tasks.xlsx`. | Two sheets, **Tasks** and **Comments**, header row bold and frozen. **Tasks**: number, title, description, state, resolution, priority, due date, due time, hidden until, project, section, labels, parent, created, closed, comments, files -- one row for every live task created in the range, **including ones with no file, closed ones and subtasks**, not the trashed one; the dates are real dates in the account's time zone; **Files** has one line per file, its path in the zip. **Comments**: task number, task title, created, edited, comment, files; no deleted comment. |
 | 6 | Add a task titled `=1+1` with a comment `@SUM(1,1)`, export again (delete the first export first) and open the workbook. | The two cells show the text exactly as typed (`=1+1`, `@SUM(1,1)`), **no visible apostrophe**: they are text cells with the quote-prefix style (select one: the formula bar shows the text, and a spreadsheet that edits it keeps it text), nothing is a formula. |
 | 7 | Open the bell, then `/todo/exports/`. | "Your to-do export is ready": "N files in 1 zip file. Available until <date>." opening the export's page. The list shows it with its date, "N files . size . 1 zip file . until <date>", a **Ready** pill and **Open**. |
 | 8 | Delete the export on its page (a confirmation first). | "The export was deleted."; it is gone from the list and its page is a 404; no refund. |
@@ -1720,7 +1722,7 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Read `todo/tasks.json`. | One object per task by number: `id`, `number`, `title` (your Markdown as typed), `description`, `priority`, `due_date`, `due_time` (`HH:MM:SS`, your local time), `closed_at`, `state`, `resolution`, `deleted_at`, `source`, `email_from`, `email_from_authenticated`, `parent`, `labels` (names), `label_ids`, `project_id`, `project`, `section_id`, `section`, `recurrence`, `recurrence_anchor`, `blocked_by`, the four `*position` columns, `charged_credits`, `unpaid`, `created_at`, `updated_at`. |
+| 1 | Read `todo/tasks.json`. | One object per task by number: `id`, `number`, `title` (your Markdown as typed), `description`, `priority`, `due_date`, `due_time` (`HH:MM:SS`, your local time), `hide` (`{"amount": 1, "unit": "month", "until": null}` or `{"amount": null, "unit": null, "until": "2027-01-12"}` for a hidden task, else `null`), `closed_at`, `state`, `resolution`, `deleted_at`, `source`, `email_from`, `email_from_authenticated`, `parent`, `labels` (names), `label_ids`, `project_id`, `project`, `section_id`, `section`, `recurrence`, `recurrence_anchor`, `blocked_by`, the four `*position` columns, `charged_credits`, `unpaid`, `created_at`, `updated_at`. |
 | 2 | Check the states. | An open task has its `state` (`todo`, `in_progress`, `on_hold`, `blocked`) and `resolution: null`; a closed one has `state: null`, `closed_at` and `resolution` `done` or `wont_do`; the one in the Trash has a `deleted_at`. A subtask has its parent's **number** in `parent`; `blocked_by` lists the numbers of the tasks that block it (closed ones too). |
 | 3 | The repeating task. | `recurrence` is `{"id", "rrule": "FREQ=MONTHLY;BYMONTHDAY=1", "mode": "fixed", "anchor_date", "anchor_day", "ended_at", "occurrences_created"}`; every occurrence has it. |
 | 4 | Read `todo/comments.json`. | Each comment: `task` (number), `body`, `created_at`, `edited_at`, `deleted_at`, `revision_count`, **`revisions`** (`[{"body", "replaced_at"}]`, oldest first: the text before each edit) and `attachment_ids`. The deleted comment is there, with its text and `deleted_at`. |
@@ -1779,6 +1781,51 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 16 | Turn JavaScript off and reload a task page. | No switch; the plain textareas work and the forms save as before. |
 | 17 | Switch the account to dark mode and a phone-sized window; repeat step 2. | The switch, the pane (border, background, text, links) are readable in both and nothing scrolls sideways. |
 | 18 | Log in as `qa.broke` and run step 2's `POST /todo/preview/description/` by script with `text=#<T_CALL>` (qa.user's number that qa.broke lacks). | Rendered as plain text, never a link to qa.user's task; and a GET of the URL is a 405. |
+
+### TODO-94 Hiding a task until a day (issue #473)
+
+**Purpose:** a task can be left out of Today, Upcoming, All and its project's page until some time before it's due, for some time from today, or until a date.
+**Preconditions:** logged in as `qa.user@example.com`; a project `Car`; open tasks `Replace tires` (`T_TIRES`, in `Car`, due 6 months from today), `Plan garden` (`T_GARDEN`, no due date), `Call plumber` (due today) and `Service boiler` (`T_BOILER`, due 3 months from today, repeats every year). `qa.broke` has a task numbered `<BROKE_N>` that `qa.user` does not have.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Open **All**, then the calendar button (**Postpone or hide**) of `Replace tires` and **Hide until…**. | A dialog **Hide until…** naming the task and its due date. **Until some time before it's due** is chosen with `1` `months`, and under the fields "Comes back on <weekday date>.", a month before the due date. |
+| 2 | Choose **Until a date** without a date; then type today; then a day after the due date. | "Choose a date.", then "Choose a day after today.", then "It is due <date>. Choose that day or an earlier one.", in red; **Save** is disabled each time. |
+| 3 | Press **Escape**. | The dialog closes, nothing changed, and the focus is back on the calendar button. |
+| 4 | Open it again and **Save** `1` `months`. | The row leaves the list. Above it: "Hidden until <date>. **Show it now**". The sort bar says **1 hidden · Show**. |
+| 5 | Click **Show**. | The URL gets `hidden=1`. `Replace tires` is listed in its place, its title grey, with a pill "Hidden until <date>". Sorting by Title keeps it listed. **Hide again** leaves it out. |
+| 6 | Hide `Plan garden` from its menu. | "Until some time before it's due" is greyed with "Needs a due date."; **For some time from today** is chosen. After Save the switch says **2 hidden**. Click **Show it now** in the message: the page reloads with the task listed and "Plan garden is back in the lists." |
+| 7 | Open the calendar menu of `Call plumber`. | Instead of Hide until…: "Due today or earlier, so it can't be hidden." |
+| 7a | Hide a task that has a subtask, both listed on **All**. | Both rows leave at once. With **Show** on, hiding it gives both rows their "Hidden until" pill. When every open task is hidden the list says "Every open task here is hidden until a later day. Choose Show to list them." |
+| 8 | Open the project `Car`. | "... open · ... closed · 1 hidden"; the open count and the bar still include `Replace tires`, the list does not. Hiding another of its tasks from its row updates both "hidden" counts. **Show** lists it. The sidebar's count did not change. |
+| 9 | Open `/todo/<T_TIRES>/`. | Under the buttons: "This task is hidden until <date>: it is left out of Upcoming, All and its project. Search still finds it, and its reminders are still sent." and **Show it now**. In Details, **Hide** reads "1 month before due". |
+| 10 | Move the **Date** two months later. | It saves itself; the line's day moves two months later too. |
+| 11 | Set the **Date** to tomorrow. Then to today. | Tomorrow: the line is gone (a month before has passed) and the task is on Upcoming. Today: it is on Today. Put the original date back: it is hidden again. |
+| 12 | Clear the **Date** (confirm if it asks about reminders), then open **History**. | **Hide** reads "Always shown". The history has "Hidden until 1 month before it's due (<date>)" and, marked Automatic, "Shown in the lists again". |
+| 13 | On `/todo/<T_BOILER>/` open **Hide** and choose **Until some time before it's due**, `2` `weeks`. | Also "It repeats: each next one is hidden the same way."; with **Until a date** it says "It repeats: this is for this one only. The next one starts shown." Choose the first and **Done**. |
+| 14 | **Complete** it. | The next occurrence (a year later) is not on All; **Show** lists it with "Hidden until" two weeks before its date. |
+| 14a | **Show it now** on the next occurrence, from its row. | "Service boiler is back in the lists. It repeats: the next ones will show too." |
+| 15 | Add a subtask to a hidden task, then open **All**. | The subtask is left out with its parent and listed on the parent's page. Give the subtask today's date: it shows on Today. |
+| 16 | Quick add `Order seeds` with **Hide** > **For some time from today** `5` `days`. | "Task added. Hidden until <today + 5 days>." It is not in the list. |
+| 17 | Search `seeds` in the sidebar's search box. | It is found, with its pill; **Include hidden** is ticked. Untick it: "Nothing matches. ... Hidden tasks are left out unless you tick Include hidden." and the URL has `include_hidden=0`. |
+| 18 | Tick it, choose **Priority: No priority** and clear the text; **Save as filter** `Far`. Untick the box on the filter's page and **Update filter**. | The summary ends "including hidden" and the sidebar count includes the hidden tasks; after the update neither does. A filter saved before this feature leaves hidden tasks out. |
+| 19 | Run step 1's request by script for `/todo/<BROKE_N>/hide/`. | 404. |
+| 20 | Repeat steps 1 and 9 on a phone-sized window and in dark mode. | The dialog and the Hide popover fit the screen and are readable; nothing scrolls sideways. |
+
+### TODO-95 Hiding a task through the API, the CLI and in the spreadsheet (issue #473)
+
+**Preconditions:** TODO-55's JWT for `qa.user@example.com` and `inv todo login local qa.user@example.com`; no open task titled `Api tires`. `<D>` is a date 6 months from today, `<D-1m>` a month before it.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | `POST /api/todo/tasks` `{"title": "Api tires", "due_date": "<D>", "hide": {"amount": 1, "unit": "month"}}`. | 201; `hide` is `{"amount": 1, "unit": "month", "until": null}` and `hidden_until` is `<D-1m>`. All on the website does not list it and counts it in "N hidden". |
+| 2 | `GET /api/todo/tasks`, `?include_hidden=true`, `?q=tires`, `?q=tires&include_hidden=false`. | It is missing, listed, listed, missing. |
+| 3 | `PATCH` it with the `hide` just read; with `{"due_date": "<D + 1 month>"}`; with `{"hide": {"until": "<tomorrow>"}}`; with `{"hide": null}`. | Unchanged; `hidden_until` a month later; `hide.until` and `hidden_until` tomorrow; both `null`. |
+| 4 | `PATCH` it with `{"hide": {}}`, `{"hide": {"until": "<today>"}}`, `{"hide": {"amount": 1, "unit": "day", "until": "<D>"}}`, `{"hide": {"amount": 2, "unit": "days"}}`, `{"hide": {"days": 5}}`. | 400 `hide: Choose a date.`, `hide: Choose a day after today.`, `hide: Send either until, or amount with unit, not both.`, `hide: Use day, week or month as the unit.`; the unknown key is a 422. |
+| 5 | `GET /api/todo/tasks/<n>/activity`. | Entries of kind `hide`, channel `api`: "Hidden until 1 month before it's due (...)", "Hidden until ...", "Shown in the lists again". |
+| 6 | `inv todo edit local <n> --hide-before "2 weeks"`, `get local <n>`, `list local`, `list local --include-hidden`. | "Updated ... [Hidden until <date>]"; `Hidden: until <date> (2 weeks before it's due)`; not listed; listed with "Hidden until <date>" in the State column. |
+| 7 | `inv todo add local Api garden --no-parse --hide-for "5 days"`; `edit local <n> --show`; `edit local <n> --hide-for 1y`; `edit local <n> --hide-before 1m --show`. | The new task is hidden until today + 5 days; the first one shows again; both last ones are usage errors that change nothing. |
+| 8 | Hide `Api tires` again and download **Export XLSX** (account page, Apps, To-do, all dates). | The Tasks sheet has **Hidden until** after Due time: a real date for the two hidden tasks, empty for the others. |
 
 ## Out of scope
 

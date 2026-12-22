@@ -48,7 +48,7 @@ from apps.core.markdown import inline_plain_text
 from apps.core.services import notifications
 
 from ..models import EventKind, Recurrence, RecurrenceMode, Task, TaskSource
-from . import events, reminders
+from . import events, hiding, reminders
 
 logger = logging.getLogger(__name__)
 
@@ -606,6 +606,7 @@ def _create_occurrence(
         project=task.project,
         allow_archived_project=True,
         section=task.section,  # at the end of it
+        hide=hiding.carried_over(task),  # "before it's due" only: a chosen day was this one's
         source=TaskSource.RECURRENCE,
         allow_unpaid=True,
         previous=task,

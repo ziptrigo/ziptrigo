@@ -26,6 +26,7 @@ class EventKind(models.TextChoices):
     PRIORITY = 'priority', 'Priority changed'
     DUE = 'due', 'Due date changed'
     LABELS = 'labels', 'Labels changed'
+    HIDE = 'hide', 'Hiding changed'
     REPEAT = 'repeat', 'Repeat changed'
     BLOCKER_ADDED = 'blocker_added', 'Blocker added'
     BLOCKER_REMOVED = 'blocker_removed', 'Blocker removed'
