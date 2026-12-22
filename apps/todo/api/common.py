@@ -48,6 +48,7 @@ from django.shortcuts import get_object_or_404
 from ninja.errors import HttpError
 
 from apps.accounts.models import User
+from apps.accounts.services.timezones import user_today
 from apps.billing.services import InsufficientCreditsError
 from apps.core import ratelimit
 from apps.core.date_ranges import DATE_RANGE_ANY, DATE_RANGE_CUSTOM, DATE_RANGES
@@ -73,6 +74,7 @@ from ..services import (
     AccountFrozenError,
     dates,
     get_account,
+    hiding,
     recurrence,
     referenced_by,
     render_markdown,
@@ -269,18 +271,24 @@ def task_from_body(user: User, number: int | None) -> Task | None:
 @dataclass(slots=True)
 class TaskContext:
     """What turning tasks into JSON needs, made once per request: the owner, their account (the
-    default due time) and the resolver that links `#1234` in a description."""
+    default due time), the resolver that links `#1234` in a description and the owner's today."""
 
     user: User
     account: TodoAccount
     resolver: ReferenceResolver
+    today: date
 
 
 def context_for(request) -> TaskContext:
     context = getattr(request, '_todo_task_context', None)
     if context is None:
         user = request.auth
-        context = TaskContext(user=user, account=get_account(user), resolver=resolver_for(user))
+        context = TaskContext(
+            user=user,
+            account=get_account(user),
+            resolver=resolver_for(user),
+            today=user_today(user),
+        )
         request._todo_task_context = context
     return context
 
@@ -381,6 +389,8 @@ def task_data(task: Task, context: TaskContext) -> dict[str, Any]:
         'due_date': task.due_date,
         'due_time': task.due_time,
         'due_at': dates.due_at(task, context.account),
+        'hide': hiding.as_dict(hiding.rule_of(task)),
+        'hidden_until': task.hidden_day(context.today),
         'closed_at': task.completed_at,
         'state': task.state if task.completed_at is None else None,
         'resolution': resolution_of(task),

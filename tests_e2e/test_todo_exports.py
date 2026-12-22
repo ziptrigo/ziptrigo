@@ -114,7 +114,7 @@ def test_download_files_and_export_xlsx(page: Page, receipts_server: ReceiptsSer
     tasks = workbook['Tasks']
     mine = [row for row in tasks.iter_rows(min_row=2) if row[1].value == title]
     assert len(mine) == 1
-    assert f'{folder}/task-file.png' in mine[0][15].value
+    assert f'{folder}/task-file.png' in mine[0][-1].value
     comment = [
         row for row in workbook['Comments'].iter_rows(min_row=2) if row[0].value == int(number)
     ]
@@ -137,7 +137,7 @@ def test_download_files_and_export_xlsx(page: Page, receipts_server: ReceiptsSer
     xlsx.save_as(xlsx_path)
     quick = load_workbook(xlsx_path)['Tasks']
     mine = [row for row in quick.iter_rows(min_row=2) if row[1].value == title]
-    assert len(mine) == 1 and mine[0][15].value == 'task-file.png'
+    assert len(mine) == 1 and mine[0][-1].value == 'task-file.png'
 
     # It is listed, and deleting it (a confirmation first) removes it.
     block.locator('a:has-text("Your exports")').click()

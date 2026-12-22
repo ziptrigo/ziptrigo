@@ -35,6 +35,7 @@ from ..schemas import (
     TaskCreatedSchema,
     TaskCreateSchema,
     TaskDetailSchema,
+    TaskHideRuleSchema,
     TaskListSchema,
     TaskSchema,
     TaskUpdateSchema,
@@ -47,6 +48,7 @@ from ..services import (
     blockers,
     closed_set,
     has_manual_order,
+    hiding,
     open_tasks,
     order_tasks,
     order_today,
@@ -443,11 +445,21 @@ def _check_reminders(user, payload: TaskCreateSchema, *, has_date: bool) -> None
         raise ValidationError({NON_FIELD_ERRORS: reminders.NO_DATE_MESSAGE})
 
 
+def _hide_rule(hide: TaskHideRuleSchema | None) -> hiding.HideRule | None:
+    return hiding.read_fields(**hide.model_dump()) if hide is not None else None
+
+
 def _check_create(user, payload: TaskCreateSchema, parent: Task | None) -> None:
     """Everything `POST /tasks` can refuse without writing, before the create budget is spent and
     before the title is sent to the model: the fields, a creation blocked by an unpaid repeating
     task (`TaskCreationBlockedError`, the 409), the cap on open tasks and a balance that can't pay
     (402) -- the very checks email intake makes before its own AI call -- and the reminders."""
+    fields = payload.model_fields_set
+    # The reading of the title may still set the date, when the body doesn't.
+    may_get_date = payload.parse_title and not fields & {'due_date', 'due_time'}
+    hide = _hide_rule(payload.hide)
+    if hide is not None and hide.amount and may_get_date and not payload.rrule:
+        hide = None  # "before it's due" waits for that date: `create_task` judges it
     due = services.check_new_task(
         user,
         title=payload.title,
@@ -463,10 +475,8 @@ def _check_create(user, payload: TaskCreateSchema, parent: Task | None) -> None:
         blocked_by=payload.blocked_by,
         project=payload.project,
         section=payload.section,
+        hide=hide,
     )
-    fields = payload.model_fields_set
-    # The reading of the title may still set the date, when the body doesn't.
-    may_get_date = payload.parse_title and not fields & {'due_date', 'due_time'}
     _check_reminders(user, payload, has_date=due is not None or may_get_date)
 
 
@@ -510,6 +520,7 @@ def _create(user, payload: TaskCreateSchema, parent: Task | None):
             blocked_by=payload.blocked_by,
             project=project,
             section=payload.section,
+            hide=_hide_rule(payload.hide),
             source=TaskSource.API,
             **values,
         )
@@ -677,7 +688,10 @@ def update_task(request, number: int, payload: TaskUpdateSchema):
     `state` says), else it gets `state`. Sent alone, `state` keeps the links. A `state` equal to the
     task's current one is a no-op (so a client may send back the state it read, `blocked`
     included; `blocked` as a change is a 400), and a request that changes nothing -- the same
-    `blocked_by`, the same `state`, no other field -- spends no budget.
+    `blocked_by`, `state` or `hide`, no other field -- spends no budget.
+
+    `hide` keeps the task out of the lists until a later day (`null` shows it): see
+    `TaskUpdateSchema`.
 
     `project` moves the task (and its subtasks) to another project, or out of its project with
     `null`; `section` puts it in a section of the project it ends up in. Both follow the website's
@@ -710,6 +724,10 @@ def update_task(request, number: int, payload: TaskUpdateSchema):
     set_blockers = 'blocked_by' in changes
     wanted = changes.pop('blocked_by', None)
     with mapped_errors():
+        if 'hide' in changes:
+            changes['hide'] = _hide_rule(payload.hide)
+            if changes['hide'] == hiding.rule_of(task):  # what it already has is a no-op
+                del changes['hide']
         if 'parent' in changes:
             changes['parent'] = task_from_body(request.auth, changes['parent'])
         if changes:

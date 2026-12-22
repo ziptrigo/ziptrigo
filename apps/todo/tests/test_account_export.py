@@ -174,6 +174,19 @@ def stocked(funded_user, fake_storage):
 
 
 class TestRecords:
+    def test_a_hidden_task_says_how(self, funded_user, bucket):
+        due = date(2027, 6, 22)
+        rule = {'hide_before_amount': 1, 'hide_before_unit': 'month'}
+        make_task(funded_user, number=1, due_date=due, hidden_until=date(2027, 5, 22), **rule)
+        make_task(funded_user, number=2, hidden_until=date(2027, 1, 12))
+
+        tasks = built(funded_user, bucket, 'todo').json('todo/tasks.json')
+
+        assert [task['hide'] for task in tasks] == [
+            {'amount': 1, 'unit': 'month', 'until': None},
+            {'amount': None, 'unit': None, 'until': '2027-01-12'},
+        ]
+
     def test_a_task_holds_every_field_the_site_shows(self, funded_user, bucket, stocked):
         zipped = built(funded_user, bucket, 'todo')
         tasks = {row['number']: row for row in zipped.json('todo/tasks.json')}
@@ -182,7 +195,7 @@ class TestRecords:
         assert rent['title'] == 'Pay **rent**' and rent['description'] == 'Every month. See #1001'
         assert rent['priority'] == 1 and rent['due_date'] == '2026-12-01'
         assert rent['due_time'] == '09:30:00' and rent['state'] == 'todo'
-        assert rent['resolution'] is None and rent['closed_at'] is None
+        assert rent['resolution'] is None and rent['closed_at'] is None and rent['hide'] is None
         assert rent['labels'] == ['Home'] and rent['project'] == 'Website'
         assert rent['section'] == 'Design' and rent['blocked_by'] == [1002]
         assert rent['recurrence']['rrule'] == 'FREQ=MONTHLY;BYMONTHDAY=1'

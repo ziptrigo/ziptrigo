@@ -207,6 +207,8 @@ inv todo list local --priority 1,2 --label home --from 2026-11-01 --to 2026-11-3
 inv todo get local 1234 [--history]             # everything: state, blockers, description, comments, reminders, files, referenced by
 inv todo history local 1234 [--limit 50 --before <cursor>]   # the activity log, newest first
 inv todo edit local 1234 [--title ... --priority 1 --due 2026-11-05T09:00 --clear-due --label home --remove-label later]
+inv todo add local "replace car tires" --due 2027-06-22 --hide-before "1 month"   # hidden from the lists until then (issue #473); or --hide-for "5 days" | --hide-until 2027-01-12
+inv todo edit local 1234 --hide-until 2027-01-12 | --show ; list local --include-hidden | --q tires --no-hidden
 inv todo edit local 1234 --state on-hold | --blocked-by 1200 --blocked-by 1201 | --clear-blocked-by
 inv todo add local "send invoice" --state in-progress --blocked-by 1200
 inv todo done local 1234 1235 | trash local 1234 | restore local 1234    # done = close as Done
@@ -7293,10 +7295,9 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
 
 #### Hiding tasks
 
-Issue #473, **PR 1 of 2** (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
+Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
 `static/todo/js/hide.js`, `partials/hide_{fields,control,dialog}.html`, `hidden_{switch,message}.html`, migration `0024`; mock
-`docs/ui-design/mocks/todo-hide-tasks.html`; PR 2 is the task fields and parameters in the JWT API, the CLI, the XLSX and "Download your
-data"). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
+`docs/ui-design/mocks/todo-hide-tasks.html`). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
 
 - **Two rules, one day.** `HideRule`: **some time before it's due** (`Task.hide_before_amount` 1 to 365 + `hide_before_unit` day / week /
   month, a month clamped to the month's last day) or **a day**. `Task.hidden_until` always holds the day, chosen or worked out; the
@@ -7329,10 +7330,21 @@ data"). A task far in the future is left out of **Today, Upcoming, All and its p
   value. The search form sends `include_hidden=0` ahead of its checkbox, and the last value counts.
 - **Activity log**: `EventKind.HIDE` (`until`, and `amount` / `unit`), also inside `created`; a day that moved with the due date is not logged
   (the `due` entry says it), a rule dropped with the date is, as automatic.
-- **JWT API so far**: `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
+- **JWT API** (OpenAPI 3.8.0). A task has **`hide`**, what was chosen (`{amount, unit, until}`: either `amount` + `unit` or `until`, the others
+  `null`; `null` for none), and **`hidden_until`**, `Task.hidden_day` (the day it comes back, `null` while it shows, closed or in the Trash).
+  `POST /tasks` and `PATCH /tasks/{number}` take `hide` (`TaskHideRuleSchema`; `null` shows it), so the value read may be sent back: what the task
+  already has is dropped from a `PATCH` before anything is judged or charged. `hiding.read_fields` / `as_dict` are the two directions (the
+  data export writes `as_dict` too); refusals are 400s `hide: ...` that spend no budget, except "before it's due" with `parse_title` and no
+  date in the body: it waits for the date the AI reads, so it can be refused after the reading. `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
   says otherwise (so a saved filter's `params` replayed there list the same tasks), and a saved filter's
-  `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it). OpenAPI 3.7.0.
-- **Tests**: `apps/todo/tests/test_hiding.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI case TODO-94.
+  `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it).
+- **CLI**: `add` and `edit` take one of `--hide-before "1 month"` (or `2w`, `5d`), `--hide-for "5 days"` (sent as the day it lands on, from the
+  computer's own today) and `--hide-until 2027-01-12`; `edit --show`; `list --include-hidden/--no-hidden` (left out: the API's default). `list`, `get`
+  and the "Created" / "Updated" lines say until when.
+- **Exports**: `tasks.xlsx` has a **Hidden until** column (`hidden_day` as of the user's today: empty while the task shows), "Download your
+  data" the task's `hide`.
+- **Tests**: `apps/todo/tests/test_hiding.py`, `test_api_hiding.py`, `admin/tests/test_todo.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI
+  cases TODO-94 and TODO-95.
 
 #### Titles
 
@@ -8505,7 +8517,7 @@ this section is what is To-do's own.
   `part_name` goes through the optional `ExportKind.timezone_of` hook (`user_tz`, passed by Receipts and To-do, as `core`
   can't import `accounts`), so an evening export in UTC-8 is not named for tomorrow.
 - **The workbook** (`export_workbook.write_workbook`, openpyxl **write-only** mode into a temp file, copied into the zip
-  entry): sheet **Tasks** (number, title, description, state, resolution, priority, due date, due time, project, section,
+  entry): sheet **Tasks** (number, title, description, state, resolution, priority, due date, due time, hidden until, project, section,
   labels (comma-separated, by position), parent (number), created, closed -- the issue's `closed_at` is `completed_at` --,
   comments (not deleted), files) and sheet **Comments** (task number, task title, created, edited, comment as Markdown,
   files). A closed task says state `Closed` and its resolution (`Done` when an old row has none). Dates and times are real
