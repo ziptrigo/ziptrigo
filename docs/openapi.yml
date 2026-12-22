@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.9.0
+  version: 3.10.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -6993,7 +6993,7 @@ paths:
 
         Trash is a 400, a locked one a 402 and one taken down a 409; tags alone are changed the same
 
-        way. An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400).'
+        way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400).'
       tags:
       - Notes
       requestBody:
@@ -7208,7 +7208,9 @@ paths:
 
         differs). The images the content shows are copied too (and count toward your storage); a 402
 
-        while your image storage is paused. A note taken down cannot be copied (409).'
+        while your image storage is paused. A note taken down, or an encrypted one, cannot be copied
+
+        (409).'
       tags:
       - Notes
       security:
@@ -7485,7 +7487,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteVersionSchema'
-      description: One version, with the title and content the note had after that save.
+      description: 'One version, with the title and content the note had after that save (`content` is empty for a
+
+        version of an encrypted note).'
       tags:
       - Notes
       security:
@@ -17649,6 +17653,10 @@ components:
         excerpt:
           title: Excerpt
           type: string
+        encrypted:
+          description: 'Its text is encrypted with a password only its owner has: `content` is empty here and the note is read on the website. Do not show it as an empty note.'
+          title: Encrypted
+          type: boolean
         version:
           title: Version
           type: integer
@@ -17744,6 +17752,7 @@ components:
       - id
       - title
       - excerpt
+      - encrypted
       - version
       - tags
       - archived_at
@@ -18236,6 +18245,10 @@ components:
         content_html:
           title: Content Html
           type: string
+        encrypted:
+          description: 'Its text is encrypted with a password only its owner has: `content` is empty here and the note is read on the website. Do not show it as an empty note.'
+          title: Encrypted
+          type: boolean
         version:
           title: Version
           type: integer
@@ -18312,6 +18325,7 @@ components:
       - title
       - content
       - content_html
+      - encrypted
       - version
       - tags
       - archived_at

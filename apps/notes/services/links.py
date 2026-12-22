@@ -30,7 +30,7 @@ from ..limits import LINK_LABEL_MAX
 from ..models import LinkMode, Note, NotesSettings, ShareLink
 from .accounts import get_account, lock_account
 from .errors import NoteTakenDownError
-from .notes import _error, _locked_note, require_writable
+from .notes import _error, _locked_note, require_not_encrypted, require_writable
 from .passwords import clean_password, hash_password
 
 #: Means "leave the expiry (or the password) as it is" in `update_link` (`None` would mean "no
@@ -41,6 +41,7 @@ CODE_BYTES = 16
 #: The longest code a public URL is looked up with (a real one is 22 characters).
 MAX_CODE_LENGTH = 64
 TAKEN_DOWN_SHARE_MESSAGE = 'This note was taken down and cannot be shared.'
+ENCRYPTED_SHARE_MESSAGE = "An encrypted note can't be shared yet."
 REVOKED_MESSAGE = 'This link was revoked and can no longer be changed.'
 PAST_DATE_MESSAGE = 'Choose a date that has not passed.'
 QR_SCALE = 6
@@ -126,6 +127,7 @@ def require_shareable(note: Note) -> None:
     if note.is_taken_down:
         raise NoteTakenDownError(TAKEN_DOWN_SHARE_MESSAGE)
     require_writable(note)
+    require_not_encrypted(note, ENCRYPTED_SHARE_MESSAGE)
 
 
 # -- Reading -------------------------------------------------------------------------------------
@@ -151,7 +153,7 @@ def share_flags(note: Note, has_active: bool) -> dict[str, bool]:
     active link: `can_share` (create and edit links: the note is not read-only), `links_work` (the
     "Shared" chip: an active link *and* the note readable through it) and `show_share` (the Share
     button: also for a read-only note that still has an active link, so the owner can revoke it)."""
-    can_share = not note.is_read_only
+    can_share = not note.is_read_only and not note.is_encrypted
     return {
         'can_share': can_share,
         'has_active_link': has_active,
@@ -204,11 +206,16 @@ def list_links(note: Note) -> list[ShareLink]:
 
 
 def is_available(link: ShareLink) -> bool:
-    """Whether the link works now: it is active and its note is out of the Trash, not locked and
-    not taken down. (`link.note` is read: load it with `select_related`.)"""
+    """Whether the link works now: it is active and its note is out of the Trash, not locked, not
+    taken down and not encrypted (encrypting a note revokes its links; this is the second lock).
+    (`link.note` is read: load it with `select_related`.)"""
     note = link.note
     return (
-        link.is_active() and not note.is_trashed and not note.is_locked and not note.is_taken_down
+        link.is_active()
+        and not note.is_trashed
+        and not note.is_locked
+        and not note.is_taken_down
+        and not note.is_encrypted
     )
 
 

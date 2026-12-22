@@ -25,7 +25,7 @@ from apps.core.markdown import count_checklist_items, toggle_checklist_item
 
 from ..limits import CONTENT_MAX, TITLE_MAX
 from ..models import EditorKind, LinkMode, Note, NotesSettings, NoteVersion, ShareLink, Tag
-from . import image_files, notices, versions
+from . import envelopes, image_files, notices, versions
 from .accounts import get_account, lock_account
 from .errors import (
     CostChangedError,
@@ -39,11 +39,13 @@ from .errors import (
 from .guards import IN_TRASH_MESSAGE as IN_TRASH_MESSAGE
 from .guards import LOCKED_MESSAGE as LOCKED_MESSAGE
 from .guards import TAKEN_DOWN_MESSAGE as TAKEN_DOWN_MESSAGE
+from .guards import require_not_encrypted as require_not_encrypted
 from .guards import require_writable as require_writable
 from .versions import Editor
 
 logger = logging.getLogger(__name__)
 
+COPY_ENCRYPTED_MESSAGE = 'An encrypted note cannot be duplicated.'
 COPY_TAKEN_DOWN_MESSAGE = 'This note was taken down and cannot be copied.'
 TOO_MANY_NOTES_MESSAGE = 'You have too many notes. Delete some first.'
 COPY_SUFFIX = ' (copy)'
@@ -193,6 +195,7 @@ def create_note(
     tags: Iterable[UUID | str] = (),
     expected_cost: int | None = None,
     source: str = 'web',
+    encryption: envelopes.Encryption | None = None,
 ) -> Note:
     """Create a note (first in the user's manual order) and its version 1.
 
@@ -200,7 +203,8 @@ def create_note(
     `renewal_days` from now. `expected_cost`, when given, is what the caller confirmed: the cost
     is worked out again under the account lock and `CostChangedError` raised (nothing charged or
     created) when it differs. `InsufficientCreditsError` rolls everything back. `source` is the
-    channel (`web` or `api`); it is not stored.
+    channel (`web` or `api`); it is not stored. `encryption` makes it an encrypted note (issue #468):
+    what the owner's browser encrypted, in place of `content`.
 
     Raises:
         ValidationError: the title, the content, the tags or the cap on notes.
@@ -208,6 +212,8 @@ def create_note(
     """
     cleaned_title = clean_title(title)
     cleaned_content = clean_content(content)
+    if encryption is not None and cleaned_content:
+        raise ValueError('An encrypted note has no readable content')
     get_account(user)
     with transaction.atomic():
         lock_account(user.pk)
@@ -228,6 +234,9 @@ def create_note(
             user=user,
             title=cleaned_title,
             content=cleaned_content,
+            is_encrypted=encryption is not None,
+            encrypted_content=encryption.text if encryption else None,
+            wrapped_key=encryption.key if encryption else None,
             position=0 if lowest is None else lowest - 1,
             is_free=free,
             paid_through=None if free else now + timedelta(days=config.renewal_days),
@@ -263,10 +272,13 @@ def check_restorable(note: Note) -> None:
 
 
 def check_duplicable(note: Note) -> None:
-    """Refuse copying a note that was taken down (read afresh: a takedown is final, but the
-    instance may predate it)."""
-    if note.is_taken_down or Note.objects.filter(pk=note.pk, taken_down_at__isnull=False).exists():
+    """Refuse copying a note that was taken down or is encrypted (read afresh: neither can be
+    undone, but the instance may predate it)."""
+    fresh = Note.objects.only('taken_down_at', 'is_encrypted').filter(pk=note.pk).first() or note
+    if note.is_taken_down or fresh.is_taken_down:
         raise NoteTakenDownError(COPY_TAKEN_DOWN_MESSAGE)
+    require_not_encrypted(note, COPY_ENCRYPTED_MESSAGE)
+    require_not_encrypted(fresh, COPY_ENCRYPTED_MESSAGE)
 
 
 def check_copy_images(note: Note, user: User) -> None:
@@ -400,6 +412,7 @@ def save_note(
     base_version: int,
     link: ShareLink | None = None,
     coalesce: bool = True,
+    encrypted: dict | None = None,
 ) -> Note:
     """Change the title and/or content: the one function that does, for the owner and for share
     link editors. `base_version` is the `Note.version` the editor opened; a different stored one is
@@ -412,9 +425,12 @@ def save_note(
     locks (`LinkUnavailableError`), its `last_edited_at` is set and, unless the owner made the
     change, the owner gets the "edited through a shared link" notice.
 
+    `encrypted` is the new text of an encrypted note, as `envelopes.clean_text` returned it: such a
+    note takes no `content`, and only such a note takes `encrypted`.
+
     Raises:
         ValidationError: the note is read-only, or a field is invalid.
-        NoteConflictError, LinkUnavailableError
+        NoteConflictError, LinkUnavailableError, NoteEncryptedError
     """
     if link is not None and editor.link is None:
         editor = Editor(editor.kind, editor.user, link)
@@ -428,20 +444,29 @@ def save_note(
         used_link = _lock_editing_link(editor.link, locked) if editor.link is not None else None
         next_title = locked.title if new_title is None else new_title
         next_content = locked.content if new_content is None else new_content
-        if next_title == locked.title and next_content == locked.content:
+        if new_content is not None:
+            require_not_encrypted(locked)
+        if encrypted is not None and not locked.is_encrypted:
+            raise _error('content', 'This note is not encrypted.')
+        next_encrypted = locked.encrypted_content if encrypted is None else encrypted
+        before = versions.state_of(locked)
+        if (next_title, next_content, next_encrypted) == before:
             return locked
         if base_version != locked.version:
             raise NoteConflictError(
                 current_version=locked.version,
                 current_title=locked.title,
                 current_content=locked.content,
+                current_encrypted=locked.encrypted_content,
             )
-        before = (locked.title, locked.content)
         locked.title = next_title
         locked.content = next_content
+        locked.encrypted_content = next_encrypted
         locked.version += 1
         locked.updated_at = timezone.now()
-        locked.save(update_fields=['title', 'content', 'version', 'updated_at'])
+        locked.save(
+            update_fields=['title', 'content', 'encrypted_content', 'version', 'updated_at']
+        )
         versions.record(locked, editor, coalesce=coalesce, before=before)
         if used_link is not None:
             _after_link_edit(locked, note.user, editor, used_link)
@@ -468,7 +493,7 @@ def toggle_checklist(
             raise _error('index', 'That checklist item no longer exists.') from None
         if content == locked.content:
             return locked
-        before = (locked.title, locked.content)
+        before = versions.state_of(locked)
         locked.content = content
         locked.version += 1
         locked.updated_at = timezone.now()
@@ -489,7 +514,9 @@ def restore_version(note: Note, version: NoteVersion) -> Note:
         note,
         editor=Editor.for_user(note, note.user),
         title=version.title,
-        content=version.content,
+        # A version of an encrypted note is encrypted with the same key: it needs no password.
+        content=version.content if version.encrypted_content is None else None,
+        encrypted=version.encrypted_content,
         base_version=current,
         coalesce=False,
     )

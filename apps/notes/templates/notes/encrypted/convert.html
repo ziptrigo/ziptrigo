@@ -1,0 +1,32 @@
+{% extends 'notes/encrypted/layout.html' %}
+
+{% block title %}Encrypt {{ note.title }} - Notes - ZipTrigo{% endblock %}
+
+{% block encrypted_content %}
+<h1 class="mb-2 break-words text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Encrypt "{{ note.title }}"?</h1>
+<p class="mb-6 text-sm text-gray-700 dark:text-gray-300">From then on it opens only with a password. Encryption can't be turned off, and what is deleted below can't be brought back.</p>
+{% if images_message %}
+<div role="alert" id="has-images" class="rounded-xl border border-amber-600/40 dark:border-amber-400/40 bg-amber-50 dark:bg-gray-800 p-4 text-sm">{{ images_message }}</div>
+<p class="mt-4"><a href="{% url 'notes:note' note.pk %}" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Back to the note</a></p>
+{% else %}
+<form data-page="convert" data-url="{% url 'notes:encrypt' note.pk %}" data-text="{{ note.content }}" data-version="{{ note.version }}" autocomplete="off" novalidate class="space-y-5">
+    {% csrf_token %}
+    <ul id="consequences" class="list-disc space-y-2 pl-5 text-sm text-gray-700 dark:text-gray-300">
+        {% if effects.versions %}<li><span class="font-medium text-gray-900 dark:text-gray-100">{{ effects.versions }} earlier version{{ effects.versions|pluralize }} {{ effects.versions|pluralize:'is,are' }} deleted,</span> because {{ effects.versions|pluralize:'it holds,they hold' }} readable text.</li>{% endif %}
+        {% if effects.links %}<li><span class="font-medium text-gray-900 dark:text-gray-100">{{ effects.links }} share link{{ effects.links|pluralize }} {{ effects.links|pluralize:'stops,stop' }} working,</span> for good. An encrypted note can't be shared yet. A copy someone already made of the note is theirs and stays readable.</li>{% endif %}
+        <li>Markdown is kept as typed but shown as plain text, and search no longer looks inside the note. The title and tags stay readable.</li>
+        <li>Backups made before today still hold the readable text until they are deleted. If a secret in this note matters, change that secret too.</li>
+    </ul>
+    <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
+    <div class="space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+        <input type="text" autocomplete="username" value="Note: {{ note.title }}" readonly tabindex="-1" aria-hidden="true" class="sr-only">
+        {% include 'notes/encrypted/_password.html' with input_id='new-password' label='Your password for this note' new=True only %}
+        {% include 'notes/encrypted/_saved.html' with saved_id='new-saved' only %}
+    </div>
+    <div class="flex flex-wrap items-center justify-end gap-3">
+        <a href="{% url 'notes:note' note.pk %}" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</a>
+        <button type="submit" data-submit data-busy="Encrypting..." disabled class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-white bg-red-600 hover:bg-red-700 disabled:opacity-50">Encrypt note</button>
+    </div>
+</form>
+{% endif %}
+{% endblock %}

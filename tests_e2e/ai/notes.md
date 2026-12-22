@@ -926,6 +926,55 @@ image (NOTES-35); Visitor (no session) in a private window.
 | 14 | Owner: set a password again, then **Revoke** the link. | Visitor gets the neutral page of NOTES-23, never the password form. |
 | 15 | The password page at 375 px wide and in dark mode; the panel's box too. | Nothing overflows; the text is readable. |
 
+### NOTES-47 Write, open and edit an encrypted note
+
+**Purpose:** a note only its password opens; the site never receives the password or the text (issue #468).
+**Preconditions:** Context A as `qa.user@example.com`; the browser's Network panel open for the whole case.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | **New note**. | Two cards, **Normal** (chosen) and **Encrypted**; choose **Encrypted**: `/notes/new/encrypted/`, with the same header but no bell. No request in the Network panel goes to another site. |
+| 2 | Look at the password part. | Five random words are suggested and readable, with an eye button, **Generate** and **Copy**; an amber box says "If you forget this password, the note is lost." with **I saved this password somewhere safe** unticked. |
+| 3 | **Encrypt and save** with everything else empty; then with a title; then with the password `short`; then with a good one. | "Give the note a title."; "Save the password somewhere safe first, ..."; "Use at least 12 characters for the password, or generate one."; nothing is made. |
+| 4 | Tick the box, then **Generate**. | The box is unticked again. Record the password as `PW`, tick it. Title `Office Wi-Fi`, content two lines with `the hidden cove`. **Encrypt and save**. |
+| 5 | The page that opens. | "Encrypted note created. ...", an **Encrypted** pill with a key, and a box asking for the password. `the hidden cove` is not in the page source. The request that saved it has `ct` values and neither `the hidden cove` nor `PW`. |
+| 6 | **Open note** with nothing, then with `wrong password`. | "Enter your password for this note."; "That password does not open this note. ...". No request is sent for either. |
+| 7 | Open with `PW`. | The text, in a monospaced box, exactly as typed; **Edit**, **Copy**, **Change password**, **Close note**. |
+| 8 | **Close note**; open again; reload the page; open again; follow **Notes** and use the browser's Back. | Each time the note is closed and asks for the password. |
+| 9 | **Edit**: change a line, **Cancel**. | Asks "Discard your changes?"; staying keeps the text. Then **Encrypt and save**: "Encrypted and saved.", the new text and "Updated just now". |
+| 10 | Open the note in two tabs, edit both, save the first, then the second. | The second shows "This note was changed somewhere else while you were editing." with the first's text; its own is kept. **Encrypt and save** again replaces it. |
+| 11 | **History**, **View** the oldest. | It asks for the password; `PW` opens it. **Restore this version** needs no password; the note then holds that text. |
+| 12 | `/notes/`, then search for `cove` and for `Office`. | The row has the **Encrypted** pill and "Open it with its password to read it."; its menu has **Open**, Archive and Move to trash only. `cove` finds nothing, `Office` finds the note. |
+| 13 | **Edit tags**, tick one, **Save tags**; **Archive**; **Unarchive**; **Move to trash**; **Restore**; and in the Trash **Delete forever...**. | All work without the password; deleting asks once more. |
+| 14 | The three pages at 375 px wide and in dark mode. | Nothing overflows; the text is readable. |
+
+### NOTES-48 Change the password, and encrypt a note you have
+
+**Purpose:** a new password replaces the old one; a readable note becomes encrypted and nothing readable stays (issue #468).
+**Preconditions:** NOTES-47 up to step 9; a normal note `Harbor plans` saved twice, more than ten minutes apart, with one read-only share link `LINK_E`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | In `Office Wi-Fi`, opened: **Change password**, a wrong current one, a generated new one, tick the box, **Change password**. | "The current password is not right."; nothing changes. |
+| 2 | The right current one. | "Password changed. Use the new one from now on." Reload: the old password no longer opens it, the new one does, and also the versions in **History**. |
+| 3 | `Harbor plans`: **Encrypt**. | `Encrypt "Harbor plans"?` with "1 earlier version is deleted", "1 share link stops working", and what happens to Markdown, search and old backups. **Cancel** changes nothing. |
+| 4 | **Encrypt**, record the password, tick the box; in another tab edit and save the note; then **Encrypt note**. | "This note was changed after you opened this page, so nothing was encrypted. ..." |
+| 5 | Reload and do it again. | "Note encrypted. From now on it opens only with its password." It opens to the exact text, Markdown marks included; **History** has one version. |
+| 6 | Visitor: `LINK_E`. | The neutral **This note isn't available** page. |
+| 7 | `python tests_e2e/ai/manage.py shell -c "from apps.notes.models import *; n=Note.objects.get(title='Harbor plans'); print(repr(n.content), repr(n.content_text), n.encrypted_content)"` | Two empty strings and an object with `v`, `alg`, `iv` and `ct`. |
+| 8 | A note with an image: **Encrypt**. | "Remove its 1 image first: an encrypted note can't have images yet." and no button. |
+
+### NOTES-49 An encrypted note in the API and the CLI
+
+**Purpose:** other clients say it is encrypted instead of showing an empty note (issue #468).
+**Preconditions:** NOTES-47; the CLI signed in (NOTES-29).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `GET /api/notes/notes/<id>`. | `encrypted` is `true`, `content` is empty; no key and no encrypted text. |
+| 2 | `PATCH` it with a `content`; `POST .../duplicate`; `POST .../links`. | A 409 each, saying the note is encrypted. A `PATCH` of the `title` works. |
+| 3 | `inv notes get <env> <id> > x.md; echo $?` and `inv notes download <env> <id>`. | "This note is encrypted: open it on the website with its password to read it." and exit code 1; no file is written by `download`. |
+
 ## Out of scope
 
 - **Rate limits over the API** (switched off on this server): the budgets are the website's and are unit-tested

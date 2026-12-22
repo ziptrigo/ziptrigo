@@ -1,0 +1,14 @@
+{% comment %}The two kinds of note, at the top of both "new note" pages. Links, not radio buttons: an encrypted note is written on a
+   page of its own, which runs no script from another site. Needs `kind` (normal or encrypted).{% endcomment %}
+<nav aria-label="Kind of note" class="mb-6 grid gap-3 sm:grid-cols-2">
+    <a href="{% url 'notes:new' %}"{% if kind == 'normal' %} aria-current="page"{% endif %}
+       class="btn block rounded-xl border p-4 {% if kind == 'normal' %}border-sage-400 bg-sage-50 dark:bg-gray-700{% else %}border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800{% endif %}">
+        <span class="block text-sm font-medium text-gray-900 dark:text-gray-100"><i class="fas fa-note-sticky mr-2 text-sage-500 dark:text-sage-300" aria-hidden="true"></i>Normal</span>
+        <span class="mt-1 block text-sm text-gray-600 dark:text-gray-400">Markdown, images, search and history.</span>
+    </a>
+    <a href="{% url 'notes:new-encrypted' %}"{% if kind == 'encrypted' %} aria-current="page"{% endif %}
+       class="btn block rounded-xl border p-4 {% if kind == 'encrypted' %}border-sage-400 bg-sage-50 dark:bg-gray-700{% else %}border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800{% endif %}">
+        <span class="block text-sm font-medium text-gray-900 dark:text-gray-100"><i class="fas fa-key mr-2 text-sage-500 dark:text-sage-300" aria-hidden="true"></i>Encrypted</span>
+        <span class="mt-1 block text-sm text-gray-600 dark:text-gray-400">For passwords and secrets. Only someone with the password can read it, not even us.</span>
+    </a>
+</nav>

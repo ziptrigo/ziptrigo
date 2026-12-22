@@ -1,0 +1,117 @@
+{% extends 'notes/encrypted/layout.html' %}
+{% load core_ui notes_ui %}
+
+{% block title %}{{ note.title }} - Notes - ZipTrigo{% endblock %}
+
+{% block encrypted_content %}
+<div data-page="note" data-content="{{ encrypted_json }}" data-key="{{ key_json }}" data-version="{{ note.version }}" data-title="{{ note.title }}"
+     data-save-url="{% url 'notes:encrypted-save' note.pk %}" data-password-url="{% url 'notes:encrypted-password' note.pk %}">
+{% csrf_token %}
+<div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <h1 id="note-title" class="min-w-0 break-words text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">{{ note.title }}</h1>
+    {% pill 'gray' 'Encrypted' icon='fas fa-key' %}
+    {% if note.is_archived %}{% pill 'gray' 'Archived' icon='fas fa-box-archive' %}{% endif %}
+</div>
+{% include 'notes/partials/note_status.html' %}
+<p id="note-status" role="status" class="mb-3 text-sm text-gray-700 dark:text-gray-300"></p>
+
+<div class="mb-4 flex flex-wrap items-start gap-2">
+    {% for tag in note.tags.all %}{% tag_chip_plain tag %}{% endfor %}
+    {% if can_edit and tags %}
+    <details class="text-sm"><summary class="cursor-pointer rounded-lg px-2 py-0.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700">Edit tags</summary>
+        <form method="post" action="{% url 'notes:tags-set' note.pk %}" class="mt-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+            {% csrf_token %}
+            <fieldset><legend class="sr-only">Tags of this note</legend>
+                <div class="flex flex-wrap gap-x-4 gap-y-2">
+                    {% for tag in tags %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="tags" value="{{ tag.pk }}"{% if tag.pk in selected_tag_ids %} checked{% endif %} class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 accent-sage-500">{% tag_chip_plain tag %}</label>{% endfor %}
+                </div></fieldset>
+            <p class="mt-3 text-xs text-gray-600 dark:text-gray-400">Saving reloads the page, so the note closes.</p>
+            <button type="submit" class="mt-2 btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Save tags</button>
+        </form></details>
+    {% endif %}
+</div>
+
+<div data-state="closed">{% include 'notes/encrypted/_open.html' with what='note' %}</div>
+
+<section data-state="open" hidden aria-label="The note">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+        {% if can_edit %}<button type="button" data-action="edit" class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50"><i class="fas fa-pen mr-2" aria-hidden="true"></i>Edit</button>{% endif %}
+        <button type="button" data-action="copy" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-copy mr-2" aria-hidden="true"></i><span aria-live="polite">Copy</span></button>
+        {% if can_edit %}<button type="button" data-action="password" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-key mr-2" aria-hidden="true"></i>Change password</button>{% endif %}
+    </div>
+    <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 pb-3">
+            <p class="text-xs text-gray-600 dark:text-gray-400">Open in this tab only. Leaving or reloading the page closes it.</p>
+            <button type="button" data-action="close" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Close note</button>
+        </div>
+        <pre id="note-text" tabindex="0" translate="no" class="overflow-x-auto whitespace-pre-wrap break-words font-mono text-sm"></pre>
+        <p id="note-empty" hidden class="text-sm text-gray-500 dark:text-gray-400">This note is empty.</p>
+    </div>
+</section>
+
+{% if can_edit %}
+<form data-state="edit" id="edit-form" hidden autocomplete="off" novalidate class="space-y-4">
+    <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
+    <div id="conflict" role="alert" hidden class="rounded-xl border border-amber-600/40 dark:border-amber-400/40 bg-amber-50 dark:bg-gray-800 p-4 text-sm">
+        <p class="font-medium text-gray-900 dark:text-gray-100"><i class="fas fa-triangle-exclamation mr-1 text-amber-600 dark:text-amber-400" aria-hidden="true"></i>This note was changed somewhere else while you were editing.</p>
+        <p class="mt-1 text-gray-700 dark:text-gray-300">Your text is kept below. Compare it with the current version, then save yours over it or discard your changes.</p>
+        <p class="mb-1 mt-3 text-xs font-medium text-gray-600 dark:text-gray-400">Current version<span id="conflict-title"></span></p>
+        <pre id="conflict-text" translate="no" class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 font-mono text-xs"></pre>
+    </div>
+    <div>
+        <label for="edit-title" class="mb-1 block text-sm font-medium">Title (not encrypted)</label>
+        <input id="edit-title" type="text" maxlength="200" autocomplete="off" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
+    </div>
+    <div>
+        <label for="edit-text" class="mb-1 block text-sm font-medium">Content (plain text)</label>
+        <textarea id="edit-text" rows="14" maxlength="50000" spellcheck="false" autocomplete="off" translate="no" data-gramm="false" aria-describedby="edit-text-help" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-mono"></textarea>
+        <p id="edit-text-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Encrypted in your browser with the same password. Earlier versions are kept encrypted too.</p>
+    </div>
+    <div class="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" data-action="cancel-edit" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700"><span data-cancel-label>Cancel</span></button>
+        <button type="submit" data-submit data-busy="Encrypting..." class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Encrypt and save</button>
+    </div>
+</form>
+
+<form data-state="password" id="password-form" hidden autocomplete="off" novalidate class="space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+    <div>
+        <h2 class="text-lg font-semibold">Change your password for this note</h2>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">The text stays the same. A backup made before today still opens with the old password.</p>
+    </div>
+    <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
+    <input type="text" autocomplete="username" value="Note: {{ note.title }}" readonly tabindex="-1" aria-hidden="true" class="sr-only">
+    {% include 'notes/encrypted/_password.html' with input_id='old-password' label='Current password' only %}
+    {% include 'notes/encrypted/_password.html' with input_id='changed-password' label='New password' new=True only %}
+    {% include 'notes/encrypted/_saved.html' with saved_id='changed-saved' only %}
+    <div class="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" data-action="cancel-password" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</button>
+        <button type="submit" data-submit data-busy="Changing..." class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Change password</button>
+    </div>
+</form>
+{% endif %}
+
+{% comment %} What needs no password: plain links and forms. {% endcomment %}
+<div class="mt-6 flex flex-wrap items-start gap-2">
+    {% if note.is_trashed %}
+    {% if restore_cost %}
+    <details class="text-sm"><summary class="cursor-pointer btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Restore for {{ restore_cost }} credit{{ restore_cost|pluralize }}...</summary>
+        <form method="post" action="{% url 'notes:restore' note.pk %}" class="mt-2 max-w-md rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">{% csrf_token %}
+            <p>{% if note.is_free %}Your free notes are all in use, so restoring this one makes it a paid note{% else %}Its renewal fell due while it was in the Trash{% endif %}: it costs {{ restore_cost }} credit{{ restore_cost|pluralize }}.</p>
+            <button type="submit" name="confirm_cost" value="{{ restore_cost }}" class="mt-3 btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Restore for {{ restore_cost }} credit{{ restore_cost|pluralize }}</button></form></details>
+    {% else %}
+    <form method="post" action="{% url 'notes:restore' note.pk %}">{% csrf_token %}<button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-rotate-left mr-2" aria-hidden="true"></i>Restore</button></form>
+    {% endif %}
+    <details class="text-sm"><summary class="cursor-pointer btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Delete forever...</summary>
+        <form method="post" action="{% url 'notes:delete' note.pk %}" class="mt-2 max-w-md rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">{% csrf_token %}
+            <p>Delete this note forever? This can't be undone.</p>
+            <button type="submit" class="mt-3 btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-white bg-red-600 hover:bg-red-700">Delete forever</button></form></details>
+    {% else %}
+    <a href="{% url 'notes:history' note.pk %}" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-clock-rotate-left mr-2" aria-hidden="true"></i>History</a>
+    {% if can_edit %}
+    <form method="post" action="{% if note.is_archived %}{% url 'notes:unarchive' note.pk %}{% else %}{% url 'notes:archive' note.pk %}{% endif %}">{% csrf_token %}<button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-box-archive mr-2" aria-hidden="true"></i>{% if note.is_archived %}Unarchive{% else %}Archive{% endif %}</button></form>
+    {% endif %}
+    <form method="post" action="{% url 'notes:trash-note' note.pk %}">{% csrf_token %}<button type="submit" class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-red-600 dark:text-red-400 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"><i class="fas fa-trash mr-2" aria-hidden="true"></i>Move to trash</button></form>
+    {% endif %}
+</div>
+</div>
+{% endblock %}

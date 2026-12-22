@@ -47,6 +47,9 @@ def _notes(context: registry.ExportContext) -> Iterator[registry.Record]:
             'id': str(note.pk),
             'title': note.title,
             'content': note.content,
+            'encrypted': note.is_encrypted,
+            'encrypted_content': note.encrypted_content,
+            'wrapped_key': note.wrapped_key,
             'version': note.version,
             'tags': [tag.name for tag in tags],
             'tag_ids': [str(tag.pk) for tag in tags],
@@ -86,6 +89,7 @@ def _versions(context: registry.ExportContext) -> Iterator[registry.Record]:
             'number': version.number,
             'title': version.title,
             'content': version.content,
+            'encrypted_content': version.encrypted_content,
             'editor_kind': version.editor_kind,
             'editor_name': _editor_name(version),
             'via_link': version.link_id is not None,
@@ -213,6 +217,19 @@ NOTE_SCHEMA = s.obj(
             description='Markdown, as stored. An image is `![name](image:<id>)`; see images.json '
             'for where each is in this export. The same text is in markdown/<title>.md.'
         ),
+        'encrypted': s.boolean(
+            description='An encrypted note: `content` is empty and the text is `encrypted_content`.'
+        ),
+        'encrypted_content': s.free_object(
+            nullable=True,
+            description='The text, encrypted in your browser (AES-256-GCM, base64url values). Only '
+            'your password for the note opens it.',
+        ),
+        'wrapped_key': s.free_object(
+            nullable=True,
+            description='The key of the text, encrypted with a key made from your password '
+            '(PBKDF2-HMAC-SHA256 with this salt and number of rounds, then HKDF).',
+        ),
         'version': s.integer(description='Counts the saves of the title or content.'),
         'tags': s.array(s.string(), description='Tag names.'),
         'tag_ids': s.array(s.uuid()),
@@ -241,6 +258,9 @@ VERSION_SCHEMA = s.obj(
         'number': s.integer(),
         'title': s.string(),
         'content': s.string(description='The note as that save left it.'),
+        'encrypted_content': s.free_object(
+            nullable=True, description='The same for an encrypted note, encrypted with its key.'
+        ),
         'editor_kind': s.string(enum=_choices(EditorKind)),
         'editor_name': s.string(description='"Someone" for anyone who was not signed in.'),
         'via_link': s.boolean(description='Saved through a shared link.'),

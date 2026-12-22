@@ -423,6 +423,12 @@ def notes_list(
     _print_notes(body, titles.get(view, 'Your notes'), trash=view == 'trash')
 
 
+def _refuse_encrypted(note: dict) -> None:
+    """The API sends no text for an encrypted note: say so instead of writing an empty file."""
+    if note.get('encrypted'):
+        raise _fail('This note is encrypted: open it on the website with its password to read it.')
+
+
 @app.command(name='get')
 def notes_get(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
     """
@@ -436,6 +442,7 @@ def notes_get(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
     select_environment(environment)
     note = _call('get', f'/notes/{note_id}')
     _print_note_header(note)
+    _refuse_encrypted(note)
     content = note['content']
     if content:
         typer.echo(content, nl=not content.endswith('\n'))
@@ -662,6 +669,7 @@ def notes_download(
     """
     select_environment(environment)
     note = _call('get', f'/notes/{note_id}')
+    _refuse_encrypted(note)
     name = f'{_slug(note["title"])}.md'
     target = out if out is not None else Path(name)
     if target.is_dir():

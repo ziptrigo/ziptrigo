@@ -1407,3 +1407,15 @@ settings page covers To-do too (issue #403).
 | 3 | `/admin/todo/todoaccount/`. | A column **Shrink new images** (a tick for accounts where it is on). |
 | 4 | `/admin/core/coresettings/`: change **Keep originals for (days)** from 30 to 10. | The message counts the kept originals moved across **both apps** (To-do's included); the **Kept until** of a shrunk attachment in step 1 moved 20 days earlier. Put it back to 30 (it moves them forward again). |
 | 5 | Set it to 0 without the box, then with it (as in ADM-79 step 4). | The refusal and the warning count To-do's kept originals too; after saving with the box, the next run of `todo.purge_kept_originals` (TODO-88 step 5) deletes the originals of every shrunk image. Put it back to 30. |
+
+### ADM-84 Encrypted notes in the admin
+
+**Purpose:** staff can see that a note is encrypted, and nothing that helps to open it (issue #468).
+**Preconditions:** Session A (`qa.admin`); NOTES-47 done.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/admin/notes/note/`. | A column and a filter **Is encrypted**; the filter lists only those notes. |
+| 2 | Open `Office Wi-Fi`. | Read-only; **Content** is empty, and neither the encrypted text nor the key is on the page or in its versions. |
+| 3 | `/admin/notes/note/?wrapped_key__ct__startswith=A`. | A 400. |
+| 4 | **Take down** the note (ADM-61's way). | It works: the owner can open and read it but no longer change it. |

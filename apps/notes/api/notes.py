@@ -223,7 +223,7 @@ def update_note(request, note_id: UUID, payload: NoteUpdateSchema):
     current version, title and content (nothing is written), so the client can merge and send
     again. A change that leaves the title and content as they are is not a save. A note in the
     Trash is a 400, a locked one a 402 and one taken down a 409; tags alone are changed the same
-    way. An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400)."""
+    way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400)."""
     note = owned_note(request, note_id)
     changes = payload.model_dump(exclude_unset=True)
     has_text = 'title' in changes or 'content' in changes
@@ -243,6 +243,7 @@ def update_note(request, note_id: UUID, payload: NoteUpdateSchema):
                 services.clean_title(title)
             if content is not None:
                 services.clean_content(content)
+                services.require_not_encrypted(note)
             if has_tags:
                 services.check_tags(note, tag_ids)
             charge(request, 'NOTES_EDIT_USER')
@@ -350,7 +351,8 @@ def duplicate_note(request, note_id: UUID, expected_cost: ExpectedCost = None):
     """Copy a note (its content, no tags, links or history) as `<title> (copy)`: a normal new note,
     free while a slot is open, else the creation price (`expected_cost` guards it: a 409 if it
     differs). The images the content shows are copied too (and count toward your storage); a 402
-    while your image storage is paused. A note taken down cannot be copied (409)."""
+    while your image storage is paused. A note taken down, or an encrypted one, cannot be copied
+    (409)."""
     note = owned_note(request, note_id)
     with mapped_errors():
         services.check_duplicable(note)

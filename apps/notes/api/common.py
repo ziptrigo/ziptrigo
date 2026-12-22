@@ -21,7 +21,9 @@ Status codes (documented once, here):
 - **409** `NoteConflictError` (a save on an out-of-date `base_version`: `{detail, current_version,
   current_title, current_content}`, nothing was written), `CostChangedError` (the cost is not what
   the caller's `expected_cost` said; nothing was charged or changed, and the detail names the real
-  total) and **any change, copy or share refused because staff took the note down** (final).
+  total) and **any change, copy or share refused because staff took the note down** (final), or
+  because the note is **encrypted** (`encrypted`: its text can only be read and changed on the
+  website, and it can't be copied, shared or given images).
 - **422** django-ninja's own validation, before an endpoint runs, with a *list-valued* `detail`: a
   malformed id in the path, a mistyped query parameter or body field, an unknown key in a body
   (`extra='forbid'`).
@@ -69,7 +71,7 @@ from ..services import (
     restore_cost_for,
     shrinking,
 )
-from ..services.errors import NoteLockedError, NoteTakenDownError
+from ..services.errors import NoteEncryptedError, NoteLockedError, NoteTakenDownError
 from ..services.lists import excerpt
 from ..services.search import PreparedQuery, attach_matches, search_guard
 from ..templatetags.notes_ui import render_text
@@ -120,7 +122,7 @@ def mapped_errors(
         raise HttpError(402, validation_detail(exc, fields)) from exc
     except (StorageNotConfiguredError, ImageStorageError) as exc:
         raise HttpError(503, validation_detail(exc, fields)) from exc
-    except NoteTakenDownError as exc:
+    except (NoteTakenDownError, NoteEncryptedError) as exc:
         raise HttpError(409, validation_detail(exc, fields)) from exc
     except CostChangedError as exc:
         raise HttpError(409, _cost_text(exc.quote)) from exc
@@ -228,6 +230,7 @@ def _common(note: Note, context: NoteContext) -> dict[str, Any]:
     return {
         'id': note.pk,
         'title': note.title,
+        'encrypted': note.is_encrypted,
         'version': note.version,
         'tags': [{'id': tag.pk, 'name': tag.name, 'color': tag.color} for tag in note.tags.all()],
         'archived_at': note.archived_at,

@@ -28,7 +28,10 @@ from apps.core.tests.account_export.support import start
 from ..account_export.files import current_ref, original_ref
 from ..account_export.markdown import link_images
 from ..models import NoteImage, NoteReport, NotesAccount, NotesSettings, SavedFilter
+from ..services import create_note, envelopes
 from ..services.storage import image_key
+from . import crypto_reference as reference
+from .encryption_support import really_encrypt
 from .factories import make_link, make_note, make_report, make_tag, make_user, make_version
 
 pytestmark = [pytest.mark.django_db]
@@ -239,6 +242,26 @@ class TestRecords:
             make_link(note)
             make_image(funded_user, note, fake_storage, filename=f'i{number}.png')
         assert count() == few
+
+
+class TestEncryptedNotes:
+    def test_the_export_has_what_is_needed_to_open_one(self, funded_user, bucket):
+        secret, password = 'Harbor-Office example-only-4821', 'a password of 12+'
+        encrypted, key = really_encrypt(secret, password)
+        create_note(
+            funded_user, title='Wi-Fi', encryption=envelopes.clean_encryption(encrypted, key)
+        )
+        create_note(funded_user, title='Normal', content='hello')
+        zipped = built(funded_user, bucket, 'notes')
+        records = {note['title']: note for note in zipped.json('notes/notes.json')}
+        exported = records['Wi-Fi']
+        note_key = reference.unwrap(exported['wrapped_key'], password)
+        assert reference.decrypt_text(note_key, exported['encrypted_content']) == secret
+        assert exported['encrypted'] and exported['content'] == ''
+        assert records['Normal']['encrypted'] is False
+        assert 'This note is encrypted' in zipped.text('notes/markdown/Wi-Fi.md')
+        assert not any(secret.encode() in data for data in zipped.names.values())
+        assert assert_matches_schemas(zipped, 'notes') > 3
 
 
 class TestMarkdownFiles:

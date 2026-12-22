@@ -5,11 +5,16 @@ use it without importing each other."""
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 
 from ..models import Note
-from .errors import NoteLockedError, NoteTakenDownError
+from .errors import NoteEncryptedError, NoteLockedError, NoteTakenDownError
 
 IN_TRASH_MESSAGE = 'This note is in the Trash.'
 LOCKED_MESSAGE = 'This note is locked until its renewal is paid.'
 TAKEN_DOWN_MESSAGE = 'This note was taken down and can no longer be changed.'
+
+ENCRYPTED_TEXT_MESSAGE = (
+    'This note is encrypted: its text can only be changed on the website, after opening the note '
+    'with its password.'
+)
 
 
 def require_writable(note: Note) -> None:
@@ -22,3 +27,9 @@ def require_writable(note: Note) -> None:
         raise NoteTakenDownError(TAKEN_DOWN_MESSAGE)
     if note.is_locked:
         raise NoteLockedError(LOCKED_MESSAGE)
+
+
+def require_not_encrypted(note: Note, message: str = ENCRYPTED_TEXT_MESSAGE) -> None:
+    """Refuse what an encrypted note can't do: whatever the client, no readable text gets into it."""
+    if note.is_encrypted:
+        raise NoteEncryptedError(message)

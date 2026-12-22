@@ -45,10 +45,18 @@ def link_images(content: str, paths: Mapping[str, str], depth: int) -> str:
     return _REFERENCE.sub(replace, content)
 
 
+#: What the .md file of an encrypted note says: the site can't write its text.
+ENCRYPTED_TEXT = (
+    'This note is encrypted, so its text is not here. notes.json holds the encrypted text and its '
+    'key (`encrypted_content` and `wrapped_key`); open the note on the website with its password to '
+    'read it.\n'
+)
+
+
 def extra_files(context: registry.ExportContext) -> Iterator[registry.ExtraFile]:
     queryset = (
         Note.objects.filter(user=context.user)
-        .only('id', 'title', 'content', 'deleted_at')
+        .only('id', 'title', 'content', 'is_encrypted', 'deleted_at')
         .order_by('created_at', 'pk')
         .iterator(chunk_size=200)
     )
@@ -58,5 +66,8 @@ def extra_files(context: registry.ExportContext) -> Iterator[registry.ExtraFile]
         title = (note.title or '').replace('\n', ' ').strip() or NO_TITLE
         # One file in `folder`: a `/` in a title must not make folders, or the links' depth is off.
         path = f'{folder}/{title.translate(_SEPARATORS)}.md'
-        text = link_images(note.content, context.paths, path.count('/'))
+        if note.is_encrypted:
+            text = ENCRYPTED_TEXT
+        else:
+            text = link_images(note.content, context.paths, path.count('/'))
         yield registry.ExtraFile(path=path, chunks=text.encode())

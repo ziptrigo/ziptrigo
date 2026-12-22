@@ -1,0 +1,11 @@
+{% comment %} The closed state: asks for the password. Needs `what` ("note" or "version"). {% endcomment %}
+<form id="open-form" autocomplete="off" novalidate class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+    <p class="mb-4 text-sm text-gray-700 dark:text-gray-300">This {{ what }} is encrypted. Enter your password for the note. It is opened in your browser, and the password is never sent to us.</p>
+    {# Lets a password manager keep one entry per note, instead of offering to replace the one of your account. #}
+    <input type="text" autocomplete="username" value="Note: {{ note.title }}" readonly tabindex="-1" aria-hidden="true" class="sr-only">
+    {% include 'notes/encrypted/_password.html' with input_id='open-password' label='Your password for this note' only %}
+    <p data-errors role="alert" hidden class="mt-2 text-sm text-red-600 dark:text-red-400"></p>
+    <button type="submit" data-submit data-busy="Opening..." disabled class="mt-4 btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Open {{ what }}</button>
+    <details class="mt-4 text-sm text-gray-600 dark:text-gray-400"><summary class="cursor-pointer">Forgot the password?</summary>
+        <p class="mt-2">It can't be reset, by you or by us, so the text can't be recovered without it. If you no longer need the note, move it to the Trash.</p></details>
+</form>

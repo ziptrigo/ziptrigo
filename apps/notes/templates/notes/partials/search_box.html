@@ -5,7 +5,7 @@
     <div class="flex items-center gap-1">
         <input id="notes-search-q" type="search" name="q" maxlength="200" autocomplete="off" placeholder="Search notes"
                class="min-w-0 flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
-        {% include 'notes/partials/search_help.html' with help_id='side' %}
+        {% if not static_page %}{% include 'notes/partials/search_help.html' with help_id='side' %}{% endif %}
     </div>
     <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-gray-600 dark:text-gray-400">
         <label class="inline-flex items-center gap-1"><input type="checkbox" name="mode" value="regex" class="rounded border-gray-300 dark:border-gray-600 accent-sage-500"> Regex</label>

@@ -71,7 +71,7 @@ from ..models import DISPLAYABLE_TYPES, Note, NoteImage, NotesSettings, ShareLin
 from . import image_files, shrinking
 from .accounts import add_stored_bytes, get_account, is_frozen, lock_account, shrinks_new_images
 from .errors import ImageStorageError, StorageFrozenError, StorageNotConfiguredError
-from .guards import require_writable
+from .guards import require_not_encrypted, require_writable
 from .storage import (
     GET_URL_EXPIRES_SECONDS,
     PUT_URL_EXPIRES_SECONDS,
@@ -111,6 +111,8 @@ NOT_SAVED_MESSAGE = 'The image could not be saved; try again.'
 _MIB = 1024 * 1024
 #: Characters that would break the Markdown of a reference if they were part of its alt text.
 _ALT_BREAKERS = re.compile(r'[\[\]\\`<>]')
+
+NO_IMAGES_MESSAGE = "An encrypted note can't have images yet."
 
 
 def not_an_image_message(config: NotesSettings) -> str:
@@ -175,6 +177,7 @@ def check_can_add(note: Note) -> None:
     if not is_configured():
         raise StorageNotConfiguredError()
     require_writable(note)
+    require_not_encrypted(note, NO_IMAGES_MESSAGE)
     if is_frozen(note.user_id):
         raise StorageFrozenError()
 
@@ -233,6 +236,7 @@ def start_upload(
         lock_account(note.user_id)
         locked = Note.objects.select_for_update().get(pk=note.pk)
         require_writable(locked)
+        require_not_encrypted(locked, NO_IMAGES_MESSAGE)
         if is_frozen(locked.user_id):
             raise StorageFrozenError()
         if NoteImage.objects.filter(note=locked).count() >= config.max_images_per_note:

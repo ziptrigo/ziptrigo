@@ -1,3 +1,4 @@
+from .encrypted import encrypted_new, encrypted_password, encrypted_save, note_encrypt
 from .filters import (
     filter_counts_view,
     filter_delete,
@@ -55,6 +56,9 @@ from .tags import tag_delete, tag_edit, tag_reorder, tags_page
 
 __all__ = [
     'archived_page',
+    'encrypted_new',
+    'encrypted_password',
+    'encrypted_save',
     'filter_counts_view',
     'filter_delete',
     'filter_page',
@@ -71,6 +75,7 @@ __all__ = [
     'note_download',
     'note_duplicate',
     'note_edit',
+    'note_encrypt',
     'note_image',
     'note_image_cancel',
     'note_image_complete',

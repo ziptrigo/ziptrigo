@@ -62,6 +62,7 @@ from ..services import (
     trash,
     unarchive,
 )
+from ..services.guards import ENCRYPTED_TEXT_MESSAGE
 from ..services.notes import IN_TRASH_MESSAGE, LOCKED_MESSAGE, TAKEN_DOWN_MESSAGE
 from .common import (
     conflict_panel,
@@ -77,6 +78,7 @@ from .common import (
     render_page,
     validation_lines,
 )
+from .encrypted import encrypted_note_page
 from .images import image_rows, upload_context
 
 EDITOR_MSG = '#editor-msg'
@@ -129,8 +131,11 @@ def _note_context(request: AuthenticatedHttpRequest, note: Note) -> dict:
 @ensure_csrf_cookie
 def note_page(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpResponse:
     note = owned_note(request, note_id)
+    context = _note_context(request, note)
+    if note.is_encrypted:
+        return encrypted_note_page(request, note, context)
     nav = 'trash' if note.is_trashed else 'archived' if note.is_archived else 'notes'
-    return render_page(request, 'notes/note.html', _note_context(request, note), nav=nav)
+    return render_page(request, 'notes/note.html', context, nav=nav)
 
 
 @login_required
@@ -138,6 +143,11 @@ def note_page(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpResponse:
 def note_download(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpResponse:
     """The Markdown as an attachment named after the title (also for a locked or trashed note)."""
     note = owned_note(request, note_id)
+    if note.is_encrypted:
+        messages.error(
+            request, 'An encrypted note cannot be downloaded: open it and copy its text.'
+        )
+        return redirect(note_url(note))
     response = HttpResponse(note.content, content_type='text/markdown; charset=utf-8')
     response['Content-Disposition'] = f'attachment; filename="{slugify(note.title) or "note"}.md"'
     response['X-Content-Type-Options'] = 'nosniff'
@@ -301,6 +311,10 @@ def note_new(request: AuthenticatedHttpRequest) -> HttpResponse:
 def note_edit(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpResponse:
     """GET: the editor. POST: save the title and content, or answer the conflict panel."""
     note = owned_note(request, note_id)
+    if note.is_encrypted:  # edited on its own page, once opened with its password
+        if request.method == 'GET':
+            return redirect(note_url(note))
+        return refuse(request, ENCRYPTED_TEXT_MESSAGE, retarget=EDITOR_MSG, fallback=note_url(note))
     if request.method == 'GET':
         if note.is_read_only:
             messages.error(
