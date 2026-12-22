@@ -8,8 +8,17 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.billing.services import get_balance, spend_credits
 
-from ..models import TransferRecipient, TransferStatus
-from ..services.actions import RESEND_COOLDOWN
+from .. import services
+from ..models import (
+    BlockedSender,
+    BlockedSenderKind,
+    DownloadEvent,
+    Transfer,
+    TransferKind,
+    TransferRecipient,
+    TransferStatus,
+)
+from ..services.actions import RESEND_COOLDOWN, TransferHeldError
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
@@ -492,3 +501,152 @@ def test_download_log_is_bounded_and_does_not_n_plus_one(
     assert response.status_code == 200
     transfer = response.context['transfers'][0]
     assert len(transfer.recent_download_events) == 20
+
+
+class TestEditDetails:
+    def _post(self, client, transfer, data):
+        return client.post(
+            reverse('file_transfer:update-details', args=[transfer.id]), data, **HX_HEADERS
+        )
+
+    def test_a_refusal_goes_into_the_form_and_leaves_the_row(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'x' * 101, 'message': ''})
+
+        assert response['HX-Retarget'] == f'#details-msg-{draft_transfer.id}'
+        assert response['HX-Reswap'] == 'innerHTML'
+        content = response.content.decode()
+        assert 'data-field-error="title"' in content
+        assert f'id="transfer-row-{draft_transfer.id}"' not in content
+
+    def test_a_blocked_sender_is_refused(self, client, draft_transfer):
+        _active(draft_transfer, title='T', message='M')
+        BlockedSender.objects.create(
+            kind=BlockedSenderKind.EMAIL, value=draft_transfer.owner.email.lower()
+        )
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': 'N'})
+
+        assert response.status_code == 422
+        assert 'send transfers at this time' in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('T', 'M')
+
+    def test_a_hold_applied_after_the_checks_still_wins(self, draft_transfer):
+        _active(draft_transfer, title='T')
+        Transfer.objects.filter(pk=draft_transfer.pk).update(held_for_review_at=timezone.now())
+
+        with pytest.raises(TransferHeldError):
+            services.set_details(draft_transfer, title='N', message='')
+
+        draft_transfer.refresh_from_db()
+        assert draft_transfer.title == 'T'
+
+    def test_success_keeps_the_panel_and_the_download_log(self, client, draft_transfer):
+        _active(draft_transfer)
+        DownloadEvent.objects.create(transfer=draft_transfer, ip='203.0.113.9')
+        client.force_login(draft_transfer.owner)
+
+        content = self._post(client, draft_transfer, {'title': 'N', 'message': ''}).content.decode()
+
+        assert 'x-data="{ open: true }"' in content
+        assert 'autofocus' in content
+        assert '203.0.113.9' in content
+
+    def test_a_file_request_is_a_404(self, client, draft_transfer):
+        _active(draft_transfer, kind=TransferKind.REQUEST)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': ''})
+
+        assert response.status_code == 404
+
+    def test_row_offers_the_edit_form_prefilled(self, client, draft_transfer):
+        _active(draft_transfer, title='Old <title>', message='Old **message**')
+        client.force_login(draft_transfer.owner)
+
+        content = client.get(reverse('file_transfer:dashboard')).content.decode()
+
+        assert 'data-edit-details' in content
+        assert reverse('file_transfer:update-details', args=[draft_transfer.id]) in content
+        assert 'value="Old &lt;title&gt;"' in content
+        assert 'Old **message**</textarea>' in content
+
+    def test_saves_both_and_normalises_line_endings(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(
+            client, draft_transfer, {'title': '  New\u200b  title ', 'message': 'a\r\nb'}
+        )
+
+        assert response.status_code == 200
+        assert 'Title and message saved.' in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('New title', 'a\nb')
+
+    def test_both_can_be_cleared(self, client, draft_transfer):
+        _active(draft_transfer, title='T', message='M')
+        client.force_login(draft_transfer.owner)
+
+        assert self._post(client, draft_transfer, {'title': '', 'message': ''}).status_code == 200
+
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('', '')
+
+    @pytest.mark.parametrize(
+        'data, error',
+        [
+            ({'title': 'x' * 101, 'message': ''}, 'Keep the title to 100 characters or fewer.'),
+            ({'title': '', 'message': 'x' * 2001}, 'Message must be at most 2000 characters.'),
+            ({'title': 'x'}, 'Send both the title and the message.'),
+        ],
+    )
+    def test_refusals_change_nothing(self, client, draft_transfer, data, error):
+        _active(draft_transfer, title='T', message='M')
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, data)
+
+        assert response.status_code == 422
+        assert error in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('T', 'M')
+
+    @pytest.mark.parametrize(
+        'overrides',
+        [{'held_for_review_at': timezone.now()}, {'status': TransferStatus.DELETED}],
+    )
+    def test_refused_when_held_or_ended(self, client, draft_transfer, overrides):
+        _active(draft_transfer, title='T')
+        for key, value in overrides.items():
+            setattr(draft_transfer, key, value)
+        draft_transfer.save()
+        client.force_login(draft_transfer.owner)
+
+        assert self._post(client, draft_transfer, {'title': 'N', 'message': ''}).status_code == 422
+
+        draft_transfer.refresh_from_db()
+        assert draft_transfer.title == 'T'
+
+    def test_another_users_transfer_is_a_404(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(UserFactory())
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': ''})
+
+        assert response.status_code == 404
+
+
+@pytest.mark.parametrize('kind', [TransferKind.SEND, TransferKind.REQUEST])
+def test_row_password_field_has_a_show_toggle(client, draft_transfer, kind):
+    _active(draft_transfer, kind=kind)
+    client.force_login(draft_transfer.owner)
+
+    content = client.get(f'{reverse("file_transfer:dashboard")}?kind={kind}').content.decode()
+
+    assert f'id="password-{draft_transfer.id}"' in content
+    assert 'aria-label="Show password"' in content

@@ -14,7 +14,7 @@ from django.utils.safestring import SafeString, mark_safe
 from apps.core.markdown import render
 
 from ..models import Transfer, UploadAudience
-from ..services.limits import MAX_MESSAGE_LENGTH
+from ..services.limits import MAX_MESSAGE_LENGTH, TITLE_MAX_LENGTH
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,12 @@ def gb_input(num_bytes: int | None) -> str:
 def message_max_length() -> int:
     """The most characters a message holds, for the `maxlength` of a hand-built message box."""
     return MAX_MESSAGE_LENGTH
+
+
+@register.simple_tag
+def title_max_length() -> int:
+    """The most characters a title holds, for the `maxlength` of a hand-built title box."""
+    return TITLE_MAX_LENGTH
 
 
 @register.simple_tag

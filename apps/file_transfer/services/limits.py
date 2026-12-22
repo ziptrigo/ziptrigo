@@ -10,6 +10,7 @@ import unicodedata
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.template.defaultfilters import filesizeformat
+from django.utils.text import normalize_newlines
 
 from ..models import FileTransferSettings, Transfer, TransferFile
 
@@ -35,6 +36,15 @@ def _count_text(count: int, noun: str) -> str:
 def validate_message(message: str) -> None:
     if len(message) > MAX_MESSAGE_LENGTH:
         raise ValidationError(f'Message must be at most {MAX_MESSAGE_LENGTH} characters.')
+
+
+def clean_message(message: str) -> str:
+    """A message as it is stored: line endings as `\\n` (a plain form post or an API client sends
+    `\\r\\n`, which would otherwise count each break twice), judged by `validate_message`. The one
+    rule for sends, requests, edits and the preview."""
+    message = normalize_newlines(message)
+    validate_message(message)
+    return message
 
 
 def clean_title(raw: object) -> str:

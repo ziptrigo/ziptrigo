@@ -43,6 +43,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
   suspension (FT-54 to FT-63);
 - the transfers, requests and download log in "Download your data" (metadata only, no files: FT-74);
 - the sender **viewing the recipients' page** from the dashboard and the sent page, uncounted (issue #437: FT-75);
+- **editing** a sent transfer's title and message, and the password box's show / hide eye (FT-76);
 - access control (logged out, another user's transfer), phone width and dark mode.
 
 Out of scope here (see the end of the file): rate limits, the admin moderation tools (takedown,
@@ -1444,6 +1445,26 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 5 | In the owner's window **Disable** a (new) transfer from the dashboard and reload its page `/t/<slug>/`. | The "This transfer is no longer available" page, status 404, with the banner "This transfer is disabled, so the link shows this page to everyone. Only you see this note." and **Back to your transfers**. The Visitor window shows the same page **without** the banner and without any reason. |
 | 6 | Send a new file (FT-03 to FT-05) and look at the **Your transfer is on its way** page. | Under the link box: **View the page your recipients see** (new tab, same page as step 2). |
 | 7 | **Request files** (FT-54): look at the request's row. | It has **View page** too; opening it shows the request's own page as before (no banner). |
+
+### FT-76 Editing a sent transfer's title and message, and showing a typed password
+
+**Purpose:** the sender can change the title and message of a transfer already sent, and can check a password as they type it, both under **Manage** on the dashboard.
+**Preconditions:** signed in as `qa.user@example.com` with credits; a Visitor window with no session; an active send with a title, a message, one recipient and no password.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/transfer/` > **Manage** on the row. Type `secret1` in **Password**, then click the eye at the right of the box, then click it again. | The box shows dots, then `secret1` (the button reads "Hide password" and shows a crossed eye), then dots again. Nothing is saved. A transfer that already has a password shows an **empty** box: the saved one can't be shown. |
+| 2 | On the Requests tab, **Manage** a request > **Settings**: do step 1 on its **Password** box. | The same eye and behaviour. |
+| 3 | Back on the send, click **Edit title & message**. | A form with **Title (optional)** (focused, holding the current title) and **Message (optional)** with the Write / Preview switch (FT-73), "The download page shows the change at once. Nobody is emailed again.", **Save changes** and **Cancel**. |
+| 4 | Change both, click **Cancel**, then **Edit title & message** again. Change the title and press Escape, then open it again. | Both times the form holds the saved values; nothing changed. |
+| 5 | Title `Renamed <b>x</b>`, message `Now **updated**`, **Save changes**. | The row returns with "Title and message saved.", named **Renamed <b>x</b>** (plain text), with **Manage** still open, the focus on **Edit title & message** and the download log (if any) still listed. |
+| 6 | Open the download link in the Visitor window. | The heading is **Renamed <b>x</b>** and the message shows "updated" in bold. |
+| 7 | `/__e2e__/mail/?to=<the recipient>`. | No new email since the send. |
+| 8 | Clear both boxes and **Save changes**. | The row is named by its first file again; the download page has no message. |
+| 9 | Remove the title box's `maxlength` in the page inspector, type 101 characters and some message, **Save changes**. | The form stays open with what was typed, a red box "Title: Keep the title to 100 characters or fewer." and the same message under **Title**; nothing changed. **Cancel** and open again: the saved values, no red box. |
+| 10 | Disable the transfer, then edit its title. | Saved (a disabled transfer can be edited). A transfer on hold for abuse review, or ended, has no **Manage** button. |
+| 11 | With the form open, hold the transfer from another window (ADM-24), then **Save changes**. | The row is redrawn with "This transfer is on hold pending review and cannot be changed right now." and no **Manage**; nothing changed. |
+| 12 | With the sender on the block list (ADM-25), edit the title of an active send, and the title of a request in its **Settings**. | "Sorry, you can't send transfers at this time" both times; nothing changed. Saving the request's settings with its title and message untouched works. |
 
 ## Out of scope
 

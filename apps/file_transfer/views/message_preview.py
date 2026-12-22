@@ -28,7 +28,7 @@ def _validate(message: str) -> str:
     """The message as the send and request forms read it (stripped, as stored), refused with the
     service's own wording over the limit, so the preview never renders more than a transfer holds."""
     message = message.strip()
-    limits.validate_message(message)
+    limits.clean_message(message)
     return message
 
 

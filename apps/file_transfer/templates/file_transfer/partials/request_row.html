@@ -232,11 +232,10 @@
                         {% include 'core/components/date_picker.html' with name='expiry_date' value=transfer.expires_at|date:'Y-m-d' min=today_iso %}
                     </div>
                 </div>
-                <label class="block text-xs text-gray-500 dark:text-gray-400">
-                    Password ({% if transfer.password_hash %}set{% else %}none{% endif %}; leave blank to keep it unchanged)
-                    <input type="password" name="password"
-                           class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600">
-                </label>
+                <div class="text-xs text-gray-500 dark:text-gray-400">
+                    <label for="password-{{ transfer.id }}" class="block mb-1">Password ({% if transfer.password_hash %}set{% else %}none{% endif %}; leave blank to keep it unchanged)</label>
+                    {% include 'file_transfer/partials/password_field.html' with field=None uid=transfer.id %}
+                </div>
                 <label class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                     <input type="checkbox" name="remove_password" value="true">
                     Remove password

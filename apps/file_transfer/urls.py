@@ -47,6 +47,7 @@ urlpatterns = [
     path('<uuid:transfer_id>/reenable/', views.reenable, name='reenable'),
     path('<uuid:transfer_id>/delete/', views.delete_now, name='delete'),
     path('<uuid:transfer_id>/settings/', views.update_settings, name='update-settings'),
+    path('<uuid:transfer_id>/details/', views.update_details, name='update-details'),
     path('<uuid:transfer_id>/recipients/', views.add_recipients, name='add-recipients'),
     path(
         '<uuid:transfer_id>/recipients/<uuid:recipient_id>/resend/',

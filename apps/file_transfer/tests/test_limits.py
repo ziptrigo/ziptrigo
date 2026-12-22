@@ -3,6 +3,7 @@ import base64
 import pytest
 from django.core.exceptions import ValidationError
 
+from ..forms import SendOptionsForm
 from ..models import TransferFile
 from ..services import limits
 
@@ -121,3 +122,16 @@ def test_validate_checksum_sha256_rejects_wrong_length():
 def test_validate_checksum_sha256_rejects_non_base64():
     with pytest.raises(ValidationError):
         limits.validate_checksum_sha256('not base64!!')
+
+
+def test_clean_message_counts_a_line_break_once():
+    message = '\r\n'.join(['a'] * 1000)
+
+    assert limits.clean_message(message) == '\n'.join(['a'] * 1000)
+
+
+def test_send_form_counts_a_line_break_once():
+    form = SendOptionsForm({'message': '\r\n'.join(['a'] * 1000), 'expiry_choice': 'none'})
+
+    assert form.is_valid(), form.errors
+    assert '\r' not in form.cleaned_data['message']

@@ -1,0 +1,4 @@
+{% load field_errors %}<div role="alert" class="rounded-xl px-3 py-2 text-sm bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100">
+    {% for line in errors %}<p>{{ line }}</p>{% endfor %}
+</div>
+{% field_errors errors %}

@@ -50,6 +50,20 @@ class TransferSettingsActionForm(ExpiryActionForm, MaxDownloadsActionForm, Passw
     together, one submit. A blank password removes it (see `PasswordActionForm`)."""
 
 
+class TransferDetailsForm(StyledFormMixin, forms.Form):
+    """A sent transfer's title and message. No lengths here: `services.set_details` judges them
+    (after cleaning). Both fields must be posted, so a partial request can't blank the other."""
+
+    title = forms.CharField(required=False)
+    message = forms.CharField(required=False)
+
+    def clean(self):
+        cleaned = super().clean()
+        if any(name not in self.data for name in self.fields):
+            raise forms.ValidationError('Send both the title and the message.')
+        return cleaned
+
+
 class AddRecipientsForm(StyledFormMixin, forms.Form):
     recipients = forms.CharField(
         widget=forms.Textarea(attrs={'rows': 3}),

@@ -39,7 +39,7 @@ def validate_send_options(options: SendOptions, settings_row: FileTransferSettin
     (those are checked separately, since the view surfaces them differently). Returns the
     deduplicated recipient list, which may be empty."""
     limits.clean_title(options.title)
-    limits.validate_message(options.message)
+    limits.clean_message(options.message)
     # Recipients are optional (issue #310): with none, nobody is emailed and the sender shares
     # the link themselves. (An anonymous send still needs one: `services.anonymous`.)
     recipients = limits.validate_recipients(options.recipients, settings_row)
@@ -92,7 +92,7 @@ def finalize_send(transfer: Transfer, options: SendOptions, *, ip: str | None = 
             )
 
         locked.title = limits.clean_title(options.title)
-        locked.message = options.message
+        locked.message = limits.clean_message(options.message)
         locked.expires_at = resolve_expiry(options.expiry_choice, options.expiry_date)
         locked.max_downloads = options.max_downloads
         locked.password_hash = hash_password(options.password) if options.password else ''

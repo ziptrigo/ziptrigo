@@ -11,6 +11,7 @@ from ..services.anonymous import AnonymousSendOptions
 from ..services.expiry_choices import anonymous_expiry_choices
 from ..services.limits import MAX_MESSAGE_LENGTH, TITLE_MAX_LENGTH
 from ._emails import parse_email_list
+from ._message import MessageField
 from ._styling import StyledFormMixin
 
 
@@ -28,7 +29,7 @@ class AnonymousSendOptionsForm(StyledFormMixin, forms.Form):
         widget=forms.TextInput(attrs={'maxlength': str(TITLE_MAX_LENGTH)}),
         help_text='Optional. Shown on the download page.',
     )
-    message = forms.CharField(
+    message = MessageField(
         required=False,
         max_length=MAX_MESSAGE_LENGTH,
         widget=forms.Textarea(attrs={'rows': 4}),

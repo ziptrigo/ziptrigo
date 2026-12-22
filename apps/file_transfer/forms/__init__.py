@@ -6,6 +6,7 @@ from .dashboard_actions import (
     ExpiryActionForm,
     MaxDownloadsActionForm,
     PasswordActionForm,
+    TransferDetailsForm,
     TransferSettingsActionForm,
 )
 from .download import DownloadPasswordForm
@@ -25,6 +26,7 @@ __all__ = [
     'PasswordActionForm',
     'RequestSettingsForm',
     'SendOptionsForm',
+    'TransferDetailsForm',
     'TransferSettingsActionForm',
     'add_service_errors',
 ]

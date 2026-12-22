@@ -411,7 +411,7 @@ settings' auto-hold threshold is 0 (ADM-19).
 |---|---|---|
 | 1 | Session B: on T1's download page click "Report this transfer", choose Reason "Phishing or spam", Details `ADM report <rand>`, "Your email (optional)" `qa.adm.reporter@example.com`; click "Submit report". | "Thank you, your report has been submitted." |
 | 2 | Session A: go to `/admin/file_transfer/abusereport/`. | The report is listed: Transfer (T1's id, as a link), Reason "Phishing or spam", Status "Pending", Reporter email `qa.adm.reporter@example.com`, Reporter ip `127.0.0.1` (or `::1`), Created at. No "Add" button. Filters status / reason / created at, a date drill-down. |
-| 3 | Open the report. | Read-only view (title starts "View abuse report") with all fields, including Details `ADM report <rand>`; no Save or Delete. |
+| 3 | Open the report. | Read-only view (title starts "View abuse report") with all fields, including Details `ADM report <rand>` and "Transfer title" / "Transfer message" as they were when it was reported (they keep that text after the sender edits the transfer, FT-76); no Save or Delete. |
 | 4 | Back on the list, click the Transfer link. | Opens T1's read-only transfer view. Go back. |
 | 5 | Open the action menu. | "Dismiss selected report(s)", "Take down the reported transfer(s)", "Block the reported transfer(s)'s sender(s)" (and no "Delete selected"). |
 | 6 | Click "Go" with an action chosen but no row ticked. | Django's "Items must be selected in order to perform actions on them. No items have been changed." |
