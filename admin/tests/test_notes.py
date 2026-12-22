@@ -996,6 +996,14 @@ def test_links_says_which_ask_for_a_password(api):
     assert 'Password' in output and 'yes' in output
 
 
+def test_links_of_an_encrypted_note_say_what_the_last_opening_does():
+    limited = {**LINK, 'max_views': 1, 'view_count': 0, 'deletes_note': True}
+    used = {**limited, 'active': False, 'view_count': 1}
+    assert notes._link_state(limited) == 'active, then deletes the note'
+    assert notes._link_state(used) == 'used up'
+    assert notes._link_state({**used, 'max_views': None}) == 'expired'
+
+
 def test_links_with_none(api):
     api.on('get', f'{NOTE_PATH}/links', FakeResponse(200, []))
 

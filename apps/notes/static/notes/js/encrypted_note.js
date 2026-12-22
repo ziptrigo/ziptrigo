@@ -202,6 +202,9 @@
             'cancel-password'() { forget(passwordForm); showText(); },
             share() {
                 status.textContent = '';
+                // Nothing chosen for the last link carries over, "Delete the note too" least of all.
+                shareForm.reset();
+                byId('share-views').dispatchEvent(new Event('change'));
                 forget(shareForm);
                 shareForm.querySelector('[data-generate]').click();
                 show('share');

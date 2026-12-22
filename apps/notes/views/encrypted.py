@@ -19,6 +19,7 @@ runs on them. So there is no htmx here: the script talks JSON to the POST views.
 """
 
 import json
+import re
 from typing import Any
 from uuid import UUID
 
@@ -59,6 +60,7 @@ from .common import owned_note, render_page, validation_lines
 
 LAYOUT = {'static_page': True}
 UNREADABLE = 'The request could not be read. Reload the page and try again.'
+_UNSTORABLE = re.compile('[\x00\ud800-\udfff]')
 
 
 def _nav(note: Note) -> str:
@@ -72,7 +74,7 @@ def _body(request: AuthenticatedHttpRequest) -> dict[str, Any]:
     """The JSON object posted, or a `ValidationError`. What was sent is never repeated or logged."""
     try:
         data = json.loads(request.body)
-    except ValueError:
+    except ValueError, RecursionError:
         data = None
     if not isinstance(data, dict):
         raise ValidationError(UNREADABLE)
@@ -80,8 +82,10 @@ def _body(request: AuthenticatedHttpRequest) -> dict[str, Any]:
 
 
 def _text(data: dict[str, Any], name: str) -> str:
+    """A text of the body. JSON can carry what no form sends and the database refuses: a NUL, or
+    half of a surrogate pair."""
     value = data.get(name, '')
-    if not isinstance(value, str):
+    if not isinstance(value, str) or _UNSTORABLE.search(value):
         raise ValidationError(UNREADABLE)
     return value
 

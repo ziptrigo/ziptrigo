@@ -955,9 +955,9 @@ image (NOTES-35); Visitor (no session) in a private window.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | In `Office Wi-Fi`, opened: **Change password**, a wrong current one, a generated new one, tick the box, **Change password**. | "The current password is not right."; nothing changes. |
+| 1 | In `Office Wi-Fi`, opened: **Change password**, a wrong current one, a generated new one, tick the box, **Change password**. | The form says that a new password does not stop someone who could already open the note, and what to do then. "The current password is not right."; nothing changes. |
 | 2 | The right current one. | "Password changed. Use the new one from now on." Reload: the old password no longer opens it, the new one does, and also the versions in **History**. |
-| 3 | `Harbor plans`: **Encrypt**. | `Encrypt "Harbor plans"?` with "1 earlier version is deleted", "1 share link stops working", and what happens to Markdown, search and old backups. **Cancel** changes nothing. |
+| 3 | `Harbor plans`: **Encrypt**. | `Encrypt "Harbor plans"?` with "1 earlier version is deleted", "1 share link stops working", and what happens to Markdown, search and old backups. With an unexpired data export made after the note, also "1 data export you asked for earlier still holds the readable text" with a link to **your data exports**. **Cancel** changes nothing. |
 | 4 | **Encrypt**, record the password, tick the box; in another tab edit and save the note; then **Encrypt note**. | "This note was changed after you opened this page, so nothing was encrypted. ..." |
 | 5 | Reload and do it again. | "Note encrypted. From now on it opens only with its password." It opens to the exact text, Markdown marks included; **History** has one version. |
 | 6 | Visitor: `LINK_E`. | The neutral **This note isn't available** page. |
@@ -1010,8 +1010,8 @@ image (NOTES-35); Visitor (no session) in a private window.
 | 3 | **Revoke...**, **Revoke this link**. | "Link revoked."; the visitor gets the neutral page. |
 | 4 | Make a link; `python tests_e2e/ai/manage.py shell -c "from django.utils import timezone; from apps.notes.models import *; l=ShareLink.objects.latest('created_at'); l.expires_at=timezone.now(); l.save(); from apps.notes.jobs import erase_link_keys; erase_link_keys(); print([(x.wrapped_key, x.access_hash) for x in ShareLink.objects.filter(note=l.note)])"` | Every link prints `(None, '')`; the last one is **Expired** in the list and the neutral page for the visitor. |
 | 5 | Open the page of a link that opens once in two private windows, enter the password in both, submit both. | One shows the note; the other goes to the neutral page. |
-| 6 | An encrypted note `Burn me`: share it with "Delete the note too"; the visitor opens it. | The text and "The note itself has been deleted."; for the owner `Burn me` is in neither Notes nor the Trash. |
-| 7 | `GET` and `PATCH /api/notes/notes/<id>/links[/<link>]` for a link of `Office Wi-Fi`, then `DELETE` it. | It is listed with `password_protected: true` and no key; changing it is a 409; deleting it revokes it (204). |
+| 6 | An encrypted note `Burn me`: share it with "Delete the note too", **Done**, **Share** again, **Cancel**; then the visitor opens the link. | The second time the form is back to "Once" and "The link stops working". The text and "The note itself has been deleted."; for the owner `Burn me` is in neither Notes nor the Trash. |
+| 7 | `GET` and `PATCH /api/notes/notes/<id>/links[/<link>]` for a link of `Office Wi-Fi`, then `DELETE` it. | It is listed with `password_protected: true`, `max_views`, `view_count`, `last_viewed_at` and `deletes_note`, and no key; changing it is a 409; deleting it revokes it (204). |
 
 ### NOTES-52 Encrypted notes in "Download your data"
 

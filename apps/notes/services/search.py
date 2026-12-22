@@ -67,7 +67,7 @@ from apps.core.search import (
 
 from ..limits import PAGE_SIZE
 from ..models import Note
-from .lists import order_notes
+from .lists import ENCRYPTED_COLUMNS, order_notes
 
 __all__ = [
     'EMPTY_MESSAGE',
@@ -253,7 +253,7 @@ def paginate(
     is applied to the page's notes only, keeping the page's order."""
     guard = search_guard() if query is not None else nullcontext()
     with guard:
-        page_obj = Paginator(queryset, PAGE_SIZE).get_page(page)
+        page_obj = Paginator(queryset.defer(*ENCRYPTED_COLUMNS), PAGE_SIZE).get_page(page)
         notes = list(page_obj.object_list)
     if decorate is not None and notes:
         loaded = {

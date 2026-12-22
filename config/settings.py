@@ -642,8 +642,8 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # `POST /api/notes/shared/<code>/duplicate`), Short URLs' `SU_PASSWORD_*` split and for the same
     # reason: `NOTES_PASSWORD_IP` is strict and counts every attempt; `NOTES_PASSWORD_LINK` is a
     # looser ceiling per link, across every IP, that counts only *wrong* passwords (peeked before
-    # the attempt, hit after it fails), so someone who merely has the link can't lock the real
-    # recipients out.
+    # the attempt, hit after it fails): one address can't use it up alone. Several can, and then the
+    # right password waits too (at most the ten minutes): the price of bounding a spread-out guess.
     'NOTES_PASSWORD_IP': (15, 10 * 60),
     'NOTES_PASSWORD_LINK': (30, 10 * 60),
     # Abuse reports on a shared note (`/n/<code>/report`), the same split as Short URLs'

@@ -10,8 +10,9 @@ The policy, and why:
 - `script-src 'self'`: only files of this site, no inline script and no `eval`. `style-src 'self'`: the
   same for styles, so a `style="..."` attribute is refused too (use a class, or `hidden`).
 - `img-src 'self' data:`: the icons drawn in `core/css/site.css` are `data:` images.
-- `connect-src 'self'`, `form-action 'self'`: even a script that did run could not send anything to
-  another site. `base-uri 'none'` keeps an injected `<base>` from redirecting the relative addresses.
+- `connect-src 'self'`, `form-action 'self'`: no request and no form goes to another site. That is a
+  second line only: a script that did run could still leave for an address with a secret in it, which
+  no policy stops. What counts is that no foreign script runs. `base-uri 'none'` keeps an injected `<base>` from redirecting the relative addresses.
 - `frame-ancestors 'none'`: no other page can put this one in a frame and listen or draw over it.
 - Trusted Types with no policy allowed: `innerHTML` and the like throw, so decrypted text can only be
   shown as text (`textContent`). Browsers without it ignore the line.

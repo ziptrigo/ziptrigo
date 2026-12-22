@@ -101,5 +101,11 @@ def record(
 
 
 def list_versions(note: Note) -> QuerySet:
-    """The note's versions, newest first, with their editors loaded."""
-    return NoteVersion.objects.filter(note=note).select_related('editor').order_by('-number')
+    """The note's versions, newest first, with their editors loaded and their texts not: a history
+    doesn't show them, and there can be 50 of up to 200 KB."""
+    return (
+        NoteVersion.objects.filter(note=note)
+        .select_related('editor')
+        .defer('content', 'encrypted_content')
+        .order_by('-number')
+    )

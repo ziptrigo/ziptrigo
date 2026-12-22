@@ -376,6 +376,8 @@ class TestOtherClients:
         (item,) = get(client, path, auth).json()
         assert item['password_protected'] and item['active']
         assert not {'wrapped_key', 'access_hash'} & set(item)
+        assert (item['max_views'], item['view_count'], item['deletes_note']) == (1, 0, False)
+        assert item['last_viewed_at'] is None
         for change in ({'mode': 'edit'}, {'password': 'x'}, {'label': 'New'}):
             assert patch(client, f'{path}/{link.pk}', auth, change).status_code == 409
         assert delete(client, f'{path}/{link.pk}', auth).status_code == 204

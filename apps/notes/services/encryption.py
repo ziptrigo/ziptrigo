@@ -11,7 +11,10 @@ from dataclasses import dataclass
 
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
+
+from apps.core.models import AccountExport, ExportStatus
 
 from ..models import Note, NoteImage, NoteVersion, ShareLink
 from . import envelopes, links, versions
@@ -27,11 +30,14 @@ NOT_ENCRYPTED_MESSAGE = 'This note is not encrypted.'
 @dataclass(frozen=True)
 class Consequences:
     """What encrypting a note takes away, for the page that asks: earlier versions (they hold
-    readable text), working share links, and the images that have to go first."""
+    readable text), working share links, and the images that have to go first. `exports` is what
+    stays: the "Download your data" zips that hold the readable note (they always have every
+    note's text), which the owner has to delete themselves."""
 
     versions: int
     links: int
     images: int
+    exports: int
 
 
 def consequences(note: Note) -> Consequences:
@@ -40,6 +46,12 @@ def consequences(note: Note) -> Consequences:
         versions=max(NoteVersion.objects.filter(note=note).count() - 1, 0),
         links=links.active_links(note).count(),
         images=NoteImage.objects.filter(note=note).count(),
+        exports=AccountExport.objects.filter(
+            # One finished before the note existed can't hold it.
+            Q(status=ExportStatus.BUILDING)
+            | Q(status=ExportStatus.READY, ready_at__gte=note.created_at),
+            user=note.user_id,
+        ).count(),
     )
 
 
@@ -65,8 +77,8 @@ def encrypt_note(note: Note, encryption: envelopes.Encryption, *, base_version: 
     everything that held it: the search copy is emptied, **every version is deleted** and every
     share link revoked. `base_version` is the version the browser encrypted; another one stored
     is a `NoteConflictError` and nothing changes, so an edit made meanwhile is never lost.
-    (Backups made before, and copies other people made of a shared note, still hold the text: the
-    page says so.)
+    (Backups and data exports made before, and copies other people made of a shared note, still
+    hold the text: the page says so.)
 
     Raises:
         ValidationError: the note is read-only, already encrypted or has images.
@@ -115,7 +127,11 @@ def check_password_change(note: Note) -> None:
 def change_password(note: Note, key: dict) -> Note:
     """Store the note's key wrapped with a new password (`key` as `envelopes.clean_key` returned
     it). The text and its versions aren't touched: the key inside is the same. It is not an edit,
-    so neither the version nor `updated_at` moves."""
+    so neither the version nor `updated_at` moves.
+
+    **So a new password doesn't shut out someone who already had the key** (from the old password
+    or a share link) and who gets a copy of the database later; the page says so. A new key would,
+    but every version would have to be encrypted again and every share link would stop working."""
     get_account(note.user)
     with transaction.atomic():
         lock_account(note.user_id)

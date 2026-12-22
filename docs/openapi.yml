@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.11.0
+  version: 3.12.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -6993,7 +6993,9 @@ paths:
 
         Trash is a 400, a locked one a 402 and one taken down a 409; tags alone are changed the same
 
-        way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400).'
+        way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit
+
+        `null` clears `content` and `tags`; a `title` cannot be empty (a 400).'
       tags:
       - Notes
       requestBody:
@@ -18084,7 +18086,14 @@ components:
 
         `password_protected` says whether visitors have to enter a password first (the password itself is
 
-        never returned: only a hash is kept).'
+        never returned: only a hash is kept).
+
+
+        The last four are about a link of an **encrypted** note: it stops working once it was opened
+
+        `max_views` times (`null`: no limit), and with `deletes_note` the last opening also deletes the
+
+        note for good. `view_count` stays 0 for the links of other notes, whose visits aren''t counted.'
       properties:
         id:
           format: uuid
@@ -18130,6 +18139,23 @@ components:
             type: string
           - type: 'null'
           title: Last Edited At
+        max_views:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Max Views
+        view_count:
+          title: View Count
+          type: integer
+        last_viewed_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Last Viewed At
+        deletes_note:
+          title: Deletes Note
+          type: boolean
       required:
       - id
       - url
@@ -18141,6 +18167,10 @@ components:
       - active
       - created_at
       - last_edited_at
+      - max_views
+      - view_count
+      - last_viewed_at
+      - deletes_note
       title: NoteLinkSchema
       type: object
     NoteLinkCreateSchema:

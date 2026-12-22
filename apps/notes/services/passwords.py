@@ -56,7 +56,8 @@ def try_password(request, link: ShareLink, raw: str) -> tuple[bool, RateLimitRes
 
     `NOTES_PASSWORD_IP` is strict and counts every attempt; `NOTES_PASSWORD_LINK` is looser, spans
     every address and counts only *wrong* passwords (peeked before the attempt, hit after it
-    fails), so someone who merely has the link can't lock the real recipients out. Shared by the
+    fails). Accepted: someone who has the link and guesses from several addresses can use that up,
+    and then the right password has to wait too, for at most ten minutes. Shared by the
     website and the JWT API, so one surface can't double the other's budget."""
     return attempt(request, link, lambda: check_password(link, raw))
 

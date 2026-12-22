@@ -223,7 +223,8 @@ def update_note(request, note_id: UUID, payload: NoteUpdateSchema):
     current version, title and content (nothing is written), so the client can merge and send
     again. A change that leaves the title and content as they are is not a save. A note in the
     Trash is a 400, a locked one a 402 and one taken down a 409; tags alone are changed the same
-    way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit `null` clears `content` and `tags`; a `title` cannot be empty (a 400)."""
+    way. An encrypted note takes a new `title` and `tags` but no `content` (a 409). An explicit
+    `null` clears `content` and `tags`; a `title` cannot be empty (a 400)."""
     note = owned_note(request, note_id)
     changes = payload.model_dump(exclude_unset=True)
     has_text = 'title' in changes or 'content' in changes

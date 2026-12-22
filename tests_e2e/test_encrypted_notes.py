@@ -362,6 +362,9 @@ def test_sharing_by_link(watched: Watched, browser: Browser, receipts_server: Re
         open_note(page, OLD_PASSWORD)
         second = make_link(page, LINK_PASSWORD, views='')
         page.click('[data-action="shared-done"]')
+        page.click('[data-action="share"]')
+        expect(page.locator('#share-after')).to_be_visible()  # "No limit" was the last link's
+        page.click('[data-action="cancel-share"]')
         page.locator('#links summary').first.click()
         page.locator('#links button:has-text("Revoke this link")').first.click()
         expect(page.get_by_text('Link revoked.')).to_be_visible()
@@ -371,6 +374,12 @@ def test_sharing_by_link(watched: Watched, browser: Browser, receipts_server: Re
         # The last opening can take the note with it.
         open_note(page, OLD_PASSWORD)
         third = make_link(page, LINK_PASSWORD, delete=True)
+        # That choice is not kept for the next link.
+        page.click('[data-action="shared-done"]')
+        page.click('[data-action="share"]')
+        expect(page.locator('#share-after-link')).to_be_checked()
+        assert page.input_value('#share-views') == '1' and page.input_value('#share-expiry') == '7'
+        page.click('[data-action="cancel-share"]')
         guest.goto(third)
         open_note(guest, LINK_PASSWORD)
         expect(guest.locator('#note-text')).to_have_text(SECRET)

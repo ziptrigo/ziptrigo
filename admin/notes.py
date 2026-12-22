@@ -1184,7 +1184,11 @@ def _expiry(value: str) -> str:
 def _link_state(link: dict) -> str:
     if link['revoked_at']:
         return 'revoked'
-    return 'active' if link['active'] else 'expired'
+    if link['active']:
+        return 'active, then deletes the note' if link.get('deletes_note') else 'active'
+    # Only a link of an encrypted note has a limit on how often it is opened.
+    used_up = link.get('max_views') and link['view_count'] >= link['max_views']
+    return 'used up' if used_up else 'expired'
 
 
 @app.command(name='links')

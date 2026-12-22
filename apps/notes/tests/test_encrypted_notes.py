@@ -5,6 +5,7 @@ is `test_note_crypto.py` and `tests_e2e/test_encrypted_notes.py`."""
 import copy
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.billing.services import get_balance
+from apps.core.models import AccountExport
 from apps.core.secure_page import CONTENT_SECURITY_POLICY
 
 from ..models import Note, NoteImage, NoteVersion
@@ -283,7 +285,7 @@ class TestEncryptingANote:
         )
         link = make_link(note)
         assert SECRET in everything_stored() and SECRET.lower().split()[1] in everything_stored()
-        assert encryption.consequences(note) == encryption.Consequences(1, 1, 0)
+        assert encryption.consequences(note) == encryption.Consequences(1, 1, 0, 0)
 
         encrypted = self.encrypt(note)
 
@@ -367,9 +369,38 @@ class TestPages:
         make_link(note)
         html = web.get(reverse('notes:encrypt', args=[note.pk])).content.decode()
         assert '1 earlier version is deleted' in html and '1 share link stops working' in html
+        assert 'old-exports' not in html
         make_image(note)
         html = web.get(reverse('notes:encrypt', args=[note.pk])).content.decode()
         assert 'Remove its 1 image first' in html and 'Encrypt note</button>' not in html
+
+    def test_it_says_which_data_exports_still_hold_the_text(self, web, funded_user, other_user):
+        note = create_note(funded_user, title='Plan', content='one')
+        before, now = note.created_at - timedelta(minutes=1), timezone.now()
+        for user, status, ready_at in (
+            (funded_user, 'ready', before),  # finished before the note existed
+            (funded_user, 'expired', now),
+            (other_user, 'ready', now),
+        ):
+            AccountExport.objects.create(user=user, status=status, ready_at=ready_at)
+        assert encryption.consequences(note).exports == 0
+        AccountExport.objects.create(user=funded_user, status='ready', ready_at=now)
+        html = web.get(reverse('notes:encrypt', args=[note.pk])).content.decode()
+        assert '1 data export you asked for earlier still holds the readable text' in html
+        assert f'href="{reverse("core:account-exports")}"' in html
+        AccountExport.objects.create(user=funded_user, status='building')
+        assert encryption.consequences(note).exports == 2
+
+    @pytest.mark.parametrize('name', ['list', 'search', 'history'])
+    def test_no_list_loads_what_is_encrypted(self, web, funded_user, name):
+        note = make_encrypted(funded_user)
+        address = reverse(f'notes:{name}', args=[note.pk] if name == 'history' else [])
+        with CaptureQueriesContext(connection) as queries:
+            assert web.get(address, {'q': 'office'}).status_code == 200
+        columns = [q['sql'].split(' FROM ')[0] for q in queries]
+        table = 'notes_noteversion' if name == 'history' else 'notes_note'
+        assert any(f'"{table}"."title"' in sql for sql in columns)
+        assert not [sql for sql in columns if f'"{table}"."encrypted_content"' in sql]
 
     def test_the_list_marks_it_and_hides_what_it_cannot_do(self, web, funded_user):
         note = make_encrypted(funded_user)
@@ -442,7 +473,11 @@ class TestAnswers:
         assert SECRET not in response.content.decode()
         assert not Note.objects.exists()
 
-    @pytest.mark.parametrize('body', [b'', b'[]', b'nonsense', b'{"title": 5}', b'\xff'])
+    @pytest.mark.parametrize(
+        'body',
+        [b'', b'[]', b'nonsense', b'{"title": 5}', b'\xff']
+        + [b'{"title": "a\\u0000b"}', b'{"title": "a\\ud800b"}', b'[' * 200_000],
+    )
     def test_a_body_that_cannot_be_read(self, web, body):
         response = web.post(reverse('notes:new-encrypted'), body, content_type='application/json')
         assert response.status_code == 422 and 'could not be read' in response.json()['errors'][0]

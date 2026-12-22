@@ -132,6 +132,7 @@ def _links(context: registry.ExportContext) -> Iterator[registry.Record]:
             'max_views': link.max_views,
             'view_count': link.view_count,
             'last_viewed_at': iso(link.last_viewed_at),
+            'deletes_note': link.deletes_note,
             'created_at': iso(link.created_at),
             'last_edited_at': iso(link.last_edited_at),
         }
@@ -308,6 +309,9 @@ LINK_SCHEMA = s.obj(
         ),
         'view_count': s.integer(description='How often it was, for an encrypted note.'),
         'last_viewed_at': s.datetime(nullable=True),
+        'deletes_note': s.boolean(
+            description='The last opening of the link deletes the encrypted note too.'
+        ),
         'created_at': s.datetime(),
         'last_edited_at': s.datetime(nullable=True),
     }
