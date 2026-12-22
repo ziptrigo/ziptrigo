@@ -59,6 +59,8 @@ def create_report(
 
     report = AbuseReport.objects.create(
         transfer=transfer,
+        transfer_title=transfer.title,
+        transfer_message=transfer.message,
         reason=reason,
         details=details,
         reporter_email=reporter_email,

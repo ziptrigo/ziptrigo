@@ -114,7 +114,7 @@ def validate_anonymous_send_options(
     """Like `services.send.validate_send_options`, against the anonymous limits and the fixed
     expiry list instead. Returns the deduplicated recipient list."""
     limits.clean_title(options.title)
-    limits.validate_message(options.message)
+    limits.clean_message(options.message)
     recipients = limits.validate_recipients_anonymous(options.recipients, settings_row)
     if not recipients:
         raise ValidationError('Add at least one recipient.')
@@ -181,7 +181,7 @@ def start_confirmation(
         locked.sender_email = options.sender_email
         locked.email_verification_id = verification_id
         locked.title = limits.clean_title(options.title)
-        locked.message = options.message
+        locked.message = limits.clean_message(options.message)
         locked.expires_at = resolve_expiry_anonymous(options.expiry_choice, settings_row)
         locked.max_downloads = options.max_downloads
         locked.password_hash = hash_password(options.password) if options.password else ''

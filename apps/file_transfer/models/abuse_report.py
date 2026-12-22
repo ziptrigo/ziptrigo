@@ -59,6 +59,26 @@ class AbuseReport(models.Model):
     details = cast(str, models.TextField(blank=True, default='', max_length=MAX_DETAILS_LENGTH))
     reporter_email = cast(str, models.EmailField(blank=True, default=''))
     reporter_ip = cast('str | None', models.GenericIPAddressField(null=True, blank=True))
+    # The sender can edit both afterwards, so staff need what the reporter saw.
+    transfer_title = cast(
+        str,
+        models.CharField(
+            max_length=100,
+            blank=True,
+            default='',
+            db_default='',
+            help_text="The transfer's title when the report was made.",
+        ),
+    )
+    transfer_message = cast(
+        str,
+        models.TextField(
+            blank=True,
+            default='',
+            db_default='',
+            help_text="The transfer's message when the report was made.",
+        ),
+    )
 
     status = cast(
         str,

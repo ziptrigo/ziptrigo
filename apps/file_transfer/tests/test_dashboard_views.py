@@ -8,8 +8,17 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.billing.services import get_balance, spend_credits
 
-from ..models import TransferRecipient, TransferStatus
-from ..services.actions import RESEND_COOLDOWN
+from .. import services
+from ..models import (
+    BlockedSender,
+    BlockedSenderKind,
+    DownloadEvent,
+    Transfer,
+    TransferKind,
+    TransferRecipient,
+    TransferStatus,
+)
+from ..services.actions import RESEND_COOLDOWN, TransferHeldError
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
@@ -500,6 +509,61 @@ class TestEditDetails:
             reverse('file_transfer:update-details', args=[transfer.id]), data, **HX_HEADERS
         )
 
+    def test_a_refusal_goes_into_the_form_and_leaves_the_row(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'x' * 101, 'message': ''})
+
+        assert response['HX-Retarget'] == f'#details-msg-{draft_transfer.id}'
+        assert response['HX-Reswap'] == 'innerHTML'
+        content = response.content.decode()
+        assert 'data-field-error="title"' in content
+        assert f'id="transfer-row-{draft_transfer.id}"' not in content
+
+    def test_a_blocked_sender_is_refused(self, client, draft_transfer):
+        _active(draft_transfer, title='T', message='M')
+        BlockedSender.objects.create(
+            kind=BlockedSenderKind.EMAIL, value=draft_transfer.owner.email.lower()
+        )
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': 'N'})
+
+        assert response.status_code == 422
+        assert 'send transfers at this time' in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('T', 'M')
+
+    def test_a_hold_applied_after_the_checks_still_wins(self, draft_transfer):
+        _active(draft_transfer, title='T')
+        Transfer.objects.filter(pk=draft_transfer.pk).update(held_for_review_at=timezone.now())
+
+        with pytest.raises(TransferHeldError):
+            services.set_details(draft_transfer, title='N', message='')
+
+        draft_transfer.refresh_from_db()
+        assert draft_transfer.title == 'T'
+
+    def test_success_keeps_the_panel_and_the_download_log(self, client, draft_transfer):
+        _active(draft_transfer)
+        DownloadEvent.objects.create(transfer=draft_transfer, ip='203.0.113.9')
+        client.force_login(draft_transfer.owner)
+
+        content = self._post(client, draft_transfer, {'title': 'N', 'message': ''}).content.decode()
+
+        assert 'x-data="{ open: true }"' in content
+        assert 'autofocus' in content
+        assert '203.0.113.9' in content
+
+    def test_a_file_request_is_a_404(self, client, draft_transfer):
+        _active(draft_transfer, kind=TransferKind.REQUEST)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': ''})
+
+        assert response.status_code == 404
+
     def test_row_offers_the_edit_form_prefilled(self, client, draft_transfer):
         _active(draft_transfer, title='Old <title>', message='Old **message**')
         client.force_login(draft_transfer.owner)
@@ -577,11 +641,12 @@ class TestEditDetails:
         assert response.status_code == 404
 
 
-def test_row_password_field_has_a_show_toggle(client, draft_transfer):
-    _active(draft_transfer)
+@pytest.mark.parametrize('kind', [TransferKind.SEND, TransferKind.REQUEST])
+def test_row_password_field_has_a_show_toggle(client, draft_transfer, kind):
+    _active(draft_transfer, kind=kind)
     client.force_login(draft_transfer.owner)
 
-    content = client.get(reverse('file_transfer:dashboard')).content.decode()
+    content = client.get(f'{reverse("file_transfer:dashboard")}?kind={kind}').content.decode()
 
     assert f'id="password-{draft_transfer.id}"' in content
     assert 'aria-label="Show password"' in content

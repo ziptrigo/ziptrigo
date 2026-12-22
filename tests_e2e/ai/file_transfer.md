@@ -1457,12 +1457,14 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 2 | On the Requests tab, **Manage** a request > **Settings**: do step 1 on its **Password** box. | The same eye and behaviour. |
 | 3 | Back on the send, click **Edit title & message**. | A form with **Title (optional)** (focused, holding the current title) and **Message (optional)** with the Write / Preview switch (FT-73), "The download page shows the change at once. Nobody is emailed again.", **Save changes** and **Cancel**. |
 | 4 | Change both, click **Cancel**, then **Edit title & message** again. Change the title and press Escape, then open it again. | Both times the form holds the saved values; nothing changed. |
-| 5 | Title `Renamed <b>x</b>`, message `Now **updated**`, **Save changes**. | The row returns with "Title and message saved." and is named **Renamed <b>x</b>** (plain text). |
+| 5 | Title `Renamed <b>x</b>`, message `Now **updated**`, **Save changes**. | The row returns with "Title and message saved.", named **Renamed <b>x</b>** (plain text), with **Manage** still open, the focus on **Edit title & message** and the download log (if any) still listed. |
 | 6 | Open the download link in the Visitor window. | The heading is **Renamed <b>x</b>** and the message shows "updated" in bold. |
 | 7 | `/__e2e__/mail/?to=<the recipient>`. | No new email since the send. |
 | 8 | Clear both boxes and **Save changes**. | The row is named by its first file again; the download page has no message. |
-| 9 | Remove the title box's `maxlength` in the page inspector, type 101 characters, **Save changes**. | The row shows "Keep the title to 100 characters or fewer." and nothing changed. |
+| 9 | Remove the title box's `maxlength` in the page inspector, type 101 characters and some message, **Save changes**. | The form stays open with what was typed, a red box "Title: Keep the title to 100 characters or fewer." and the same message under **Title**; nothing changed. **Cancel** and open again: the saved values, no red box. |
 | 10 | Disable the transfer, then edit its title. | Saved (a disabled transfer can be edited). A transfer on hold for abuse review, or ended, has no **Manage** button. |
+| 11 | With the form open, hold the transfer from another window (ADM-24), then **Save changes**. | The row is redrawn with "This transfer is on hold pending review and cannot be changed right now." and no **Manage**; nothing changed. |
+| 12 | With the sender on the block list (ADM-25), edit the title of an active send, and the title of a request in its **Settings**. | "Sorry, you can't send transfers at this time" both times; nothing changed. Saving the request's settings with its title and message untouched works. |
 
 ## Out of scope
 

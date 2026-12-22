@@ -22,6 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.accounts.http import AuthenticatedHttpRequest
 from apps.billing.services import InsufficientCreditsError
 from apps.core import ratelimit
+from apps.core.field_errors import ErrorLines, form_lines, validation_lines
 from apps.core.htmx import is_htmx
 from apps.core.services.client_ip import client_ip
 
@@ -61,8 +62,9 @@ def _kind(request: AuthenticatedHttpRequest) -> str:
     return REQUESTS_TAB if request.GET.get('kind') == REQUESTS_TAB else SENT_TAB
 
 
-def _transfers_for(user, filter_value: str, kind: str = SENT_TAB):
-    qs = (
+def _rows(user, kind: str):
+    """The queryset a dashboard row is drawn from, with everything the row templates read."""
+    return (
         Transfer.objects.filter(owner=user, kind=kind)
         .select_related('done_by_user')
         .exclude(status__in=_UNLISTED_STATUSES)
@@ -94,6 +96,10 @@ def _transfers_for(user, filter_value: str, kind: str = SENT_TAB):
         )
         .order_by('-created_at')
     )
+
+
+def _transfers_for(user, filter_value: str, kind: str = SENT_TAB):
+    qs = _rows(user, kind)
     if filter_value == ENDED_FILTER:
         return qs.filter(status__in=ENDED_STATUSES)
     return qs.exclude(status__in=ENDED_STATUSES)
@@ -170,13 +176,12 @@ def _row_response(
     error: str = '',
     notice: str = '',
     status: int = 200,
+    manage_open: bool = False,
 ) -> HttpResponse:
-    return render(
-        request,
-        _row_template(transfer),
-        {'transfer': transfer, 'error': error, 'notice': notice},
-        status=status,
-    )
+    # Read again with the list's prefetches: the row's download log only exists through them.
+    row = _rows(request.user, transfer.kind).filter(pk=transfer.pk).first() or transfer
+    context = {'transfer': row, 'error': error, 'notice': notice, 'manage_open': manage_open}
+    return render(request, _row_template(row), context, status=status)
 
 
 def _respond(
@@ -186,6 +191,7 @@ def _respond(
     error: str = '',
     notice: str = '',
     status: int = 200,
+    manage_open: bool = False,
 ) -> HttpResponse:
     """The htmx conventions from `CLAUDE.md`: on success, the updated row partial for htmx, a
     plain redirect back to the dashboard otherwise. A non-htmx request (JS disabled, or a script)
@@ -200,7 +206,9 @@ def _respond(
         if transfer.is_request:
             return redirect(f'{reverse("file_transfer:dashboard")}?kind={REQUESTS_TAB}')
         return redirect('file_transfer:dashboard')
-    return _row_response(request, transfer, error=error, notice=notice, status=status)
+    return _row_response(
+        request, transfer, error=error, notice=notice, status=status, manage_open=manage_open
+    )
 
 
 def _recipient_email_limited(
@@ -282,6 +290,23 @@ def update_settings(request: AuthenticatedHttpRequest, transfer_id: str) -> Http
     return _respond(request, transfer)
 
 
+def _details_refused(
+    request: AuthenticatedHttpRequest, transfer: Transfer, errors: ErrorLines
+) -> HttpResponse:
+    """A refused title / message edit. While the transfer can still be edited, the errors go into
+    the form's own slot, so what was typed stays; once it can't (held or ended), the whole row is
+    drawn again in its new state."""
+    editable = transfer.is_actionable and not transfer.held_for_review_at
+    if not is_htmx(request) or not editable:
+        return _respond(request, transfer, error=' '.join(errors), status=422)
+    response = render(
+        request, 'file_transfer/partials/details_errors.html', {'errors': errors}, status=422
+    )
+    response['HX-Retarget'] = f'#details-msg-{transfer.id}'
+    response['HX-Reswap'] = 'innerHTML'
+    return response
+
+
 @login_required
 @require_POST
 def update_details(request: AuthenticatedHttpRequest, transfer_id: str) -> HttpResponse:
@@ -289,7 +314,7 @@ def update_details(request: AuthenticatedHttpRequest, transfer_id: str) -> HttpR
     transfer = _owned_transfer(request, transfer_id, kind=SENT_TAB)
     form = TransferDetailsForm(request.POST)
     if not form.is_valid():
-        return _respond(request, transfer, error=_form_error_text(form), status=422)
+        return _details_refused(request, transfer, form_lines(form))
 
     try:
         services.set_details(
@@ -299,9 +324,9 @@ def update_details(request: AuthenticatedHttpRequest, transfer_id: str) -> HttpR
             ip=client_ip(request),
         )
     except ValidationError as exc:
-        return _respond(request, transfer, error=exc.messages[0], status=422)
+        return _details_refused(request, transfer, validation_lines(exc))
 
-    return _respond(request, transfer, notice='Title and message saved.')
+    return _respond(request, transfer, notice='Title and message saved.', manage_open=True)
 
 
 @login_required

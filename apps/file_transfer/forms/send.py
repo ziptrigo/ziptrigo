@@ -17,6 +17,7 @@ from ..services.expiry_choices import (
 from ..services.limits import MAX_MESSAGE_LENGTH, TITLE_MAX_LENGTH
 from ..services.send import SendOptions
 from ._emails import parse_email_list
+from ._message import MessageField
 from ._styling import StyledFormMixin
 
 
@@ -35,7 +36,7 @@ class SendOptionsForm(StyledFormMixin, forms.Form):
         help_text='One email address per line (or separated by commas). Leave it empty to just '
         'get a link to share yourself.',
     )
-    message = forms.CharField(
+    message = MessageField(
         required=False,
         max_length=MAX_MESSAGE_LENGTH,
         widget=forms.Textarea(attrs={'rows': 4}),

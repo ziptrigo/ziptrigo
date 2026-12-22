@@ -57,21 +57,38 @@ def test_password_toggle_and_editing_title_and_message(page: Page, receipts_serv
         edit.click()
         expect(title).to_have_value('E2E edit before')
 
+        # A refusal shows inside the form and keeps what was typed (the box's `maxlength` removed).
+        title.evaluate('el => el.removeAttribute("maxlength")')
+        title.fill('x' * 101)
+        message.fill('Typed and kept')
+        row.get_by_role('button', name='Save changes').click()
+        expect(row.get_by_role('alert')).to_contain_text('Keep the title to 100 characters')
+        expect(title).to_have_attribute('aria-invalid', 'true')
+        expect(message).to_have_value('Typed and kept')
+        row.get_by_role('button', name='Cancel').click()
+        edit.click()
+        expect(row.get_by_role('alert')).to_have_count(0)
+        expect(message).to_have_value('Old message')
+
         title.fill('E2E edit after')
-        message.fill('New **message**')
+        message.fill('New **message**\nsecond line')
         row.get_by_role('button', name='Preview').click()
         expect(row.get_by_label('Message preview').locator('strong')).to_have_text('message')
-        row.get_by_role('button', name='Save changes').click()
+        with page.expect_request('**/details/') as saved:
+            row.get_by_role('button', name='Save changes').click()
+        assert '%0D' not in (saved.value.post_data or '')
 
         expect(row.get_by_role('status').first).to_have_text('Title and message saved.')
         expect(row).to_contain_text('E2E edit after')
 
-        # The swapped-in row still works: the toggle and the form are wired again.
-        row.get_by_role('button', name='Manage').click()
+        # The panel stays open with the focus on the button, and the swapped-in row is wired again.
+        expect(edit).to_be_focused()
         row.get_by_role('button', name='Show password').click()
         expect(password).to_have_attribute('type', 'text')
         edit.click()
-        expect(message).to_have_value('New **message**')
+        expect(message).to_have_value('New **message**\nsecond line')
+        page.keyboard.press('Escape')
+        expect(title).to_be_hidden()
 
         page.goto(f'{receipts_server.url}/t/{slug}/')
         expect(page.locator('body')).to_contain_text('E2E edit after')

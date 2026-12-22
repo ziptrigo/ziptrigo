@@ -695,3 +695,34 @@ def test_a_user_can_be_the_owner_of_many_requests(funded_user, make_request):
     first, second = make_request(title='A'), make_request(title='B')
     assert first.slug != second.slug
     assert RequestInvite.objects.count() == 0
+
+
+class TestBlockedOwnerAndText:
+    def _block(self, user):
+        from ..models import BlockedSender, BlockedSenderKind
+
+        BlockedSender.objects.create(kind=BlockedSenderKind.EMAIL, value=user.email.lower())
+
+    def _request(self, funded_user):
+        return create_request(funded_user, RequestOptions(title='T', message='a\nb'))
+
+    @pytest.mark.parametrize('data', [{'title': 'New'}, {'message': 'New'}])
+    def test_cannot_change_what_the_page_says(self, funded_user, data):
+        transfer = self._request(funded_user)
+        self._block(funded_user)
+
+        with pytest.raises(BlockedSenderError):
+            services.requests.update_request(transfer, data)
+
+        transfer.refresh_from_db()
+        assert (transfer.title, transfer.message) == ('T', 'a\nb')
+
+    def test_can_still_save_the_rest_with_the_same_text(self, funded_user):
+        transfer = self._request(funded_user)
+        self._block(funded_user)
+
+        services.requests.update_request(
+            transfer, {'title': 'T', 'message': 'a\r\nb', 'max_files': 3}
+        )
+
+        assert transfer.max_files == 3

@@ -3157,7 +3157,8 @@ whole days >= 1 (it is `int()`-parsed on every anonymous send) and `ReceiptsSett
 only the supported content types.
 
 `AbuseReportAdmin` (`/admin/file_transfer/abusereport/`, issue #59) is a read-only report list --
-filter by status/reason/date, a link to the reported transfer -- with three bulk actions: "Dismiss",
+filter by status/reason/date, a link to the reported transfer, the transfer's title and message as they were when
+reported -- with three bulk actions: "Dismiss",
 and "Take down"/"Block sender" (both two-step, an intermediate confirmation page collecting a
 reason, same shape as `CreditTransactionAdmin`'s adjustment tool). `TransferAdmin`
 (`/admin/file_transfer/transfer/`) stays read-only in the ordinary sense (its change form still has
@@ -3223,7 +3224,7 @@ package, never to `/api/`. Conventions, with helpers in `apps/core/htmx.py`:
     escapes with `CSS.escape`. A name with no matching control and every non-field error stay in the slot only.
     `site.css` draws the red border from `aria-invalid`. `skeleton.js` ties its in-flight bookkeeping to the xhr's
     own `loadend` for the same reason (a refused request retargeted away from its list must still end the shimmer).
-  - *Not covered, on purpose:* the file transfer dashboard row (it re-renders collapsed, its error is the row's
+  - *Not covered, on purpose:* the file transfer dashboard row (except its Edit title & message form; it re-renders collapsed, its error is the row's
     banner), the promo-code form and the vendor rename dialog (single-field forms with their own message), and the
     plain-POST password pages (`/t/<slug>/`, `/s/<code>/unlock`), which keep their server-rendered message. *Known
     limitation:* a message about two related inputs ("A time needs a date.") stays under the field it names until
@@ -3878,11 +3879,17 @@ the title (free text; MAIL-12), and the recipient's email starts with `Title: <t
 `file_label`). The two request emails (invite, done) show the title only when there is one (no "Untitled request" to an invitee).
 **Editing a sent one** (dashboard only): **Manage > Edit title & message** on a send's row (`POST /transfer/<id>/details/`,
 `file_transfer:update-details`, `forms.TransferDetailsForm` -- both fields must be posted --, `services.set_details`) changes both
-under the send's rules (`clean_title`, the 2,000-character message, line endings stored as `\n`). Refused on an ended or held
-transfer and, being publishing, for a blocked sender; nobody is emailed. A request already has both in its **Settings**. Both
-rows' password boxes use `partials/password_field.html`'s show / hide eye (it shows only what is being typed: the saved
-password is a hash). Not done: `PATCH /transfers/{id}` and the CLI can't change a send's title or message.
-Tests: `apps/file_transfer/tests/test_titles.py`, `admin/tests/test_filetransfer.py` and `test_filetransfer_requests.py`; AI cases FT-02, FT-54, FT-71 and MAIL-12, MAIL-27. OpenAPI 2.10.1.
+under the send's rules (`clean_title`, `limits.clean_message`). Refused on an ended or held transfer and, being publishing, for a
+blocked sender; nobody is emailed; the write is conditional, so a hold or takedown landing after the checks wins. A success
+redraws the row with Manage open and the focus on the button; a refusal of a still-editable transfer is retargeted into the
+form's `#details-msg-<id>` slot (with `field_errors`), so what was typed stays, while a held or ended one redraws the row. A
+report keeps a copy of both as they were (`AbuseReport.transfer_title` / `transfer_message`, shown read-only in the admin),
+since a sender can rewrite them afterwards. A request already has both in its **Settings**. Both rows' password boxes use
+`partials/password_field.html`'s show / hide eye (it shows only what is being typed: the saved password is a hash). **A
+message's line endings are stored as `\n`** everywhere (send, anonymous send, request, edit, preview: `limits.clean_message`,
+and `forms.MessageField` for the send forms' `max_length`). Not done: `PATCH /transfers/{id}` and the CLI can't change a
+send's title or message.
+Tests: `apps/file_transfer/tests/test_titles.py`, `admin/tests/test_filetransfer.py` and `test_filetransfer_requests.py`; AI cases FT-02, FT-54, FT-71, FT-76 and MAIL-12, MAIL-27. OpenAPI 2.10.1.
 
 **The message is Markdown** (issue #356; `views/message_preview.py`, `templatetags/ft_ui.py`, `partials/message_field.html`
 and `static/file_transfer/css/message.css`; no migration, no model change; issue #436 moved the switch and the answer's shape into core,
@@ -3902,7 +3909,7 @@ confirmed address), reports and takedown exist, and the message stays plain text
 (a send, and a request once Done) and `request_upload.html` show it formatted in a `.ft-message` block (`data-transfer-message`), with **no
 raw/text switch**; `message.css` is a short copy of Notes' `.note-body` (products can't share a stylesheet; scheme variables only, the code
 colours are core's `highlight.css`), loaded through `extra_css` by every page that shows or edits a message. **Sender side:** the logged-in
-send page, the anonymous send page, the Request files page and a request's Settings on the dashboard put the textarea through
+send page, the anonymous send page, the Request files page, a request's Settings and a send's Edit title & message form on the dashboard put the textarea through
 `partials/message_field.html`, which wraps it in core's `{% markdown_field %}` (the Alpine `markdownField`, `core/js/markdown_field.js`, a
 classic script every one of those pages loads before Alpine, so `alpine:init` finds it): a **Write /
 Preview** switch (hidden without JavaScript, where the plain textarea works) and a "Markdown: ..." help line. Choosing Preview posts the text
@@ -3991,7 +3998,8 @@ address just typed in) and when it completes (`services.anonymous._activate`, th
 address plus the confirming IP); and, on an *existing* transfer, adding recipients
 (`services.actions.add_recipients`), resending a recipient's email
 (`resend_recipient_email`), and re-enabling (`reenable_transfer_action`) -- all three are send
-paths too (a blocked spammer could otherwise keep emailing new addresses, or re-enable a disabled
+paths too, and so is changing a title or message (`set_details`, and `requests.update_request` when either actually
+changes: a blocked owner's other request settings still save) (a blocked spammer could otherwise keep emailing new addresses, or re-enable a disabled
 transfer, from anything they already had running), checked against the owner's email plus `ip`
 when the caller has it. **Decision**: blocking a sender otherwise leaves their *existing* transfers
 running -- it only stops these send paths and starting a new one. The block-sender confirmation
@@ -4053,8 +4061,8 @@ holds regardless of an ongoing review.
 
 **A hold freezes the transfer** (`services.actions._require_not_held`, `TransferHeldError`): while
 `held_for_review_at` is set, every owner action on it is refused except *disabling* it outright --
-add recipients, resend, extend/shorten expiry, change max downloads/password, delete now, and
-re-enable are all blocked, web-side with a plain error in the dashboard row (422, same as any other
+add recipients, resend, extend/shorten expiry, change max downloads/password, the title and message,
+delete now, and re-enable are all blocked, web-side with a plain error in the dashboard row (422, same as any other
 `ValidationError`) and API-side with **409** (`TransferHeldError` mapped before the generic
 `ValidationError`-to-400 mapping, the same pattern `BlockedSenderError`/403 uses -- 409 was picked
 over 400 as a better fit for "the resource is in a conflicting state", and is documented here since

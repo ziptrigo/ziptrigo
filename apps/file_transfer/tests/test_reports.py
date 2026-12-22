@@ -6,7 +6,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from ..models import AbuseReport, AbuseReportReason, AbuseReportStatus, TransferStatus
+from ..models import AbuseReport, AbuseReportReason, AbuseReportStatus, Transfer, TransferStatus
 from ..services import password as password_service
 from ..services.reports import create_report
 
@@ -265,3 +265,15 @@ def test_report_form_errors_name_the_field_and_list_it_for_a_visitor_without_jav
     assert response.status_code == 422
     assert html.count('<li data-field-error="reason">') == 1
     assert '<noscript>' in html
+
+
+def test_a_report_keeps_what_the_title_and_message_said(draft_transfer):
+    draft_transfer.title = 'Invoice'
+    draft_transfer.message = 'Pay here'
+    draft_transfer.save()
+
+    report = create_report(draft_transfer, reason=AbuseReportReason.PHISHING_SPAM)
+    Transfer.objects.filter(pk=draft_transfer.pk).update(title='Holiday', message='Photos')
+
+    report.refresh_from_db()
+    assert (report.transfer_title, report.transfer_message) == ('Invoice', 'Pay here')

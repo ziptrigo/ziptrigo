@@ -32,6 +32,7 @@ from django.db.models import Sum
 from django.template.defaultfilters import filesizeformat
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import normalize_newlines
 
 from apps.accounts.models import User
 from apps.billing.services import InsufficientCreditsError, get_balance
@@ -70,10 +71,9 @@ _GB = 1024**3
 
 def clean_message(message: str) -> str:
     try:
-        limits.validate_message(message)
+        return limits.clean_message(message)
     except ValidationError as exc:
         raise ValidationError({'message': exc.messages}) from exc
-    return message
 
 
 def clean_audience(value: str) -> str:
@@ -307,6 +307,16 @@ def _plan_update(
     return changes, to_add, to_remove
 
 
+def _changes_text(row: Transfer, changes: dict) -> bool:
+    """Whether `changes` rewrite what the request's public page says. The settings form posts
+    every field, so only a different title or message counts."""
+    message = normalize_newlines(row.message).strip()
+    return (
+        changes.get('title', row.title) != row.title
+        or changes.get('message', message).strip() != message
+    )
+
+
 def update_request(
     transfer: Transfer,
     data: dict,
@@ -324,6 +334,9 @@ def update_request(
     "Only these people" needs at least one address. `emails` is ignored while the audience is not
     "Only these people" (the invitees are kept for when it is).
 
+    A blocked sender can't invite anyone, nor change the title or message (both are published on
+    the request's page); their other settings still save.
+
     `charge` is called with the number of new invitees after every check has passed and before
     the lock is taken, as `create_request` does, so the rate-limit write never joins the locked
     transaction. Everything is then validated again under the lock; should a concurrent edit have
@@ -335,10 +348,11 @@ def update_request(
     settings_row = FileTransferSettings.load()
     owner_email = transfer.owner.email if transfer.owner else None
 
-    _, planned_add, _ = _plan_update(transfer, data, settings_row)
+    planned, planned_add, _ = _plan_update(transfer, data, settings_row)
     charged = 0
-    if planned_add:
+    if planned_add or _changes_text(transfer, planned):
         check_not_blocked(email=owner_email, ip=ip)
+    if planned_add:
         if charge is not None:
             charge(len(planned_add))
             charged = len(planned_add)
@@ -348,8 +362,9 @@ def update_request(
         _require_actionable(locked)
         _require_not_held(locked)
         changes, to_add, to_remove = _plan_update(locked, data, settings_row)
-        if to_add:
+        if to_add or _changes_text(locked, changes):
             check_not_blocked(email=owner_email, ip=ip)
+        if to_add:
             if charge is not None and len(to_add) > charged:
                 charge(len(to_add) - charged)
 

@@ -489,6 +489,8 @@ class FileTransferSettingsAdmin(SingletonSettingsAdmin):
 _REPORT_FIELDS = [
     'id',
     'transfer',
+    'transfer_title',
+    'transfer_message',
     'reason',
     'details',
     'reporter_email',
