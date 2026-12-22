@@ -138,7 +138,9 @@ class TaskSchema(Schema):
     due_time: time | None
     due_at: datetime | None
     hide: TaskHideSchema | None = Field(
-        description='How the task is hidden from the lists until a later day; `null` when it is not.'
+        description='The hide rule set on this task; `null` when it has none. Whether the task is '
+        'hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its '
+        'own, and a rule whose day has passed hides nothing.'
     )
     hidden_until: date | None = Field(
         description="The day the task comes back into the lists, in the owner's time zone; `null` "

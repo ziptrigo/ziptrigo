@@ -7334,8 +7334,9 @@ Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.Hi
   `null`; `null` for none), and **`hidden_until`**, `Task.hidden_day` (the day it comes back, `null` while it shows, closed or in the Trash).
   `POST /tasks` and `PATCH /tasks/{number}` take `hide` (`TaskHideRuleSchema`; `null` shows it), so the value read may be sent back: what the task
   already has is dropped from a `PATCH` before anything is judged or charged. `hiding.read_fields` / `as_dict` are the two directions (the
-  data export writes `as_dict` too); refusals are 400s `hide: ...` that spend no budget, except "before it's due" with `parse_title` and no
-  date in the body: it waits for the date the AI reads, so it can be refused after the reading. `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
+  data export writes `as_dict` too); refusals are 400s `hide: ...` that spend no budget, except with `parse_title` and no
+  date in the body: the date the AI reads (which wins over a repeat rule's first one) is what `hide` is judged against, so only a day that has
+  passed is refused before the reading. `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
   says otherwise (so a saved filter's `params` replayed there list the same tasks), and a saved filter's
   `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it).
 - **CLI**: `add` and `edit` take one of `--hide-before "1 month"` (or `2w`, `5d`), `--hide-for "5 days"` (sent as the day it lands on, from the

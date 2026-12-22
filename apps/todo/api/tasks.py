@@ -458,8 +458,12 @@ def _check_create(user, payload: TaskCreateSchema, parent: Task | None) -> None:
     # The reading of the title may still set the date, when the body doesn't.
     may_get_date = payload.parse_title and not fields & {'due_date', 'due_time'}
     hide = _hide_rule(payload.hide)
-    if hide is not None and hide.amount and may_get_date and not payload.rrule:
-        hide = None  # "before it's due" waits for that date: `create_task` judges it
+    if hide is not None and may_get_date:
+        # The date it is judged against may still come from the title (it wins over the repeat rule's
+        # first one): only a day that has passed is refused now, `create_task` decides the rest.
+        if hide.until is not None:
+            hiding.check(hide, None, user_today(user))
+        hide = None
     due = services.check_new_task(
         user,
         title=payload.title,
@@ -543,8 +547,8 @@ def create_task(request, payload: TaskCreateSchema):
     reminders, the state and the blockers; a title over 500 characters is a 422), and only then are `TODO_CREATE_USER` and, for
     `parse_title`, the date reader's budget spent: a refused request costs neither and never calls
     the model. What only the creating transaction can decide (a race for the last slot or the last
-    credits, a repeat rule that fails against the final date) is still refused after the create
-    budget was spent.
+    credits, a repeat rule or, with `parse_title`, a `hide` that doesn't fit the final date) is still
+    refused after the create budget was spent.
     """
     user = request.auth
     try:

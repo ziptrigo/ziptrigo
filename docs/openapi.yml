@@ -5638,9 +5638,9 @@ paths:
 
         the model. What only the creating transaction can decide (a race for the last slot or the last
 
-        credits, a repeat rule that fails against the final date) is still refused after the create
+        credits, a repeat rule or, with `parse_title`, a `hide` that doesn''t fit the final date) is still
 
-        budget was spent.'
+        refused after the create budget was spent.'
       tags:
       - To-do
       requestBody:
@@ -14451,7 +14451,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: How the task is hidden from the lists until a later day; `null` when it is not.
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
         hidden_until:
           anyOf:
           - format: date
@@ -15415,7 +15415,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: How the task is hidden from the lists until a later day; `null` when it is not.
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
         hidden_until:
           anyOf:
           - format: date
@@ -16502,7 +16502,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: How the task is hidden from the lists until a later day; `null` when it is not.
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
         hidden_until:
           anyOf:
           - format: date
@@ -16969,7 +16969,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: How the task is hidden from the lists until a later day; `null` when it is not.
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
         hidden_until:
           anyOf:
           - format: date

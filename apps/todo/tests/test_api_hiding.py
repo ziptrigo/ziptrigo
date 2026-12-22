@@ -4,12 +4,14 @@
 from datetime import date, timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from ..models import Task, TaskEvent
-from ..services import close_task, create_task, trash_task
-from ..services.hiding import BOTH_MESSAGE, CLOSED_MESSAGE, HideRule
-from .api_support import auth, get, patch, post  # noqa: F401
-from .factories import make_task
+from ..services import close_task, create_task, parsing, trash_task
+from ..services.hiding import BOTH_MESSAGE, CLOSED_MESSAGE, UNIT_NAMES_MESSAGE, HideRule
+from .api_support import auth, bearer, get, patch, post  # noqa: F401
+from .factories import make_task, make_user
 
 TODAY = date(2026, 10, 28)  # the `wednesday` fixture
 FAR = date(2027, 4, 28)
@@ -34,6 +36,29 @@ def one_edit(settings):
         'TODO_EDIT_USER': (1, 60),
         'TODO_CREATE_USER': (1, 60),
     }
+
+
+class Reader:
+    """The title reader, finding `due` in every title (`None`: nothing)."""
+
+    due: date | None = FAR
+    calls = 0
+
+    def parse(self, request):
+        self.calls += 1
+        reply = {'has_date': False, 'clean_title': request.title, 'confidence': 0.9}
+        if self.due is not None:
+            reply |= {'has_date': True, 'due_date': self.due.isoformat()}
+        return parsing.ParsedTitle.model_validate(
+            reply, context={'title': request.title, 'today': request.today}
+        )
+
+
+@pytest.fixture
+def reader(monkeypatch) -> Reader:
+    reader = Reader()
+    monkeypatch.setattr(parsing, 'get_client', lambda: reader)
+    return reader
 
 
 class TestReading:
@@ -76,6 +101,34 @@ class TestReading:
 
         assert body['results'][0]['hidden_until'] == '2027-03-28'
 
+    def test_today_is_the_owners(self, client, freeze_now):
+        user = make_user(timezone='America/Los_Angeles')
+        task = make_task(user, hidden_until=date(2027, 1, 12))
+
+        def day():
+            return get(client, f'/tasks/{task.number}', bearer(user)).json()['hidden_until']
+
+        freeze_now(2027, 1, 12, 7)  # 11 PM on the 11th in Los Angeles
+        assert day() == '2027-01-12'
+        freeze_now(2027, 1, 12, 9)
+        assert day() is None
+
+    def test_a_list_of_subtasks_costs_no_query_each(self, client, auth, funded_user):  # noqa: F811
+        def cost() -> int:
+            with CaptureQueriesContext(connection) as queries:
+                assert get(client, '/tasks', auth, include_hidden='true').status_code == 200
+            return len(queries)
+
+        def family():
+            make_task(funded_user, parent=make_task(funded_user, hidden_until=FAR))
+
+        family()
+        cost()  # what only the first request reads
+        few = cost()
+        for _ in range(5):
+            family()
+        assert cost() == few
+
 
 class TestCreating:
     @pytest.mark.parametrize(
@@ -101,10 +154,10 @@ class TestCreating:
         ('body', 'said'),
         [
             ({'hide': {}}, 'Choose a date.'),
-            ({'hide': {'amount': 1}}, 'Choose days, weeks or months.'),
+            ({'hide': {'amount': 1}}, UNIT_NAMES_MESSAGE),
             ({'hide': {'unit': 'day'}}, 'Choose a number from 1 to 365.'),
             ({'hide': {'amount': 0, 'unit': 'day'}}, 'Choose a number from 1 to 365.'),
-            ({'hide': {'amount': 1, 'unit': 'year'}}, 'Choose days, weeks or months.'),
+            ({'hide': {'amount': 1, 'unit': 'days'}}, UNIT_NAMES_MESSAGE),
             ({'hide': {'amount': 1, 'unit': 'day', 'until': '2027-01-12'}}, BOTH_MESSAGE),
             ({'hide': {'amount': 1, 'unit': 'day'}, 'due_date': None}, 'Choose a due date first'),
             ({'hide': {'until': '2026-10-28'}}, 'Choose a day after today.'),
@@ -132,29 +185,7 @@ class TestCreating:
     def test_a_malformed_one_is_a_422(self, client, auth, hide):  # noqa: F811
         assert post(client, '/tasks', auth, {'title': 'A', 'hide': hide}).status_code == 422
 
-    def test_the_date_read_from_the_title_counts(self, client, auth, monkeypatch):  # noqa: F811
-        from ..services.parsing import ParsedTitle
-
-        class Reader:
-            due: date | None = FAR
-
-            def parse(self, request):
-                if self.due is None:
-                    return ParsedTitle(has_date=False, clean_title=request.title, confidence=0.9)
-                return ParsedTitle.model_validate(
-                    {
-                        'has_date': True,
-                        'clean_title': 'tires',
-                        'due_date': self.due.isoformat(),
-                        'confidence': 0.9,
-                    },
-                    context={'title': request.title, 'today': request.today},
-                )
-
-        from ..services import parsing
-
-        reader = Reader()
-        monkeypatch.setattr(parsing, 'get_client', lambda: reader)
+    def test_the_date_read_from_the_title_counts(self, client, auth, reader):  # noqa: F811
         body = {'title': 'tires on april 28', 'parse_title': True, 'hide': MONTH}
 
         created = post(client, '/tasks', auth, body)
@@ -165,6 +196,51 @@ class TestCreating:
         refused = post(client, '/tasks', auth, body)
         assert refused.status_code == 400 and 'Choose a due date first' in refused.json()['detail']
         assert Task.objects.count() == 1
+
+    @pytest.mark.parametrize(
+        ('hide', 'day'), [({'amount': 3, 'unit': 'day'}, '2027-04-25'), (DAY, '2027-01-12')]
+    )
+    @pytest.mark.parametrize('rrule', ['FREQ=MONTHLY', 'FREQ=MONTHLY;BYMONTHDAY=1'])
+    def test_and_wins_over_the_first_date_of_a_repeat(
+        self,
+        client,
+        auth,  # noqa: F811
+        reader,
+        hide,
+        day,
+        rrule,
+    ):
+        """The rule's own first date (today, or 1 November) would leave no room for either."""
+        body = {'title': 'rent on april 28', 'parse_title': True, 'rrule': rrule, 'hide': hide}
+
+        created = post(client, '/tasks', auth, body)
+
+        assert created.status_code == 201
+        assert created.json()['due_date'] == '2027-04-28'
+        assert created.json()['hidden_until'] == day
+
+    def test_a_repeat_alone_is_judged_by_its_first_date(self, client, auth, one_edit):  # noqa: F811
+        body = {'title': 'rent', 'rrule': 'FREQ=MONTHLY', 'hide': MONTH}  # due today
+
+        refused = post(client, '/tasks', auth, body)
+        assert refused.status_code == 400 and 'due today or earlier' in refused.json()['detail']
+
+        body['rrule'] = 'FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=28'
+        assert post(client, '/tasks', auth, body).json()['hidden_until'] == '2027-03-28'
+
+    def test_a_day_that_has_passed_is_refused_before_the_title_is_read(
+        self,
+        client,
+        auth,  # noqa: F811
+        one_edit,
+        reader,
+    ):
+        body = {'title': 'rent on april 28', 'parse_title': True, 'hide': {'until': '2026-10-28'}}
+
+        refused = post(client, '/tasks', auth, body)
+
+        assert refused.json()['detail'] == 'hide: Choose a day after today.' and reader.calls == 0
+        assert post(client, '/tasks', auth, {'title': 'A'}).status_code == 201  # budget unspent
 
 
 class TestChanging:
@@ -195,6 +271,13 @@ class TestChanging:
         moved = patch(client, path, auth, {'due_date': '2027-06-30'}).json()
         assert moved['hidden_until'] == '2027-05-30'
         assert patch(client, path, auth, {'due_date': None}).json()['hide'] is None
+
+    def test_postponing_moves_it(self, client, auth, tires):  # noqa: F811
+        body = {'preset': 'date', 'date': '2027-06-30'}
+
+        postponed = post(client, f'/tasks/{tires.number}/postpone', auth, body).json()
+
+        assert postponed['hide'] == MONTH and postponed['hidden_until'] == '2027-05-30'
 
     def test_a_new_date_and_a_rule_together(self, client, auth, funded_user):  # noqa: F811
         task = make_task(funded_user, due_date=TODAY)

@@ -3662,7 +3662,8 @@ UNTIL = {'amount': None, 'unit': None, 'until': '2027-05-12'}
     ('hide', 'day', 'expected'),
     [
         (BEFORE, '2027-05-22', "Hidden: until 2027-05-22 (1 month before it's due)"),
-        (UNTIL, '2027-05-12', 'Hidden: until 2027-05-12'),
+        (UNTIL, '2027-05-12', 'Hidden: until 2027-05-12\n'),
+        (UNTIL, '2027-05-01', 'Hidden: until 2027-05-01 (until 2027-05-12)'),
         (BEFORE, None, "Hidden: 1 month before it's due (shows now)"),
         (None, '2027-05-22', 'Hidden: until 2027-05-22, with its parent'),
         (None, None, ''),
@@ -3687,3 +3688,12 @@ def test_list_and_add_say_until_when(api):
     assert '[Hidden until 2027-05-12]' in flat(
         invoke('add', 'local', 'x', '--hide-until', '2027-05-12')
     )
+
+
+def test_list_shows_the_state_of_a_hidden_task_too(api):
+    held = {**TASK, 'state': 'on_hold', 'hide': UNTIL, 'hidden_until': '2027-05-12'}
+    api.on('get', '/todo/tasks', FakeResponse(200, page(held)))
+
+    output = flat(invoke('list', 'local', '--include-hidden'))
+
+    assert 'On hold' in output and 'Hidden until 2027-05-12' in output

@@ -191,6 +191,16 @@ class TestTasks:
         assert column(tasks, 'Hidden until') == [day, day, day, None, None, None, None]
         assert tasks['I2'].is_date and tasks['I2'].number_format == 'yyyy-mm-dd'
 
+    def test_hidden_until_is_asked_for_the_users_own_today(self, user, freeze_now):
+        user.timezone = 'America/Los_Angeles'
+        user.save()
+        make_task(user, hidden_until=date(2027, 1, 12))
+
+        freeze_now(2027, 1, 12, 7)  # 11 PM on the 11th in Los Angeles
+        assert column(sheets(user)[0], 'Hidden until') == [datetime(2027, 1, 12)]
+        freeze_now(2027, 1, 12, 9)
+        assert column(sheets(user)[0], 'Hidden until') == [None]
+
     def test_created_is_the_users_wall_clock(self, user):
         task = make_task(user)
         created(task, utc(2026, 11, 1, 3, 15))

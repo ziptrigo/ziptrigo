@@ -9,7 +9,7 @@ you: "pay rent every month on the 1st"), list and search them, read and edit one
 it, block it by other tasks, read its history, postpone, trash and restore, comment, manage labels
 and reminders, attach and download files, download all the files of the tasks created in a date
 range as zip files and export the tasks as a spreadsheet (`export-files` and its companions,
-issue #326), run saved filters, and see or change the settings and the address tasks can be
+issue #326), hide a task from the lists until a later day (issue #473), run saved filters, and see or change the settings and the address tasks can be
 emailed to.
 
 A task is addressed by its number (the `1234` of `#1234`). The first 10 tasks of a month are free,
@@ -255,7 +255,8 @@ def _hidden(task: dict) -> str:
         return f'{rule} (shows now)' if rule else ''
     if not rule:
         return f'until {day}, with its parent'
-    return f'until {day} ({rule})' if task['hide']['amount'] else f'until {day}'
+    # Another day than the one chosen: the due date comes first, or its parent is hidden longer.
+    return f'until {day}' if rule == f'until {day}' else f'until {day} ({rule})'
 
 
 def _priority(task: dict) -> str:
@@ -468,7 +469,10 @@ HideBeforeOption = Annotated[
 ]
 HideForOption = Annotated[
     str | None,
-    typer.Option('--hide-for', help='Keep it out of the lists for this long from today.'),
+    typer.Option(
+        '--hide-for',
+        help='Keep it out of the lists for this long from today, by the date of this computer.',
+    ),
 ]
 HideUntilOption = Annotated[
     str | None,
