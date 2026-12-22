@@ -28,6 +28,9 @@ MAX_SAVED_FILTERS = 50
 #: a space after its `#`. Accounts created before keep the counter they have.
 FIRST_TASK_NUMBER = 1
 
+#: Hiding a task (issue #473): the most units "N days, weeks or months before it's due" takes.
+HIDE_MAX_AMOUNT = 365
+
 #: A reminder is set this many minutes before the due time, at most 30 days.
 MAX_REMINDER_MINUTES = 43_200
 #: At most this many reminders on one task.

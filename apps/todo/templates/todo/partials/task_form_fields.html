@@ -213,5 +213,6 @@
 </div>
 {% endwith %}
 {% endif %}
+{% if not task.is_completed %}{% include 'todo/partials/hide_control.html' %}{% endif %}
 {% endwith %}
 {% endwith %}{% endwith %}

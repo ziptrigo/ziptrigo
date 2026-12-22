@@ -63,6 +63,10 @@ class FilterParamsSchema(Schema):
             '`projects` names projects.'
         ),
     )
+    include_hidden: bool = Field(
+        default=False,
+        description='List the tasks hidden until a later day too. Without it they are left out.',
+    )
     date_range: str = 'any'
     date_from: date | None = None
     date_to: date | None = None
@@ -133,6 +137,7 @@ class FilterParamsSchema(Schema):
         data.setdefault('states', [])
         data.setdefault('projects', [])
         data.setdefault('include_archived', False)
+        data.setdefault('include_hidden', False)
         return cls.model_validate(data)
 
 

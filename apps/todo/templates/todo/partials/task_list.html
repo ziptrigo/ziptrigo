@@ -92,6 +92,7 @@
            {% if link.active %}aria-current="true"{% if link.direction %} title="Click to sort {% if link.direction == 'asc' %}descending{% else %}ascending{% endif %}"{% elif link.key == 'manual' %} title="Drag the rows to put them in your own order"{% endif %}{% endif %}
            class="rounded-md {% if link.active %}font-semibold text-gray-900 dark:text-gray-100{% else %}text-sage-600 dark:text-sage-300 hover:underline{% endif %}">{{ link.label }}{% if link.active and link.direction %}<i class="fas fa-arrow-{% if link.direction == 'asc' %}up{% else %}down{% endif %} ml-1 text-xs" aria-hidden="true"></i><span class="sr-only">, sorted {% if link.direction == 'asc' %}ascending{% else %}descending{% endif %}</span>{% endif %}</a>
         {% endfor %}
+        {% include 'todo/partials/hidden_switch.html' with oob=False %}
     </div>
     {% elif view == 'closed' %}
     <nav data-tabs aria-label="Closed tasks" class="mb-4 flex flex-wrap gap-x-1 border-b border-gray-200 dark:border-gray-700">

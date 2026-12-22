@@ -148,7 +148,8 @@ def test_no_native_date_or_time_input_is_left_on_a_todo_page(web, funded_user, w
 def test_the_search_range_fields_are_disabled_until_custom(web, wednesday):
     body = page(web, 'todo:search')
 
-    assert body.count('''x-modelable="value"''') == 2
+    # The two of the range, and the one of the Hide dialog every page has.
+    assert body.count('''x-modelable="value"''') == 3
     assert body.count(''':disabled="range !== 'custom'"''') >= 4
 
 

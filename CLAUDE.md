@@ -108,7 +108,8 @@ apps/todo/            To-do (issue #161, foundation #178): tasks and subtasks wi
                       resolutions (#272), Today / Upcoming / All / Closed / Trash pages, task billing (a monthly free allowance, then a price),
                       projects (#314: a task is in at most one, sections, a manual order, archive and delete),
                       tasks added by email, image attachments shrunk to smaller WebP files (#403, see "To-do" >
-                      "Shrinking images"), the JWT API (`/api/todo/`) and the `admin/todo.py` CLI
+                      "Shrinking images"), hiding a task until a day (#473, see "To-do" > "Hiding tasks"),
+                      the JWT API (`/api/todo/`) and the `admin/todo.py` CLI
                       (see "To-do").
 apps/notes/           Notes (issue #260, PRs 2 to 6 of 6): Markdown notes with tags, versions
                       and conflict handling, a live-preview editor, free slots, a creation price
@@ -7290,6 +7291,47 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
   uses the `wednesday`/`freeze_now` fixtures (`timezone.now` is replaced), billing tests the
   `config` fixture (2 free tasks, price 5).
 
+#### Hiding tasks
+
+Issue #473, **PR 1 of 2** (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
+`static/todo/js/hide.js`, `partials/hide_{fields,control,dialog}.html`, `hidden_{switch,message}.html`, migration `0024`; mock
+`docs/ui-design/mocks/todo-hide-tasks.html`; PR 2 is the task fields and parameters in the JWT API, the CLI, the XLSX and "Download your
+data"). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
+
+- **Two rules, one day.** `HideRule`: **some time before it's due** (`Task.hide_before_amount` 1 to 365 + `hide_before_unit` day / week /
+  month, a month clamped to the month's last day) or **a day**. `Task.hidden_until` always holds the day, chosen or worked out; the
+  lists compare it with the *user's* today, so there is **no job and no notice when a task comes back**. Whole days only.
+  "For some time from today" is only a way to choose: the page submits the day it lands on, so it does not slide forward.
+- **The due date wins.** `dates.hidden(today)` (a `Q`; `~hidden(today)` is everything that shows) and `Task.hidden_day(today)` (the day it
+  comes back, or `None`) are the **same rule said twice; change both** (a test compares them over every combination): open, not yet due, and
+  its own day, **or its open parent's**, is ahead. So moving the due date before a chosen day is not refused, and a subtask due today shows
+  although its parent is hidden. A task's page always lists all its subtasks.
+- **What follows what.** Every writer of `due_date` recomputes a relative rule's day (`hiding.follow_due_date`: `update_task`,
+  `postpone_task`, `reschedule_overdue`); clearing the date drops the rule (a chosen day stays). The next occurrence of a repeating task
+  takes a relative rule (`hiding.carried_over`), **never judged** (`create_task` skips the check with `previous`: completing must not fail
+  over it), and not a chosen day.
+- **Refusals** (`hiding.check`, keyed `hide`): a task due today or earlier, "before it's due" with no due date, a day that is not after today, a
+  day after the due date, a closed task. **A rule left as it was is never judged again** (the details form posts it with every save).
+- **It is not a state.** The task stays open, counts toward the cap and in a project's counts and progress, costs the same, still blocks others,
+  and **its reminders are sent** (unlike On hold and archived projects, which hold theirs).
+- **Lists.** `listed_tasks(user, include_hidden=False)`; `hidden_tasks(user)` is what the switch counts. All and a project's page have
+  **"N hidden · Show"** in the sort bar (`views.lists.hidden_switch`, `?hidden=1`, absent when nothing is hidden, refreshed out of band by every row
+  action, keeping the page's sort from `HX-Current-URL`); the rows of such a list post `hidden=1`, so `belongs(..., show_hidden=)` keeps
+  them. A hidden row is dimmed with a "Hidden until" pill. Upcoming has no switch.
+- **Setting it.** The Hide popover of the quick-add box and of the details (four hidden inputs `hide_mode|amount|unit|until` holding the last
+  choice that makes sense; it saves when it closes, like Repeat; a post without `hide_mode` leaves the task alone), and **Hide until...** /
+  **Show it now** in a row's Postpone menu (`POST /todo/<n>/hide/`, `TODO_EDIT_USER` after the checks; the dialog's refusals go to
+  `#hide-dialog-msg`; a success says "Hidden until ..." with **Show it now** in `#todo-msg`). `hide.js` repeats the rules only to answer while
+  choosing; the server decides.
+- **Search and filters.** `FilterParams.include_hidden`: a **query string that doesn't say includes them** (so the search box always finds
+  hidden tasks), a **stored filter that doesn't say leaves them out** (every filter saved before), and a saved filter's page takes the filter's own
+  value. The search form sends `include_hidden=0` ahead of its checkbox, and the last value counts.
+- **Activity log**: `EventKind.HIDE` (`until`, and `amount` / `unit`), also inside `created`; a day that moved with the due date is not logged
+  (the `due` entry says it), a rule dropped with the date is, as automatic.
+- **JWT API so far**: `GET /tasks` leaves hidden tasks out of `today`, `upcoming` and `all` but not of a search (`q`), and a saved filter's
+  `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it). OpenAPI 3.7.0.
+- **Tests**: `apps/todo/tests/test_hiding.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI case TODO-94.
+
 #### Titles
 
 A title is **inline Markdown** (issue #402; see "Markdown" > "One line"): stored, edited,
@@ -9042,7 +9084,7 @@ Issue #181 (`services/search.py`, `services/filters.py`, `services/saved_filters
   include_completed, filters, page, decorate)` is the issue's function (the explicit `q`, `mode` and
   `include_completed` win over the filters' own); `filters.filter_page(user, params)` is the same for a
   `FilterParams`.
-- **Structured filters** (`FilterParams`, frozen): `q`, `mode`, `include_completed`, `priorities` (a subset of
+- **Structured filters** (`FilterParams`, frozen): `q`, `mode`, `include_completed`, `include_hidden` (issue #473, see "Hiding tasks"), `priorities` (a subset of
   0..3, any of them), `states` and `resolution` (issue #272, see "States and resolutions"), `labels` (the user's ids sorted, and `none`; **any of them**), `date_range` (`any`,
   `overdue` (open, before today), `today`, `next_7_days` / `next_30_days` (**today through today + N**,
   inclusive, overdue left out), `no_date`, `custom` with `date_from` / `date_to`, either open-ended; presets

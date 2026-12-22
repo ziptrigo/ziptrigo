@@ -32,6 +32,7 @@ FIELD_LABELS = {
     'due_date': 'Date',
     'due_time': 'Time',
     'labels': 'Labels',
+    'hide': 'Hide',
     'rrule': 'Repeat',
     'recurrence_mode': 'Repeat mode',
     'parent': 'Parent',

@@ -19,6 +19,8 @@ attachments and storage billing (#184), the "Add tasks by email" settings (#186)
   without the marks (TODO-82);
 - the **Write / Preview** switch of the description editor and the comment forms, rendered by the server with the
   task references the saved text gets (issue #436, TODO-93);
+- hiding a task until a day (issue #473, TODO-94): the dialog of a row, the Hide control of quick add and the task page, the
+  "N hidden" switch of All and of a project, repeats, subtasks, search and saved filters;
 - the task page `/todo/<number>/`: inline title edit, the Markdown description (checklists, `#1234` references,
   links), Complete, Close as won't do, the state chip, Postpone, Move to trash, Restore, Delete forever, then the details (the "Or type a date" box, due
   date, time, priority, labels, repeat), reminders, subtasks (add, complete, reorder), "Referenced by", then,
@@ -1779,6 +1781,34 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 16 | Turn JavaScript off and reload a task page. | No switch; the plain textareas work and the forms save as before. |
 | 17 | Switch the account to dark mode and a phone-sized window; repeat step 2. | The switch, the pane (border, background, text, links) are readable in both and nothing scrolls sideways. |
 | 18 | Log in as `qa.broke` and run step 2's `POST /todo/preview/description/` by script with `text=#<T_CALL>` (qa.user's number that qa.broke lacks). | Rendered as plain text, never a link to qa.user's task; and a GET of the URL is a 405. |
+
+### TODO-94 Hiding a task until a day (issue #473)
+
+**Purpose:** a task can be left out of Today, Upcoming, All and its project's page until some time before it's due, for some time from today, or until a date.
+**Preconditions:** logged in as `qa.user@example.com`; a project `Car`; open tasks `Replace tires` (`T_TIRES`, in `Car`, due 6 months from today), `Plan garden` (`T_GARDEN`, no due date), `Call plumber` (due today) and `Service boiler` (`T_BOILER`, due 3 months from today, repeats every year). `qa.broke` has a task numbered `<BROKE_N>` that `qa.user` does not have.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Open **All**, then the calendar button (**Postpone or hide**) of `Replace tires` and **Hide until…**. | A dialog **Hide until…** naming the task and its due date. **Until some time before it's due** is chosen with `1` `months`, and under the fields "Comes back on <weekday date>.", a month before the due date. |
+| 2 | Choose **Until a date** without a date; then type today; then a day after the due date. | "Choose a date.", then "Choose a day after today.", then "It is due <date>. Choose that day or an earlier one.", in red; **Save** is disabled each time. |
+| 3 | Press **Escape**. | The dialog closes, nothing changed, and the focus is back on the calendar button. |
+| 4 | Open it again and **Save** `1` `months`. | The row leaves the list. Above it: "Hidden until <date>. **Show it now**". The sort bar says **1 hidden · Show**. |
+| 5 | Click **Show**. | The URL gets `hidden=1`. `Replace tires` is listed in its place, its title grey, with a pill "Hidden until <date>". Sorting by Title keeps it listed. **Hide again** leaves it out. |
+| 6 | Hide `Plan garden` from its menu. | "Until some time before it's due" is greyed with "Needs a due date."; **For some time from today** is chosen. After Save the switch says **2 hidden**. Click **Show it now** in the message: the page reloads with the task listed and "Plan garden is back in the lists." |
+| 7 | Open the calendar menu of `Call plumber`. | Instead of Hide until…: "Due today or earlier, so it can't be hidden." |
+| 8 | Open the project `Car`. | "... open · ... closed · 1 hidden"; the open count and the bar still include `Replace tires`, the list does not. **Show** lists it. The sidebar's count did not change. |
+| 9 | Open `/todo/<T_TIRES>/`. | Under the buttons: "This task is hidden until <date>: it is left out of Upcoming, All and its project. Search still finds it, and its reminders are still sent." and **Show it now**. In Details, **Hide** reads "1 month before due". |
+| 10 | Move the **Date** two months later. | It saves itself; the line's day moves two months later too. |
+| 11 | Set the **Date** to tomorrow. Then to today. | Tomorrow: the line is gone (a month before has passed) and the task is on Upcoming. Today: it is on Today. Put the original date back: it is hidden again. |
+| 12 | Clear the **Date** (confirm if it asks about reminders), then open **History**. | **Hide** reads "Always shown". The history has "Hidden until 1 month before it's due (<date>)" and, marked Automatic, "Shown in the lists again". |
+| 13 | On `/todo/<T_BOILER>/` open **Hide** and choose **Until some time before it's due**, `2` `weeks`. | Also "It repeats: each next one is hidden the same way."; with **Until a date** it says "It repeats: this is for this one only. The next one starts shown." Choose the first and **Done**. |
+| 14 | **Complete** it. | The next occurrence (a year later) is not on All; **Show** lists it with "Hidden until" two weeks before its date. |
+| 15 | Add a subtask to a hidden task, then open **All**. | The subtask is left out with its parent and listed on the parent's page. Give the subtask today's date: it shows on Today. |
+| 16 | Quick add `Order seeds` with **Hide** > **For some time from today** `5` `days`. | "Task added. Hidden until <today + 5 days>." It is not in the list. |
+| 17 | Search `seeds` in the sidebar's search box. | It is found, with its pill; **Include hidden** is ticked. Untick it: "Nothing matches. ... Hidden tasks are left out unless you tick Include hidden." and the URL has `include_hidden=0`. |
+| 18 | Tick it, choose **Priority: No priority** and clear the text; **Save as filter** `Far`. Untick the box on the filter's page and **Update filter**. | The summary ends "including hidden" and the sidebar count includes the hidden tasks; after the update neither does. A filter saved before this feature leaves hidden tasks out. |
+| 19 | Run step 1's request by script for `/todo/<BROKE_N>/hide/`. | 404. |
+| 20 | Repeat steps 1 and 9 on a phone-sized window and in dark mode. | The dialog and the Hide popover fit the screen and are readable; nothing scrolls sideways. |
 
 ## Out of scope
 

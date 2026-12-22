@@ -122,6 +122,7 @@ urlpatterns = [
     path('<int:number>/state/', views.task_state, name='set-state'),
     path('<int:number>/project/', views.task_move, name='move'),
     path('<int:number>/uncomplete/', views.task_uncomplete, name='uncomplete'),
+    path('<int:number>/hide/', views.task_hide, name='hide'),
     path('<int:number>/postpone/', views.task_postpone, name='postpone'),
     path('<int:number>/trash/', views.task_trash, name='trash-task'),
     path('<int:number>/restore/', views.task_restore, name='restore'),

@@ -237,10 +237,29 @@ def not_archived() -> Q:
     return Q(project__isnull=True) | Q(project__archived_at__isnull=True)
 
 
-def listed_tasks(user: User) -> QuerySet:
+def hidden(today: date) -> Q:
+    """A condition on a `Task`: it is hidden from the lists on `today`, the user's (issue #473,
+    `services.hiding`): by its own day or by its open parent's, and not yet due. The query form of
+    `Task.hidden_day`; `~hidden(today)` is every task that shows, closed ones included."""
+    not_due = Q(due_date__isnull=True) | Q(due_date__gt=today)
+    parent_not_due = Q(parent__due_date__isnull=True) | Q(parent__due_date__gt=today)
+    with_parent = (
+        Q(parent__hidden_until__gt=today, parent__completed_at__isnull=True) & parent_not_due
+    )
+    return Q(completed_at__isnull=True) & not_due & (Q(hidden_until__gt=today) | with_parent)
+
+
+def listed_tasks(user: User, *, include_hidden: bool = False) -> QuerySet:
     """The user's open, non-trashed tasks that the lists show: `open_tasks` without the tasks of
-    archived projects. (`open_tasks` stays the set the cap on open tasks counts.)"""
-    return open_tasks(user).filter(not_archived())
+    archived projects and, unless `include_hidden`, without the hidden ones. (`open_tasks` stays the
+    set the cap on open tasks counts.)"""
+    queryset = open_tasks(user).filter(not_archived())
+    return queryset if include_hidden else queryset.filter(~hidden(user_today(user)))
+
+
+def hidden_tasks(user: User) -> QuerySet:
+    """The tasks `listed_tasks` leaves out because they are hidden: what "N hidden" on All counts."""
+    return listed_tasks(user, include_hidden=True).filter(hidden(user_today(user)))
 
 
 def project_tasks(project, *, include_closed: bool = False) -> QuerySet:

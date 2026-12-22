@@ -7,6 +7,7 @@ from apps.accounts.models import User
 from apps.accounts.services.timezones import user_today
 
 from ..models import SELECTABLE_STATES, Label, Priority, RecurrenceMode, Resolution, TaskState
+from ..services import hiding
 from ..services.blockers import parse_numbers
 from ..services.limits import TITLE_MAX
 from ..services.recurrence import parse_rule
@@ -19,16 +20,61 @@ from ..services.tasks import (
     clean_description,
 )
 
+HIDE_FIELDS = ('hide_mode', 'hide_amount', 'hide_unit', 'hide_until')
+
 #: The parts of the task page that save on their own (`part` in the POST): which fields each one
 #: sends. Without a `part` the form is the whole task form (the quick-add box).
 PARTS = {
     'title': ('title',),
     'description': ('description',),
-    'details': ('priority', 'due_date', 'due_time', 'labels', 'rrule', 'recurrence_mode'),
+    'details': (
+        'priority',
+        'due_date',
+        'due_time',
+        'labels',
+        'rrule',
+        'recurrence_mode',
+        *HIDE_FIELDS,
+    ),
 }
 
 
-class TaskForm(forms.Form):
+class HideFieldsMixin(forms.Form):
+    """When a task comes back into the lists (issue #473), as the Hide control posts it
+    (`static/todo/js/hide.js`): `hide_mode` `before` (with an amount and a unit) or `date` (with a
+    day), or empty for "always shown". `services.hiding` says whether it fits the task."""
+
+    hide_mode = forms.ChoiceField(
+        label='Hide',
+        required=False,
+        choices=[(mode, mode) for mode in hiding.HIDE_MODES],
+        error_messages={'invalid_choice': hiding.MODE_MESSAGE},
+    )
+    hide_amount = forms.IntegerField(
+        label='Hide', required=False, error_messages={'invalid': hiding.AMOUNT_MESSAGE}
+    )
+    hide_unit = forms.CharField(label='Hide', required=False)
+    hide_until = forms.DateField(
+        label='Hide', required=False, error_messages={'invalid': hiding.DATE_MESSAGE}
+    )
+
+    def clean(self):
+        cleaned = super().clean() or {}
+        self.hide_rule: hiding.HideRule | None = None
+        if 'hide_mode' in self.fields and not any(name in self.errors for name in HIDE_FIELDS):
+            try:
+                self.hide_rule = hiding.read_rule(
+                    cleaned.get('hide_mode') or '',
+                    amount=cleaned.get('hide_amount'),
+                    unit=cleaned.get('hide_unit') or '',
+                    until=cleaned.get('hide_until'),
+                )
+            except ValidationError as exc:
+                self.add_error('hide_mode', exc.message_dict['hide'][0])
+        return cleaned
+
+
+class TaskForm(HideFieldsMixin):
     """The quick-add box and the task page's editable parts. It only gathers and parses the fields;
     every rule is `services.tasks`' own, so the web and the API can't drift apart."""
 
@@ -133,8 +179,11 @@ class TaskForm(forms.Form):
             # A request without the Repeat controls leaves the repeat rule alone (an empty `rrule`
             # would stop it).
             and (name not in ('rrule', 'recurrence_mode') or name in self.data)
-            and name not in ('state', 'blocked_by', 'project', 'section')
+            and name not in ('state', 'blocked_by', 'project', 'section', *HIDE_FIELDS)
         }
+        # Likewise: a request without the Hide control leaves the task as hidden as it was.
+        if 'hide_mode' in self.fields and 'hide_mode' in self.data:
+            values['hide'] = self.hide_rule
         if 'labels' in values:
             values['labels'] = list(values['labels'])
         return values
@@ -162,6 +211,10 @@ class SubtaskForm(forms.Form):
     title = forms.CharField(
         label='Title', max_length=TITLE_MAX, error_messages={'required': 'Title is required.'}
     )
+
+
+class HideForm(HideFieldsMixin):
+    """The Hide dialog of a row, and "Show it now" (an empty `hide_mode`)."""
 
 
 class PostponeForm(forms.Form):

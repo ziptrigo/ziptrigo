@@ -13,7 +13,7 @@ from typing import Any
 from apps.core.datetime_format import format_date, format_time
 
 from ..models import EventKind, Resolution, TaskSource, TaskState
-from . import recurrence
+from . import hiding, recurrence
 
 _REASONS = {
     'closed': 'was closed',
@@ -98,7 +98,19 @@ def _created(data: dict[str, Any]) -> str:
         text += f', in the project {data["project"]}'
     if data.get('rrule'):
         text += f'. Repeats: {_rule(data["rrule"])}'
+    if data.get('hide'):
+        text += f'. {_hide(data["hide"])}'
     return text
+
+
+def _hide(data: dict[str, Any]) -> str:
+    if not data.get('until'):
+        return 'Shown in the lists again'
+    day = _when(data['until'], None)
+    if data.get('amount'):
+        rule = hiding.describe(int(data['amount']), str(data.get('unit')))
+        return f'Hidden until {rule} ({day})'
+    return f'Hidden until {day}'
 
 
 def _section(data: dict[str, Any]) -> str:
@@ -218,6 +230,8 @@ def describe(event: Any) -> str:
             return _due(data)
         case EventKind.LABELS:
             return _labels(data)
+        case EventKind.HIDE:
+            return _hide(data)
         case EventKind.REPEAT:
             return _repeat(data)
         case EventKind.BLOCKER_ADDED:

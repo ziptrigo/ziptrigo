@@ -152,6 +152,7 @@ class TestFilters:
             'labels': [],
             'projects': [],
             'include_archived': False,
+            'include_hidden': False,
             'date_range': 'any',
             'date_from': None,
             'date_to': None,

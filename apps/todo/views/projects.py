@@ -29,7 +29,7 @@ from ..forms import MoveForm, ProjectForm, SectionForm, TaskForm
 from ..limits import MAX_SECTIONS_PER_PROJECT, PROJECT_PAGE_LIMIT
 from ..models import DEFAULT_LABEL_COLOR, Label, Project, Section, Task
 from ..services import SORTS, order_tasks, project_tasks, projects, sort_direction
-from ..services.dates import DEFAULT_DIRECTIONS
+from ..services.dates import DEFAULT_DIRECTIONS, hidden
 from ..services.references import render_markdown, resolver_for_request
 from .common import (
     announces_change,
@@ -42,7 +42,7 @@ from .common import (
     render_page,
     validation_lines,
 )
-from .lists import PAGE_SIZE, _query, decorate
+from .lists import PAGE_SIZE, _query, decorate, hidden_switch
 from .tasks import after_action
 
 SLOT = '#project-msg'
@@ -236,7 +236,9 @@ PROJECT_SORT_DEFAULT = 'manual'
 PROJECT_SORTS = {PROJECT_SORT_DEFAULT: 'Manual', **SORTS}
 
 
-def _sort_links(sort: str, direction: str, show_closed: bool) -> list[dict]:
+def _sort_links(
+    sort: str, direction: str, show_closed: bool, show_hidden: bool = False
+) -> list[dict]:
     """The "Sort by" bar of a project's page (`lists.sort_links`' shape). Manual is the default and
     has no direction; the active one of the others links to the opposite direction."""
     links = []
@@ -256,6 +258,7 @@ def _sort_links(sort: str, direction: str, show_closed: bool) -> list[dict]:
                     sort=key if key != PROJECT_SORT_DEFAULT else '',
                     dir=wanted,
                     closed='1' if show_closed else '',
+                    hidden='1' if show_hidden else '',
                 ),
                 'active': active,
                 'direction': direction if active and key != PROJECT_SORT_DEFAULT else '',
@@ -272,7 +275,9 @@ def project_page(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
     in `?sort=` order (`manual`, the default: `Task.project_position`, set by dragging; or `date`,
     `priority`, `created`, `title` with `?dir=`). `?closed=1` adds the closed tasks in their own
     block below, 50 a page (`?page=`). The open tasks are not paged (sections and dragging work on
-    the whole list); beyond `PROJECT_PAGE_LIMIT` the page points at the search."""
+    the whole list); beyond `PROJECT_PAGE_LIMIT` the page points at the search. Tasks hidden until
+    a later day (issue #473) are left out, though the project's counts have them; `?hidden=1` lists
+    them too."""
     user = request.user
     listed = projects_context(user)  # every project with its counts: this one is among them
     project = next((item for item in listed['all_projects'] if item.pk == project_id), None)
@@ -286,9 +291,12 @@ def project_page(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
     direction = 'asc' if manual else sort_direction(sort, request.GET.get('dir'))
     show_closed = request.GET.get('closed') == '1'
 
-    ordered = order_tasks(
-        decorate(project_tasks(project)), 'project_manual' if manual else sort, direction
-    )
+    tasks = project_tasks(project)
+    switch = hidden_switch(request, 'project', tasks.filter(hidden(today)).count())
+    show_hidden = switch['show_hidden']
+    if not show_hidden:
+        tasks = tasks.filter(~hidden(today))
+    ordered = order_tasks(decorate(tasks), 'project_manual' if manual else sort, direction)
     open_rows = list(ordered[: PROJECT_PAGE_LIMIT + 1])
     truncated = len(open_rows) > PROJECT_PAGE_LIMIT
     open_rows = open_rows[:PROJECT_PAGE_LIMIT]
@@ -302,6 +310,7 @@ def project_page(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
     base = {
         'sort': sort if not manual else '',
         'dir': direction if not manual and direction != DEFAULT_DIRECTIONS[sort] else '',
+        'hidden': '1' if show_hidden else '',
     }
     context = {
         'project': project,
@@ -317,11 +326,12 @@ def project_page(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
         'page_limit': PROJECT_PAGE_LIMIT,
         'today': today,
         'view': 'project',
-        'sort_links': _sort_links(sort, direction, show_closed),
+        'sort_links': _sort_links(sort, direction, show_closed, show_hidden),
         # Rows are dragged only in the hand-made order of a project that is not archived.
         # (nor while the list is cut at the cap: numbering only the rows shown would let the hidden
         # ones land among them)
         'sortable': manual and not project.is_archived and not truncated,
+        **switch,
         'show_closed': show_closed,
         'closed_toggle_query': _query(**base, closed='' if show_closed else '1'),
         'page_url': _project_url(project),

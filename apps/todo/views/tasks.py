@@ -25,12 +25,14 @@ from apps.accounts.http import AuthenticatedHttpRequest
 from apps.accounts.services.timezones import user_today
 from apps.billing.services import InsufficientCreditsError
 from apps.core import ratelimit
+from apps.core.datetime_format import format_date
 from apps.core.htmx import hx_redirect, is_htmx
 from apps.core.markdown import inline_plain_text
 
 from ..forms import (
     ChecklistForm,
     CloseForm,
+    HideForm,
     PostponeForm,
     ResolutionForm,
     StateForm,
@@ -50,9 +52,12 @@ from ..services import (
     delete_forever,
     get_account,
     has_manual_order,
+    hidden_tasks,
+    hiding,
     open_tasks,
     order_tasks,
     postpone_task,
+    project_tasks,
     projects,
     recurrence,
     referenced_by,
@@ -70,6 +75,7 @@ from ..services import (
     uncomplete_task,
     update_task,
 )
+from ..services.dates import hidden
 from .attachments import attachments_context
 from .comments import comments_context
 from .common import (
@@ -84,7 +90,17 @@ from .common import (
     render_page,
     validation_lines,
 )
-from .lists import VIEW_ALIASES, VIEWS, belongs, decorate, list_context, page_url, row_task
+from .lists import (
+    VIEW_ALIASES,
+    VIEWS,
+    belongs,
+    decorate,
+    hidden_switch,
+    list_context,
+    page_url,
+    row_task,
+    wants_hidden,
+)
 
 PANEL_MSG = '#task-msg'
 CREDITS_LINE = 'You do not have enough credits to add this task.'
@@ -183,11 +199,60 @@ def panel_response(
     return response
 
 
+def hidden_text(task: Task, today) -> str:
+    """What the page says once a task has been hidden or shown again, or added hidden."""
+    day = task.hidden_day(today)
+    if day is not None:
+        if hiding.rule_of(task) is None:
+            return f'Still hidden with its parent, until {format_date(day)}.'
+        return f'Hidden until {format_date(day)}.'
+    if hiding.rule_of(task) is not None:
+        return 'Saved. That day has passed, so the task stays in the lists.'
+    return f'{inline_plain_text(task.title)} is back in the lists.'
+
+
+def hidden_message(request: AuthenticatedHttpRequest, task: Task, text: str) -> bytes:
+    """`text` in the page's message slot, out of band, with "Show it now" while the task is hidden by
+    a rule of its own."""
+    undo = hiding.rule_of(task) is not None and task.hidden_day(user_today(request.user))
+    return render_to_string(
+        'todo/partials/hidden_message.html', {'task': task, 'text': text, 'undo': undo}, request
+    ).encode()
+
+
+def _hidden_switch(request: AuthenticatedHttpRequest, task: Task, view: str) -> bytes:
+    """The "N hidden" switch of the list an action came from, out of band: any action on a row can
+    change how many there are."""
+    if view == 'all':
+        count = hidden_tasks(request.user).count()
+    elif view == 'project' and task.project is not None:
+        count = project_tasks(task.project).filter(hidden(user_today(request.user))).count()
+    else:
+        return b''
+    context = {
+        **hidden_switch(request, view, count),
+        'page_url': page_url('all') if view == 'all' else projects_page_url(task),
+        'list_url': reverse('todo:list'),
+        'oob': True,
+    }
+    return render_to_string('todo/partials/hidden_switch.html', context, request).encode()
+
+
+def projects_page_url(task: Task) -> str:
+    return reverse('todo:project', args=[task.project_id])
+
+
 def after_action(
-    request: AuthenticatedHttpRequest, task: Task, *, refresh_comments: bool = False
+    request: AuthenticatedHttpRequest,
+    task: Task,
+    *,
+    refresh_comments: bool = False,
+    page_message: bytes = CLEAR_PAGE_MSG,
 ) -> HttpResponse:
     """The answer to a successful action on `task`: the panel (from the task page), the row, or an
-    empty body that removes the row (it left the list it was in). Without htmx, a redirect back."""
+    empty body that removes the row (it left the list it was in). Without htmx, a redirect back.
+    `page_message` is what the list page's message slot shows (nothing by default, which clears a
+    refusal an earlier action left in it)."""
     if not is_htmx(request):
         return redirect(_task_url(task)) if _is_page(request) else redirect_back(request)
     if _is_page(request):
@@ -202,16 +267,17 @@ def after_action(
         'oob_nav': True,
         'today_count': today_count(request.user),
         'sortable': request.POST.get('sortable') == '1',
+        'show_hidden': wants_hidden(request),
     }
     template = (
         'todo/partials/task_row.html'
-        if belongs(fresh, view, today)
+        if belongs(fresh, view, today, show_hidden=wants_hidden(request))
         else 'todo/partials/row_gone.html'
     )
     response = render(request, template, context)
     response.content += _refreshed_neighbours(request, fresh, view, today)
-    # A success clears a refusal an earlier action left in the page's message slot.
-    response.content += CLEAR_PAGE_MSG
+    response.content += _hidden_switch(request, fresh, view)
+    response.content += page_message
     return response
 
 
@@ -230,7 +296,13 @@ def _refreshed_neighbours(request: AuthenticatedHttpRequest, task: Task, view: s
             parts.append(
                 render_to_string(
                     'todo/partials/task_row.html',
-                    {'task': sibling, 'view': view, 'today': today, 'oob': True},
+                    {
+                        'task': sibling,
+                        'view': view,
+                        'today': today,
+                        'oob': True,
+                        'show_hidden': wants_hidden(request),
+                    },
                     request=request,
                 )
             )
@@ -307,14 +379,18 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
     except ValidationError as exc:
         return refuse(request, validation_lines(exc), retarget='#quick-add-msg')
 
+    today = user_today(request.user)
+    added = 'Task added.'
+    if task.hidden_day(today) is not None:  # say so: it is not in the list it was added from
+        added = f'Task added. {hidden_text(task, today)}'
     if not is_htmx(request):
-        messages.success(request, 'Task added.')
+        messages.success(request, added)
         return redirect_back(request)
     view = request.POST.get('view', '')
     if view == 'project':
         # A project's own page is not an htmx list: reload it (the page the form is on, also when
         # the task was put in another project or in none), with a message.
-        messages.success(request, 'Task added.')
+        messages.success(request, added)
         back = request.headers.get('Referer', '')
         if not url_has_allowed_host_and_scheme(
             back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
@@ -344,7 +420,13 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
             **projects_context(request.user),  # the quick-add box's Project select
         }
     )
-    return render(request, 'todo/partials/task_list.html', context)
+    response = render(request, 'todo/partials/task_list.html', context)
+    response.content += (
+        hidden_message(request, task, added)
+        if task.hidden_day(today) is not None
+        else CLEAR_PAGE_MSG
+    )
+    return response
 
 
 @login_required
@@ -535,6 +617,7 @@ def _close_controls(request: AuthenticatedHttpRequest, task: Task) -> bytes:
             'today': user_today(request.user),
             'oob': True,
             'sortable': request.POST.get('sortable') == '1',
+            'show_hidden': wants_hidden(request),
         }
     return render_to_string(template, context, request=request).encode()
 
@@ -726,6 +809,38 @@ def task_postpone(request: AuthenticatedHttpRequest, number: int) -> HttpRespons
         ),
         task=task,
     )
+
+
+@login_required
+@require_POST
+@announces_change
+def task_hide(request: AuthenticatedHttpRequest, number: int) -> HttpResponse:
+    """Hide the task from the lists until a day, or show it now (an empty `hide_mode`): the Hide
+    dialog of a row (`dialog=1`, whose own slot gets a refusal) and the "Show it now" buttons. The
+    page then says until when, with a way back."""
+    task = owned_task(request, number)
+    slot = '#hide-dialog-msg' if request.POST.get('dialog') == '1' else _slot(request)
+    fallback = _task_url(task) if _is_page(request) else ''
+    form = HideForm(request.POST)
+    if not form.is_valid():
+        return refuse(request, form_error_lines(form), retarget=slot, fallback=fallback)
+    changes = {'hide': form.hide_rule}
+    today = user_today(request.user)
+    try:  # a refusal spends no budget
+        if form.hide_rule is not None and form.hide_rule != hiding.rule_of(task):
+            hiding.check(form.hide_rule, task.due_date, today)
+    except ValidationError as exc:
+        return refuse(request, validation_lines(exc), retarget=slot, fallback=fallback)
+    if (response := limited(request, 'TODO_EDIT_USER', retarget=slot)) is not None:
+        return response
+    try:
+        update_task(task, changes=changes)
+    except ValidationError as exc:
+        return refuse(request, validation_lines(exc), retarget=slot, fallback=fallback)
+    text = hidden_text(task, today)
+    if not is_htmx(request):
+        messages.success(request, text)
+    return after_action(request, task, page_message=hidden_message(request, task, text))
 
 
 @login_required
