@@ -59,8 +59,16 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
     )
 
 
-#: How many file names the recipient email lists before it says how many more there are.
+#: How many file names an email lists before it says how many more there are.
 MAX_LISTED_FILES = 20
+
+
+def _file_lines(names: list[str]) -> list[str]:
+    """One "- name" line per file, then how many were left out past `MAX_LISTED_FILES`."""
+    lines = [f'- {n}' for n in names[:MAX_LISTED_FILES]]
+    if len(names) > MAX_LISTED_FILES:
+        lines.append(f'- and {len(names) - MAX_LISTED_FILES} more')
+    return lines
 
 
 def _received_line(names: list[str], fallback: str) -> str:
@@ -69,11 +77,7 @@ def _received_line(names: list[str], fallback: str) -> str:
         return f'You have received files: {fallback}.'
     if len(names) == 1:
         return f'You have received a file: {names[0]}.'
-    listed = names[:MAX_LISTED_FILES]
-    lines = [f'You have received {len(names)} files:'] + [f'- {n}' for n in listed]
-    if len(names) > len(listed):
-        lines.append(f'- and {len(names) - len(listed)} more')
-    return '\n'.join(lines)
+    return '\n'.join([f'You have received {len(names)} files:', *_file_lines(names)])
 
 
 @task
@@ -139,7 +143,11 @@ def send_download_notification(transfer_id: str, file_id: str | None) -> None:
 
 @task
 def send_expires_soon_notification(transfer_id: str) -> None:
-    """ "Expires tomorrow" -- to the sender, one day before a time-based expiry."""
+    """ "Expires tomorrow" -- to the sender, one day before a time-based expiry.
+
+    The one later email whose subject carries the title (the reminder only goes to the sender,
+    who typed it). Without a title neither the subject nor the text names the transfer; the file
+    list says what it holds."""
     try:
         transfer = Transfer.objects.select_related('owner').get(id=transfer_id)
     except Transfer.DoesNotExist:
@@ -147,15 +155,21 @@ def send_expires_soon_notification(transfer_id: str) -> None:
     if not transfer.owner or not transfer.owner.email:
         return
 
-    name = transfer_display_name(transfer)
+    named = f'Your transfer "{transfer.title}"' if transfer.title else 'Your transfer'
+    when = f' ({format_utc(transfer.expires_at)} UTC)' if transfer.expires_at else ''
+    body_lines = [f'{named} expires tomorrow{when}.', '']
+    names = [f.name for f in transfer.files.filter(uploaded=True)]
+    # A file request nobody has uploaded to yet has nothing to list.
+    if names:
+        body_lines += ['Files:', *_file_lines(names), '']
+    body_lines.append(f'Manage this transfer: {dashboard_url()}')
+
     send_email(
         to=transfer.owner.email,
-        subject=f'Your transfer "{transfer_file_label(transfer)}" expires tomorrow',
-        text_body=(
-            f'Your transfer "{name}" expires tomorrow'
-            f'{f" ({format_utc(transfer.expires_at)} UTC)" if transfer.expires_at else ""}.\n\n'
-            f'Manage this transfer: {dashboard_url()}'
-        ),
+        subject=f'{named} expires tomorrow'
+        if transfer.title
+        else 'Your transfer is about to expire',
+        text_body='\n'.join(body_lines),
     )
 
 

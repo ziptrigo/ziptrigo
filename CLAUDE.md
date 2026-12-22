@@ -3905,8 +3905,11 @@ the send and anonymous send forms (`SendOptionsForm.title`, first on the logged-
 `display_name`; a public request page without a title says **Upload files** (heading and browser title) and the
 password gate **File request**, never "Untitled request". **Emails**: bodies name the transfer by `display_name`
 (`services.naming.transfer_display_name`); **subjects of a send keep naming the first file** (`transfer_file_label`), never
-the title (free text; MAIL-12), and the recipient's email starts with `Title: <title>` when there is one. A request's owner-only emails
-(suspension, expiry, deleted) still name it by its title in the subject, as before (a request has no file to name it by; they are
+the title (free text; MAIL-12), and the recipient's email starts with `Title: <title>` when there is one. **The exception is the
+expiry reminder** (`send_expires_soon_notification`, sends and requests; it only goes to the owner, who typed the title): its
+subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is about to expire` without one (no file name either), and
+its text lists the uploaded files (at most `MAX_LISTED_FILES`, then "and N more"). A request's other owner-only emails
+(suspension, deleted) still name it by its title in the subject, as before (a request has no file to name it by; they are
 `file_label`). The two request emails (invite, done) show the title only when there is one (no "Untitled request" to an invitee).
 **Editing a sent one** (dashboard only): **Manage > Edit title & message** on a send's row (`POST /transfer/<id>/details/`,
 `file_transfer:update-details`, `forms.TransferDetailsForm` -- both fields must be posted --, `services.set_details`) changes both
