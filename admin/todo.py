@@ -9,7 +9,7 @@ you: "pay rent every month on the 1st"), list and search them, read and edit one
 it, block it by other tasks, read its history, postpone, trash and restore, comment, manage labels
 and reminders, attach and download files, download all the files of the tasks created in a date
 range as zip files and export the tasks as a spreadsheet (`export-files` and its companions,
-issue #326), run saved filters, and see or change the settings and the address tasks can be
+issue #326), hide a task from the lists until a later day (issue #473), run saved filters, and see or change the settings and the address tasks can be
 emailed to.
 
 A task is addressed by its number (the `1234` of `#1234`). The first 10 tasks of a month are free,
@@ -22,7 +22,8 @@ import mimetypes
 import re
 import shlex
 import time
-from datetime import date, datetime
+from calendar import monthrange
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -236,6 +237,28 @@ def _due(task: dict) -> str:
     return f'{task["due_date"]} {due_time}'.strip()
 
 
+def _hide_rule(task: dict) -> str:
+    """How the task is hidden, as it was chosen: `1 month before it's due`, `until 2027-01-12`."""
+    hide = task.get('hide')
+    if not hide:
+        return ''
+    if hide['until']:
+        return f'until {hide["until"]}'
+    amount = hide['amount']
+    return f"{amount} {hide['unit']}{'' if amount == 1 else 's'} before it's due"
+
+
+def _hidden(task: dict) -> str:
+    """The `Hidden` line of a task: until when, and how that was chosen."""
+    day, rule = task.get('hidden_until'), _hide_rule(task)
+    if not day:
+        return f'{rule} (shows now)' if rule else ''
+    if not rule:
+        return f'until {day}, with its parent'
+    # Another day than the one chosen: the due date comes first, or its parent is hidden longer.
+    return f'until {day}' if rule == f'until {day}' else f'until {day} ({rule})'
+
+
 def _priority(task: dict) -> str:
     return f'!{task["priority"]}' if task['priority'] else ''
 
@@ -293,6 +316,9 @@ def _task_table(tasks: list[dict], title: str) -> Table:
     for task in tasks:
         # To do is the ordinary state: only the others (and a closed task's resolution) are shown.
         status = '' if task['state'] == 'todo' and not task['closed_at'] else _status(task)
+        if task.get('hidden_until'):
+            status = f'{status}\n' if status else ''
+            status += f'Hidden until {task["hidden_until"]}'
         table.add_row(
             str(task['number']),
             _due(task),
@@ -356,6 +382,8 @@ def _task_line(task: dict) -> str:
         parts.append(_priority(task))
     if not task['closed_at'] and task['state'] != 'todo':
         parts.append(f'[{_status(task)}]')
+    if task.get('hidden_until'):
+        parts.append(f'[Hidden until {task["hidden_until"]}]')
     if task['recurrence'] is not None and task['recurrence']['ended_at'] is None:
         parts.append(f'{REPEAT} {task["recurrence"]["rrule_text"]}')
     return ' '.join(parts)
@@ -382,6 +410,74 @@ def _parse_due(value: str) -> tuple[str, str | None]:
         raise typer.BadParameter(
             'use YYYY-MM-DD or YYYY-MM-DDTHH:MM, like 2026-11-01 or 2026-11-01T09:30.'
         ) from None
+
+
+_HIDE_UNITS = {
+    'd': 'day',
+    'day': 'day',
+    'w': 'week',
+    'week': 'week',
+    'm': 'month',
+    'month': 'month',
+}
+
+
+def _parse_length(value: str, option: str) -> tuple[int, str]:
+    """`2 weeks`, `2w`, `1 month` as `(2, 'week')`: 1 to 365 days, weeks or months."""
+    match = re.fullmatch(r'(\d{1,3})\s*([a-z]+?)s?', value.strip().lower())
+    unit = _HIDE_UNITS.get(match[2]) if match else None
+    if match is None or unit is None or not 1 <= int(match[1]) <= 365:
+        raise typer.BadParameter(
+            f'{option}: use a number from 1 to 365 and a unit, like "5 days", "2 weeks" or 1m.'
+        )
+    return int(match[1]), unit
+
+
+def _later(day: date, amount: int, unit: str) -> date:
+    """`amount` `unit`s after `day` (a month after 31 January is the last day of February)."""
+    if unit != 'month':
+        return day + timedelta(days=amount * (7 if unit == 'week' else 1))
+    year, month = divmod(day.year * 12 + day.month - 1 + amount, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
+def _parse_hide(before: str | None, length: str | None, until: str | None) -> dict | None:
+    """The API's `hide` for `--hide-before`, `--hide-for` and `--hide-until` (one of them at most);
+    `None` when none is given. `--hide-for` is sent as the day it lands on, counted from this
+    computer's today, so it does not slide forward."""
+    if sum(value is not None for value in (before, length, until)) > 1:
+        raise typer.BadParameter('use only one of --hide-before, --hide-for and --hide-until.')
+    if before is not None:
+        amount, unit = _parse_length(before, '--hide-before')
+        return {'amount': amount, 'unit': unit}
+    if length is not None:
+        return {'until': _later(date.today(), *_parse_length(length, '--hide-for')).isoformat()}
+    if until is not None:
+        try:
+            return {'until': date.fromisoformat(until.strip()).isoformat()}
+        except ValueError:
+            raise typer.BadParameter('--hide-until: use YYYY-MM-DD, like 2027-01-12.') from None
+    return None
+
+
+HideBeforeOption = Annotated[
+    str | None,
+    typer.Option(
+        '--hide-before',
+        help='Keep it out of the lists until this long before it\'s due: 5d, 2w, "1 month".',
+    ),
+]
+HideForOption = Annotated[
+    str | None,
+    typer.Option(
+        '--hide-for',
+        help='Keep it out of the lists for this long from today, by the date of this computer.',
+    ),
+]
+HideUntilOption = Annotated[
+    str | None,
+    typer.Option('--hide-until', help='Keep it out of the lists until this day, YYYY-MM-DD.'),
+]
 
 
 def _description(text: str | None, path: Path | None) -> str | None:
@@ -553,6 +649,12 @@ def todo_list(
     include_archived: bool = typer.Option(
         False, '--include-archived', help='With --view all, tasks of archived projects too.'
     ),
+    include_hidden: bool | None = typer.Option(
+        None,
+        '--include-hidden/--no-hidden',
+        help='Whether to list tasks hidden until a later day. A search (--q) finds them unless '
+        'you say --no-hidden; other lists leave them out.',
+    ),
     date_from: str | None = typer.Option(None, '--from', help='Earliest due date, YYYY-MM-DD.'),
     date_to: str | None = typer.Option(None, '--to', help='Latest due date, YYYY-MM-DD.'),
     sort: str | None = typer.Option(
@@ -583,6 +685,7 @@ def todo_list(
         todo list local --sort title --dir desc
         todo list local --project "Website relaunch" --sort manual
         todo list local --project none
+        todo list local --include-hidden
     """
     select_environment(environment)
     view = 'closed' if view == 'completed' else view  # the name this view had before version 2
@@ -616,6 +719,8 @@ def todo_list(
         params['project'] = ','.join(ids)
     if include_archived:
         params['include_archived'] = 'true'
+    if include_hidden is not None:
+        params['include_hidden'] = 'true' if include_hidden else 'false'
     if direction:
         params['dir'] = _choice(direction, {'asc': 'asc', 'desc': 'desc'}, '--dir')
     for name, value in (
@@ -664,6 +769,9 @@ def todo_add(
     section: str | None = typer.Option(
         None, '--section', help='A section of that project (a name or an id); needs --project.'
     ),
+    hide_before: HideBeforeOption = None,
+    hide_for: HideForOption = None,
+    hide_until: HideUntilOption = None,
     no_parse: bool = typer.Option(
         False, '--no-parse', help='Keep the title as typed: do not read a date out of it.'
     ),
@@ -684,8 +792,11 @@ def todo_add(
         todo add local "send invoice" --blocked-by 1200 --blocked-by 1201
         todo add local "think about it" --state on-hold
         todo add local "review mockups" --project "Website relaunch" --section Design
+        todo add local "replace car tires" --due 2027-06-22 --hide-before "1 month"
+        todo add local "plan the garden" --hide-for "5 days"
     """
     select_environment(environment)
+    hide = _parse_hide(hide_before, hide_for, hide_until)
     if section and not project:
         raise typer.BadParameter('--section needs --project.')
     payload: dict = {'title': ' '.join(title), 'parse_title': not no_parse}
@@ -715,6 +826,8 @@ def todo_add(
         payload['rrule'] = repeat
     if mode:
         payload['recurrence_mode'] = mode
+    if hide:
+        payload['hide'] = hide
 
     task = _call('post', '/tasks', json=payload)
     _say(f'Created {_task_line(task)}')
@@ -787,6 +900,7 @@ def todo_get(
     row('State', '' if task['closed_at'] else STATE_LABELS.get(task['state'], task['state']))
     row('Priority', _priority(task))
     row('Due', _due(task))
+    row('Hidden', _hidden(task))
     recurrence = task['recurrence']
     if recurrence is not None:
         ended = ' (stopped)' if recurrence['ended_at'] else ''
@@ -932,6 +1046,10 @@ def todo_edit(
         help='Put it in this section (a name or an id) of its project, or of --project.',
     ),
     no_section: bool = typer.Option(False, '--no-section', help='Take it out of its section.'),
+    hide_before: HideBeforeOption = None,
+    hide_for: HideForOption = None,
+    hide_until: HideUntilOption = None,
+    show: bool = typer.Option(False, '--show', help='Stop hiding it: show it in the lists again.'),
 ):
     """
     Change a task: only what you pass is changed.
@@ -948,8 +1066,13 @@ def todo_edit(
         todo edit local 1234 --project "Website relaunch" --section Design
         todo edit local 1234 --no-section
         todo edit local 1234 --no-project
+        todo edit local 1234 --hide-until 2027-01-12
+        todo edit local 1234 --show
     """
     select_environment(environment)
+    hide = _parse_hide(hide_before, hide_for, hide_until)
+    if hide and show:
+        raise typer.BadParameter('--show cannot be used with a --hide option.')
     if project and no_project:
         raise typer.BadParameter('--project and --no-project cannot be used together.')
     if section and (no_section or no_project):
@@ -1007,6 +1130,8 @@ def todo_edit(
             payload['section'] = _match_section(target, section)['id']
     if no_section:
         payload['section'] = None
+    if hide or show:
+        payload['hide'] = hide
     if not payload:
         raise _fail('Nothing to change: pass at least one option.')
 

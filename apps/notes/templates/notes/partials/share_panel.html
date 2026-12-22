@@ -1,4 +1,4 @@
-{% load datetime_format local_time %}
+{% load core_ui datetime_format local_time %}
 {% comment %} The share panel on the note page (htmx: fetched by the Share button, re-rendered by every action; the target is
    `#share-panel`, swapped as innerHTML). Needs `note`, `links` (`services.links.list_links`: each with `url`, `state`, `expiry_value`,
    `expires_field_id` and, when active on a note that isn't read-only, `qr`), `active_count`, `max_links`, `can_share` and `links_work`
@@ -31,6 +31,7 @@
             <div class="mt-1 max-w-xs">{% include 'core/components/date_picker.html' with name='expires_on' id='share-expires' min=today compact=True %}</div>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The link stops working at the end of that day. Leave it empty for no expiry.</p>
         </div>
+        {% include 'notes/partials/link_password_fields.html' with prefix='new' has_password=False %}
         <button type="submit"
                 class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary disabled:opacity-50 hover:bg-sage-400">
             <i class="fas fa-link mr-2" aria-hidden="true"></i>Create link</button>
@@ -47,6 +48,7 @@
         <li id="link-{{ link.pk }}" x-data="{ edit: false }" class="py-4{% if link.state != 'active' %} opacity-70{% endif %}">
             <div class="mb-2 flex flex-wrap items-center gap-2">
                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {% if link.mode == 'edit' %}bg-amber-100 text-amber-800 dark:bg-amber-400/10 dark:text-amber-300{% else %}bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300{% endif %}">{{ link.get_mode_display }}</span>
+                {% if link.is_password_protected %}{% pill 'gray' 'Password' icon='fas fa-key' %}{% endif %}
                 {% if link.state == 'revoked' %}<span class="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-400/10 dark:text-red-300">Revoked</span>
                 {% elif link.state == 'expired' %}<span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">Expired</span>{% endif %}
                 {% if link.label %}<span class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ link.label }}</span>{% endif %}
@@ -97,6 +99,7 @@
                     <div class="mt-1 max-w-xs">{% include 'core/components/date_picker.html' with name='expires_on' id=link.expires_field_id value=link.expiry_value min=today compact=True %}</div>
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Clear the date for no expiry.</p>
                 </div>
+                {% include 'notes/partials/link_password_fields.html' with prefix=link.pk|stringformat:'s' has_password=link.is_password_protected %}
                 <button type="submit"
                         class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary disabled:opacity-50 hover:bg-sage-400">Save link</button>
             </form>

@@ -29,6 +29,7 @@ from . import image_files, notices, versions
 from .accounts import get_account, lock_account
 from .errors import (
     CostChangedError,
+    LinkPasswordChangedError,
     LinkUnavailableError,
     NoteConflictError,
     NoteTakenDownError,
@@ -113,10 +114,13 @@ def _locked_note(note: Note) -> Note:
 def _lock_editing_link(link: ShareLink, note: Note) -> ShareLink:
     """The share link a save came through, locked and re-read: it must still be an active,
     editable link of this note, or `LinkUnavailableError` (a revoke or an expiry that landed
-    while the request was on its way). Call inside a transaction, after the note's lock."""
+    while the request was on its way), with the password it had when the request was let through
+    (else `LinkPasswordChangedError`). Call inside a transaction, after the note's lock."""
     fresh = ShareLink.objects.select_for_update().filter(pk=link.pk, note_id=note.pk).first()
     if fresh is None or fresh.mode != LinkMode.EDIT or not fresh.is_active():
         raise LinkUnavailableError
+    if fresh.password_hash != link.password_hash:
+        raise LinkPasswordChangedError
     return fresh
 
 
@@ -337,6 +341,8 @@ def duplicate_shared(link: ShareLink, user: User, *, expected_cost: int | None =
     note out of the Trash, not locked, not taken down). A takedown, a Trash, a lock, a revoke or an
     expiry that landed in between is `LinkUnavailableError`, which callers answer as they answer an
     unknown code (the API a 404, the website the neutral page): nothing reveals the note's state.
+    Whether the caller may see a password-protected link's note is the caller's check; a password
+    changed since `link` was looked up is `LinkPasswordChangedError`.
 
     Raises:
         LinkUnavailableError, ValidationError, CostChangedError, StorageFrozenError,
@@ -349,6 +355,8 @@ def duplicate_shared(link: ShareLink, user: User, *, expected_cost: int | None =
     seen = ShareLink.objects.select_related('note__user').filter(pk=link.pk).first()
     if seen is None or not is_available(seen):
         raise LinkUnavailableError
+    if seen.password_hash != link.password_hash:
+        raise LinkPasswordChangedError
     copies = _copy_image_files(seen.note, user, title=seen.note.title, expected_cost=expected_cost)
     used: list[image_files.ImageCopy] = []
     created = False
@@ -362,6 +370,8 @@ def duplicate_shared(link: ShareLink, user: User, *, expected_cost: int | None =
             fresh.note = source
             if not is_available(fresh):
                 raise LinkUnavailableError
+            if fresh.password_hash != link.password_hash:
+                raise LinkPasswordChangedError
             # The text may have changed since the images were copied: take the ones it shows now.
             shown = set(image_files.referenced_ids(source.content))
             used = [item for item in copies if item.source.pk in shown]

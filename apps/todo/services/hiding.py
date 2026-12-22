@@ -39,6 +39,9 @@ PAST_MESSAGE = 'Choose a day after today.'
 AMOUNT_MESSAGE = f'Choose a number from 1 to {HIDE_MAX_AMOUNT}.'
 UNIT_MESSAGE = 'Choose days, weeks or months.'
 DATE_MESSAGE = 'Choose a date.'
+#: What an API body is told: the values it takes, not the words of the page's select.
+UNIT_NAMES_MESSAGE = 'Use day, week or month as the unit.'
+BOTH_MESSAGE = 'Send either until, or amount with unit, not both.'
 MODE_MESSAGE = 'Choose when to show the task again.'
 CLOSED_MESSAGE = 'Only an open task can be hidden.'
 
@@ -71,6 +74,25 @@ def read_rule(mode: str, *, amount: Any = None, unit: str = '', until: date | No
             raise _error(DATE_MESSAGE)
         return HideRule(until=until)
     raise _error(MODE_MESSAGE)
+
+
+def read_fields(*, amount: int | None, unit: str | None, until: date | None) -> HideRule:
+    """The `HideRule` of an API body: `until`, or `amount` with `unit`."""
+    if until is not None and (amount is not None or unit):
+        raise _error(BOTH_MESSAGE)
+    mode = 'date' if until is not None or (amount is None and not unit) else 'before'
+    if mode == 'before' and amount is not None and unit not in HideUnit.values:
+        raise _error(UNIT_NAMES_MESSAGE)
+    rule = read_rule(mode, amount=amount, unit=unit or '', until=until)
+    assert rule is not None  # only an empty mode is no rule
+    return rule
+
+
+def as_dict(rule: HideRule | None) -> dict[str, Any] | None:
+    """`rule` as the API and the data export write it (what `read_fields` takes back)."""
+    if rule is None:
+        return None
+    return {'amount': rule.amount, 'unit': rule.unit or None, 'until': rule.until}
 
 
 def rule_of(task: Task) -> HideRule | None:

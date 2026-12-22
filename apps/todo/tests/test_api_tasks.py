@@ -42,6 +42,8 @@ TASK_KEYS = {
     'due_date',
     'due_time',
     'due_at',
+    'hide',
+    'hidden_until',
     'closed_at',
     'state',
     'resolution',

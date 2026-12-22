@@ -15,7 +15,12 @@ from .image import (
     NoteImageUploadTicketSchema,
     NoteImageUrlSchema,
 )
-from .link import NoteLinkCreateSchema, NoteLinkSchema, NoteLinkUpdateSchema
+from .link import (
+    NoteLinkCreateSchema,
+    NoteLinkSchema,
+    NoteLinkUpdateSchema,
+    NoteSharedDuplicateSchema,
+)
 from .note import (
     NoteChecklistSchema,
     NoteConflictSchema,
@@ -62,6 +67,7 @@ __all__ = [
     'NoteUpdateSchema',
     'NoteReorderSchema',
     'NoteSettingsSchema',
+    'NoteSharedDuplicateSchema',
     'NoteSettingsUpdateSchema',
     'NoteTagCreateSchema',
     'NoteTagOrderSchema',

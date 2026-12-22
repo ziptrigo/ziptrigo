@@ -37,6 +37,7 @@ LINK_KEYS = {
     'url',
     'mode',
     'label',
+    'password_protected',
     'expires_at',
     'revoked_at',
     'active',
@@ -197,7 +198,7 @@ class TestLinks:
         assert body['url'] == f'https://app.example.com/n/{link.code}'
         assert (body['mode'], body['label'], body['active']) == ('read', '', True)
         assert body['expires_at'] is None and body['revoked_at'] is None
-        assert body['last_edited_at'] is None
+        assert body['last_edited_at'] is None and body['password_protected'] is False
 
     def test_an_editable_link_with_a_label(self, client, auth, funded_user):
         note = create_note(funded_user, title='T')

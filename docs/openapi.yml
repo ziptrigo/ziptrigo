@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.7.0
+  version: 3.9.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -5638,9 +5638,9 @@ paths:
 
         the model. What only the creating transaction can decide (a race for the last slot or the last
 
-        credits, a repeat rule that fails against the final date) is still refused after the create
+        credits, a repeat rule or, with `parse_title`, a `hide` that doesn''t fit the final date) is still
 
-        budget was spent.'
+        refused after the create budget was spent.'
       tags:
       - To-do
       requestBody:
@@ -5762,7 +5762,12 @@ paths:
 
         included; `blocked` as a change is a 400), and a request that changes nothing -- the same
 
-        `blocked_by`, the same `state`, no other field -- spends no budget.
+        `blocked_by`, `state` or `hide`, no other field -- spends no budget.
+
+
+        `hide` keeps the task out of the lists until a later day (`null` shows it): see
+
+        `TaskUpdateSchema`.
 
 
         `project` moves the task (and its subtasks) to another project, or out of its project with
@@ -6679,7 +6684,9 @@ paths:
 
         (the end of that day in your time zone) or a date-time, not in the past. At most 10 links per
 
-        note are active at once (400).'
+        note are active at once (400). With a `password` visitors have to enter it before they see
+
+        anything of the note.'
       tags:
       - Notes
       requestBody:
@@ -6716,13 +6723,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteLinkSchema'
-      description: 'Change a link''s `mode`, `label` or `expires_at`; only the fields present are applied, and an
+      description: 'Change a link''s `mode`, `label`, `expires_at` or `password`; only the fields present are
 
-        explicit `null` clears `label` and `expires_at` (`mode` cannot be null: a 400). A revoked link
+        applied, and an explicit `null` clears `label`, `expires_at` and `password` (`mode` cannot be
 
-        cannot be changed (400); the code never changes. A body with nothing in it changes nothing and
+        null: a 400). A revoked link cannot be changed (400); the code never changes. A body with
 
-        spends no budget.'
+        nothing in it changes nothing and spends no budget.'
       tags:
       - Notes
       requestBody:
@@ -7286,9 +7293,24 @@ paths:
 
         for a code that doesn''t work (revoked, expired, unknown, or its note is in the Trash, locked or
 
-        taken down: the same answer for all, also when that changes while the copy is being made).'
+        taken down: the same answer for all, also when that changes while the copy is being made).
+
+
+        A link that asks for a password needs it in the body (`{"password": "..."}`): a 403 without it or
+
+        with a wrong one. Attempts share the website''s limits (a 429 over them). No body is needed
+
+        otherwise.'
       tags:
       - Notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/NoteSharedDuplicateSchema'
+              - type: 'null'
+        required: false
       security:
       - JWTAuth: []
   /api/notes/tags:
@@ -14284,6 +14306,41 @@ components:
       - name
       title: SectionRefSchema
       type: object
+    TaskHideSchema:
+      description: 'How a task is kept out of the lists until a later day: `amount` `unit`s before it is due
+
+        (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
+
+        hidden the same way), or until the day `until` (`amount` and `unit` are `null`; for this task
+
+        only). What was chosen, not whether the task is hidden now: that is `hidden_until`.'
+      properties:
+        amount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Amount
+        unit:
+          anyOf:
+          - enum:
+            - day
+            - week
+            - month
+            type: string
+          - type: 'null'
+          title: Unit
+        until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          title: Until
+      required:
+      - amount
+      - unit
+      - until
+      title: TaskHideSchema
+      type: object
     TaskRefSchema:
       description: 'A task another task is linked to (`blocked_by`, `blocks`). `open` says whether it is open:
 
@@ -14407,6 +14464,18 @@ components:
             type: string
           - type: 'null'
           title: Due At
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideSchema'
+          - type: 'null'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden_until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden Until
         closed_at:
           anyOf:
           - format: date-time
@@ -14548,6 +14617,8 @@ components:
       - due_date
       - due_time
       - due_at
+      - hide
+      - hidden_until
       - closed_at
       - state
       - resolution
@@ -15357,6 +15428,18 @@ components:
             type: string
           - type: 'null'
           title: Due At
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideSchema'
+          - type: 'null'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden_until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden Until
         closed_at:
           anyOf:
           - format: date-time
@@ -15527,6 +15610,8 @@ components:
       - due_date
       - due_time
       - due_at
+      - hide
+      - hidden_until
       - closed_at
       - state
       - resolution
@@ -16430,6 +16515,18 @@ components:
             type: string
           - type: 'null'
           title: Due At
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideSchema'
+          - type: 'null'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden_until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden Until
         closed_at:
           anyOf:
           - format: date-time
@@ -16575,6 +16672,8 @@ components:
       - due_date
       - due_time
       - due_at
+      - hide
+      - hidden_until
       - closed_at
       - state
       - resolution
@@ -16753,9 +16852,44 @@ components:
           - type: 'null'
           description: 'The id of a section of that project (a 400 `section: Unknown section.` for any other, and without a `project`). The task goes to the end of it.'
           title: Section
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideRuleSchema'
+          - type: 'null'
+          description: 'Keeps the task out of the lists until a later day. A 400 `hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after today or is after the due date. With `parse_title` the date read from the title counts, so such a refusal can come after the title was read.'
       required:
       - title
       title: TaskCreateSchema
+      type: object
+    TaskHideRuleSchema:
+      additionalProperties: false
+      description: '`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it''s due; 1 to 365 of
+
+        `day`, `week` or `month`) or `{"until": "2027-01-12"}` (a day), one or the other. The `null`s of
+
+        `TaskHideSchema` are accepted, so the value read may be sent back.'
+      properties:
+        amount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Amount
+        unit:
+          anyOf:
+          - enum:
+            - day
+            - week
+            - month
+            type: string
+          - type: 'null'
+          title: Unit
+        until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          title: Until
+      title: TaskHideRuleSchema
       type: object
     ReorderSchema:
       additionalProperties: false
@@ -16848,6 +16982,18 @@ components:
             type: string
           - type: 'null'
           title: Due At
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideSchema'
+          - type: 'null'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden_until:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden Until
         closed_at:
           anyOf:
           - format: date-time
@@ -17003,6 +17149,8 @@ components:
       - due_date
       - due_time
       - due_at
+      - hide
+      - hidden_until
       - closed_at
       - state
       - resolution
@@ -17040,7 +17188,7 @@ components:
 
         `due_date` and `due_time`, `labels` to no labels, `parent` to a top-level task, `rrule` to
 
-        stop repeating). A `title` cannot be empty, so `null` there is a 400.
+        stop repeating, `hide` to show the task). A `title` cannot be empty, so `null` there is a 400.
 
 
         `state` sets an open task''s state: `todo`, `in_progress` or `on_hold` (a 400 for anything else,
@@ -17155,6 +17303,11 @@ components:
           - type: 'null'
           description: Puts the task in a section of its project (the one it has, or the `project` sent with it), at the end of it; `null` takes it out of its section. A 400 for a section of another project, for a subtask, and for a change inside an archived project. The section the task already has is a no-op.
           title: Section
+        hide:
+          anyOf:
+          - $ref: '#/components/schemas/TaskHideRuleSchema'
+          - type: 'null'
+          description: Hides the task from the lists until a later day; `null` shows it again. Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and clearing the date removes that rule.
       title: TaskUpdateSchema
       type: object
     ErrorSchema:
@@ -17914,7 +18067,11 @@ components:
 
         means not revoked and not expired; the link *works* only while its note is also out of the
 
-        Trash, not locked and not taken down. A revoked link is never active again.'
+        Trash, not locked and not taken down. A revoked link is never active again.
+
+        `password_protected` says whether visitors have to enter a password first (the password itself is
+
+        never returned: only a hash is kept).'
       properties:
         id:
           format: uuid
@@ -17932,6 +18089,9 @@ components:
         label:
           title: Label
           type: string
+        password_protected:
+          title: Password Protected
+          type: boolean
         expires_at:
           anyOf:
           - format: date-time
@@ -17962,6 +18122,7 @@ components:
       - url
       - mode
       - label
+      - password_protected
       - expires_at
       - revoked_at
       - active
@@ -17993,15 +18154,23 @@ components:
           - type: 'null'
           description: 'A date ("2027-12-31"): the link stops working at the end of that day in the owner''s time zone. Or an ISO 8601 date-time; one without a UTC offset is read in the owner''s time zone. `null` means no expiry. Not in the past.'
           title: Expires At
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'What visitors have to enter before they see anything of the note, at most 128 characters; `null` for none. It guards the link: the note itself is stored as usual. Send it to people separately from the link.'
+          title: Password
       title: NoteLinkCreateSchema
       type: object
     NoteLinkUpdateSchema:
       additionalProperties: false
       description: 'Body for `PATCH /notes/{id}/links/{link_id}`: only the fields present are applied. An
 
-        explicit `null` clears `expires_at` and `label`; `mode` cannot be null (a 400). A revoked link
+        explicit `null` clears `expires_at`, `label` and `password`; `mode` cannot be null (a 400). A
 
-        cannot be changed (a 400); extending an expired one makes it active again.'
+        revoked link cannot be changed (a 400); extending an expired one makes it active again. A new
+
+        `password` (or removing it) locks out everyone who had entered the old one.'
       properties:
         mode:
           anyOf:
@@ -18025,6 +18194,12 @@ components:
           - type: 'null'
           description: 'A date ("2027-12-31"): the link stops working at the end of that day in the owner''s time zone. Or an ISO 8601 date-time; one without a UTC offset is read in the owner''s time zone. `null` means no expiry. Not in the past.'
           title: Expires At
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'What visitors have to enter before they see anything of the note, at most 128 characters; `null` for none. It guards the link: the note itself is stored as usual. Send it to people separately from the link.'
+          title: Password
       title: NoteLinkUpdateSchema
       type: object
     NoteSchema:
@@ -18410,6 +18585,17 @@ components:
           - type: 'null'
           title: Shrink New Images
       title: NoteSettingsUpdateSchema
+      type: object
+    NoteSharedDuplicateSchema:
+      additionalProperties: false
+      description: Body for `POST /shared/{code}/duplicate`, only needed for a link that asks for a password.
+      properties:
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+      title: NoteSharedDuplicateSchema
       type: object
     NoteTagSchema:
       description: 'One of the caller''s tags. `note_count` counts the notes that have it, the Trash not

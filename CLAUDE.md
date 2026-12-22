@@ -209,6 +209,8 @@ inv todo list local --priority 1,2 --label home --from 2026-11-01 --to 2026-11-3
 inv todo get local 1234 [--history]             # everything: state, blockers, description, comments, reminders, files, referenced by
 inv todo history local 1234 [--limit 50 --before <cursor>]   # the activity log, newest first
 inv todo edit local 1234 [--title ... --priority 1 --due 2026-11-05T09:00 --clear-due --label home --remove-label later]
+inv todo add local "replace car tires" --due 2027-06-22 --hide-before "1 month"   # hidden from the lists until then (issue #473); or --hide-for "5 days" | --hide-until 2027-01-12
+inv todo edit local 1234 --hide-until 2027-01-12 | --show ; list local --include-hidden | --q tires --no-hidden
 inv todo edit local 1234 --state on-hold | --blocked-by 1200 --blocked-by 1201 | --clear-blocked-by
 inv todo add local "send invoice" --state in-progress --blocked-by 1200
 inv todo done local 1234 1235 | trash local 1234 | restore local 1234    # done = close as Done
@@ -243,7 +245,7 @@ inv notes edit local <id> [--title ... --file plan.md --tag work --remove-tag la
 inv notes archive|unarchive|trash local <id> | restore|duplicate local <id> [--yes] | delete local <id> [--yes]   # restore/duplicate ask when it costs
 inv notes download local <id> [--out plan.md --force]   # streams to .part, then renames
 inv notes versions local <id> | version-restore local <id> <version-id> [--yes]
-inv notes links local <id> | share local <id> [--edit --label "for Sam" --expires 2026-12-31] | unshare local <id> <link-id> [--yes]
+inv notes links local <id> | share local <id> [--edit --label "for Sam" --expires 2026-12-31 --password] | unshare local <id> <link-id> [--yes]   # --password: visitors enter it first (issue #468), from NOTES_LINK_PASSWORD or a hidden prompt
 inv notes tags local | tag-add local work --color "#336699" | tag-edit local work --name job | tag-delete local work [--yes]
 inv notes filters local | filter-run local <id-or-name> [--limit 20]
 inv notes images local <note-id> | image-add local <note-id> photo.jpg ... [--no-shrink --insert]   # issue #407; --insert appends the references
@@ -7295,10 +7297,9 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
 
 #### Hiding tasks
 
-Issue #473, **PR 1 of 2** (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
+Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
 `static/todo/js/hide.js`, `partials/hide_{fields,control,dialog}.html`, `hidden_{switch,message}.html`, migration `0024`; mock
-`docs/ui-design/mocks/todo-hide-tasks.html`; PR 2 is the task fields and parameters in the JWT API, the CLI, the XLSX and "Download your
-data"). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
+`docs/ui-design/mocks/todo-hide-tasks.html`). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
 
 - **Two rules, one day.** `HideRule`: **some time before it's due** (`Task.hide_before_amount` 1 to 365 + `hide_before_unit` day / week /
   month, a month clamped to the month's last day) or **a day**. `Task.hidden_until` always holds the day, chosen or worked out; the
@@ -7331,10 +7332,22 @@ data"). A task far in the future is left out of **Today, Upcoming, All and its p
   value. The search form sends `include_hidden=0` ahead of its checkbox, and the last value counts.
 - **Activity log**: `EventKind.HIDE` (`until`, and `amount` / `unit`), also inside `created`; a day that moved with the due date is not logged
   (the `due` entry says it), a rule dropped with the date is, as automatic.
-- **JWT API so far**: `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
+- **JWT API** (OpenAPI 3.8.0). A task has **`hide`**, what was chosen (`{amount, unit, until}`: either `amount` + `unit` or `until`, the others
+  `null`; `null` for none), and **`hidden_until`**, `Task.hidden_day` (the day it comes back, `null` while it shows, closed or in the Trash).
+  `POST /tasks` and `PATCH /tasks/{number}` take `hide` (`TaskHideRuleSchema`; `null` shows it), so the value read may be sent back: what the task
+  already has is dropped from a `PATCH` before anything is judged or charged. `hiding.read_fields` / `as_dict` are the two directions (the
+  data export writes `as_dict` too); refusals are 400s `hide: ...` that spend no budget, except with `parse_title` and no
+  date in the body: the date the AI reads (which wins over a repeat rule's first one) is what `hide` is judged against, so only a day that has
+  passed is refused before the reading. `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
   says otherwise (so a saved filter's `params` replayed there list the same tasks), and a saved filter's
-  `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it). OpenAPI 3.7.0.
-- **Tests**: `apps/todo/tests/test_hiding.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI case TODO-94.
+  `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it).
+- **CLI**: `add` and `edit` take one of `--hide-before "1 month"` (or `2w`, `5d`), `--hide-for "5 days"` (sent as the day it lands on, from the
+  computer's own today) and `--hide-until 2027-01-12`; `edit --show`; `list --include-hidden/--no-hidden` (left out: the API's default). `list`, `get`
+  and the "Created" / "Updated" lines say until when.
+- **Exports**: `tasks.xlsx` has a **Hidden until** column (`hidden_day` as of the user's today: empty while the task shows), "Download your
+  data" the task's `hide`.
+- **Tests**: `apps/todo/tests/test_hiding.py`, `test_api_hiding.py`, `admin/tests/test_todo.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI
+  cases TODO-94 and TODO-95.
 
 #### Titles
 
@@ -8507,7 +8520,7 @@ this section is what is To-do's own.
   `part_name` goes through the optional `ExportKind.timezone_of` hook (`user_tz`, passed by Receipts and To-do, as `core`
   can't import `accounts`), so an evening export in UTC-8 is not named for tomorrow.
 - **The workbook** (`export_workbook.write_workbook`, openpyxl **write-only** mode into a temp file, copied into the zip
-  entry): sheet **Tasks** (number, title, description, state, resolution, priority, due date, due time, project, section,
+  entry): sheet **Tasks** (number, title, description, state, resolution, priority, due date, due time, hidden until, project, section,
   labels (comma-separated, by position), parent (number), created, closed -- the issue's `closed_at` is `completed_at` --,
   comments (not deleted), files) and sheet **Comments** (task number, task title, created, edited, comment as Markdown,
   files). A closed task says state `Closed` and its resolution (`Done` when an old row has none). Dates and times are real
@@ -10001,6 +10014,36 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
     overwritten while it still holds exactly the text before the save, so nothing but the first person's own
     intermediate text is lost from the history). Keying on something per visitor (a hashed session key) is the
     fix if that ever matters.
+  - **A link's password** (issue #468, the first of its pull requests; `services/passwords.py`,
+    `ShareLink.password_hash` with a `db_default`, migration `0006_link_password`; the mock is
+    `docs/ui-design/mocks/notes-passwords.html`, screens 1 and 2). Optional, on read-only and editable links alike.
+    **It guards the link, not the note**: the text is stored as usual and the owner never needs it under `/notes/`
+    (their own `/n/<code>` asks like for anyone). Hashed with Django's hasher (outside the locks: it is slow), at
+    most 128 characters, never shown again (not in the admin, the API or the export, which only say there is one;
+    the admin refuses a `password_hash` lookup like a `code` one). `create_link(password=)` / `update_link(password=)`:
+    `UNCHANGED` leaves it, `None` removes it, text sets it (`Enter a password.`, `Use at most 128 characters.`).
+    - **Every route of the link asks first** (`views.public._needs_password`; a test walks `public_urls` and fails on a
+      route it doesn't cover): the page is `notes/public/password.html`, which gets nothing of the note, not even its
+      title; raw, download and the editor redirect to it; an image is the neutral 404; the preview is a 204; a ticked
+      box, Duplicate and a plain edit POST go back to it (`HX-Refresh` for htmx) and change nothing. A dead link is the
+      neutral page whether or not it had a password. **Reporting stays open** without it, so the plain-POST answer
+      of the report form renders the password page around the form, never the note.
+    - `POST /n/<code>/unlock` (`n:unlock`, CSRF protected; 422 `Incorrect password. Check it with the person who sent you the
+      link.`) remembers a right one in the session as a **fingerprint of the hash** per link (at most 100 links), so setting
+      a new password, or the same one again, locks everyone out; removing it opens the link. Limits
+      `NOTES_PASSWORD_IP` (15 per 10 minutes, every attempt) and `NOTES_PASSWORD_LINK` (30 per 10 minutes across
+      addresses, wrong ones only: peeked, then hit), in `passwords.try_password`, shared with the JWT API.
+    - **A password changed while someone edits**: `save_note`, `toggle_checklist` and `duplicate_shared` compare the hash
+      again under their locks (`LinkPasswordChangedError`, a `LinkUnavailableError`). The editor's htmx save is refused with a
+      message in `#editor-msg`, so what was typed stays; entering the new one in another tab lets it be saved.
+    - *Panel*: **Require a password** on a link without one, Keep / Set a new password / Remove on one with
+      (`link_password_fields.html`, posts `password_choice` = `set` or `remove`, and `password`), show/hide, **Generate** (five of the 256 words in
+      `notes/js/link_password.js`: 40 bits, enough for a password only the server checks; **not** for an encryption key)
+      and **Copy**; a gray **Password** pill on the link.
+    - *API*: links carry `password_protected`; `password` on `POST` and `PATCH .../links` (`null` = none / remove);
+      `POST /shared/{code}/duplicate` takes an optional body `{password}`: **403** without it or with a wrong one, 429 over the
+      limits. OpenAPI 3.9.0.
+    - *Tests*: `apps/notes/tests/test_link_passwords.py`, the Playwright `tests_e2e/test_notes_sharing.py`, AI case NOTES-46.
   - **Duplicate for a visitor.** `POST /n/<code>/duplicate`: without a session a redirect to sign in with
     `next=/n/<code>`; a signed-in visitor who has yet to accept the current terms is sent to the accept page
     (the shared pages are never gated, making a note in an account is -- a small addition to the plan); else

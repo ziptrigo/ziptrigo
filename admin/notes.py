@@ -53,6 +53,7 @@ app = typer.Typer(
 # The token lives in `~/.notes_token.<environment>` (`admin.utils.token_file`).
 CLI = 'notes'
 PASSWORD_ENV = 'NOTES_PASSWORD'
+LINK_PASSWORD_ENV = 'NOTES_LINK_PASSWORD'
 
 YesAnnotation = Annotated[
     bool,
@@ -1168,6 +1169,7 @@ def notes_links(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
     table = Table(title='Share links')
     table.add_column('Mode', no_wrap=True)
     table.add_column('State', style='green', no_wrap=True)
+    table.add_column('Password', no_wrap=True)
     table.add_column('Expires', no_wrap=True)
     table.add_column('Label')
     table.add_column('URL', no_wrap=True)
@@ -1176,6 +1178,7 @@ def notes_links(environment: EnvironmentAnnotation, note_id: NoteAnnotation):
         table.add_row(
             link['mode'],
             _link_state(link),
+            'yes' if link.get('password_protected') else '',
             _day(link['expires_at']),
             Text(link['label']),
             link['url'],
@@ -1195,14 +1198,21 @@ def notes_share(
     expires: str | None = typer.Option(
         None, '--expires', help='ISO date (the end of that day) or date-time.'
     ),
+    password: bool = typer.Option(
+        False,
+        '--password',
+        help=f'Ask visitors for a password, typed at a hidden prompt or from {LINK_PASSWORD_ENV}.',
+    ),
 ):
     """
     Make a share link: anyone who has the address can read the note (and with --edit, change its
-    content). The address is printed.
+    content). With --password they have to enter it first; it is never an argument, so it stays out
+    of the shell history. The address is printed.
 
     Example:
         notes share local 1b6e2f4a-...
         notes share local 1b6e2f4a-... --edit --label "for Sam" --expires 2026-12-31
+        notes share local 1b6e2f4a-... --password
     """
     select_environment(environment)
     payload: dict = {'mode': 'edit' if edit else 'read'}
@@ -1210,9 +1220,13 @@ def notes_share(
         payload['label'] = label
     if expires:
         payload['expires_at'] = _expiry(expires)
+    if password:
+        payload['password'] = password_from_prompt_or_env(None, LINK_PASSWORD_ENV)
     link = _call('post', f'/notes/{note_id}/links', json=payload)
     _say(f'Made {"an editable" if edit else "a read-only"} link: {link["url"]}')
     _say(f'Link ID: {link["id"]}')
+    if password:
+        _say('It asks for the password. Send that separately from the link.')
 
 
 @app.command(name='unshare')

@@ -3581,3 +3581,119 @@ def test_size_text():
     assert todo._size_text(1536) == '1.5 KB'
     assert todo._size_text(100 * 1024 * 1024) == '100.0 MB'
     assert todo._size_text(3 * 1024**3) == '3.0 GB'
+
+
+# -- Hiding (issue #473) -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def today(monkeypatch):
+    class Frozen(todo.date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 31)
+
+    monkeypatch.setattr(todo, 'date', Frozen)
+
+
+@pytest.mark.parametrize(
+    ('args', 'hide'),
+    [
+        (['--hide-before', '1 month'], {'amount': 1, 'unit': 'month'}),
+        (['--hide-before', '2w'], {'amount': 2, 'unit': 'week'}),
+        (['--hide-before', '10 Days'], {'amount': 10, 'unit': 'day'}),
+        (['--hide-until', '2027-05-12'], {'until': '2027-05-12'}),
+        (['--hide-for', '5d'], {'until': '2027-02-05'}),
+        (['--hide-for', '2 weeks'], {'until': '2027-02-14'}),
+        (['--hide-for', '1m'], {'until': '2027-02-28'}),
+        (['--hide-for', '11 months'], {'until': '2027-12-31'}),
+    ],
+)
+def test_add_and_edit_hide_a_task(api, today, args, hide):
+    api.on('post', '/todo/tasks', FakeResponse(201, {**TASK, 'parsed': None}))
+    api.on('patch', '/todo/tasks/1234', FakeResponse(200, TASK))
+
+    assert invoke('add', 'local', 'Tires', *args).exit_code == 0
+    assert api.requests('post', '/tasks')[-1]['json']['hide'] == hide
+    assert invoke('edit', 'local', '1234', *args).exit_code == 0
+    assert api.requests('patch', '/tasks/1234')[-1]['json'] == {'hide': hide}
+
+
+def test_edit_show(api):
+    api.on('patch', '/todo/tasks/1234', FakeResponse(200, TASK))
+
+    assert invoke('edit', 'local', '1234', '--show').exit_code == 0
+    assert api.calls[0]['json'] == {'hide': None}
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        ['--hide-before', 'soon'],
+        ['--hide-before', '0d'],
+        ['--hide-before', '366 days'],
+        ['--hide-for', '1 year'],
+        ['--hide-until', '12/01/2027'],
+        ['--hide-before', '1m', '--hide-until', '2027-05-12'],
+        ['--hide-for', '1m', '--show'],
+    ],
+)
+def test_bad_hide_options_are_refused_before_calling(api, args):
+    assert invoke('edit', 'local', '1234', *args).exit_code == 2
+    assert api.calls == []
+
+
+@pytest.mark.parametrize(
+    ('args', 'sent'),
+    [([], None), (['--include-hidden'], 'true'), (['--no-hidden'], 'false')],
+)
+def test_list_asks_for_hidden_tasks(api, args, sent):
+    api.on('get', '/todo/tasks', FakeResponse(200, page(TASK)))
+
+    assert invoke('list', 'local', *args).exit_code == 0
+    assert api.calls[0]['params'].get('include_hidden') == sent
+
+
+BEFORE = {'amount': 1, 'unit': 'month', 'until': None}
+UNTIL = {'amount': None, 'unit': None, 'until': '2027-05-12'}
+
+
+@pytest.mark.parametrize(
+    ('hide', 'day', 'expected'),
+    [
+        (BEFORE, '2027-05-22', "Hidden: until 2027-05-22 (1 month before it's due)"),
+        (UNTIL, '2027-05-12', 'Hidden: until 2027-05-12\n'),
+        (UNTIL, '2027-05-01', 'Hidden: until 2027-05-01 (until 2027-05-12)'),
+        (BEFORE, None, "Hidden: 1 month before it's due (shows now)"),
+        (None, '2027-05-22', 'Hidden: until 2027-05-22, with its parent'),
+        (None, None, ''),
+    ],
+)
+def test_get_says_how_a_task_is_hidden(api, hide, day, expected):
+    task = {**TASK, 'attachments': [], 'referenced_by': [], 'hide': hide, 'hidden_until': day}
+    api.on('get', '/todo/tasks/1234', FakeResponse(200, task))
+    api.on('get', '/todo/tasks/1234/comments', FakeResponse(200, []))
+
+    output = invoke('get', 'local', '1234').output
+
+    assert expected in output and ('Hidden:' in output) == bool(expected)
+
+
+def test_list_and_add_say_until_when(api):
+    hidden = {**TASK, 'hide': UNTIL, 'hidden_until': '2027-05-12', 'parsed': None}
+    api.on('get', '/todo/tasks', FakeResponse(200, page(hidden)))
+    api.on('post', '/todo/tasks', FakeResponse(201, hidden))
+
+    assert 'Hidden until 2027-05-12' in flat(invoke('list', 'local', '--include-hidden'))
+    assert '[Hidden until 2027-05-12]' in flat(
+        invoke('add', 'local', 'x', '--hide-until', '2027-05-12')
+    )
+
+
+def test_list_shows_the_state_of_a_hidden_task_too(api):
+    held = {**TASK, 'state': 'on_hold', 'hide': UNTIL, 'hidden_until': '2027-05-12'}
+    api.on('get', '/todo/tasks', FakeResponse(200, page(held)))
+
+    output = flat(invoke('list', 'local', '--include-hidden'))
+
+    assert 'On hold' in output and 'Hidden until 2027-05-12' in output
