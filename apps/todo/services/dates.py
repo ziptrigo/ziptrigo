@@ -251,7 +251,8 @@ def hidden(today: date) -> Q:
 
 def listed_tasks(user: User, *, include_hidden: bool = False) -> QuerySet:
     """The user's open, non-trashed tasks that the lists show: `open_tasks` without the tasks of
-    archived projects and, unless `include_hidden`, without the hidden ones. (`open_tasks` stays the
+    archived projects and, unless `include_hidden`, without the hidden ones. (A task due today or
+    earlier is never hidden, so the sets of those below don't ask.) (`open_tasks` stays the
     set the cap on open tasks counts.)"""
     queryset = open_tasks(user).filter(not_archived())
     return queryset if include_hidden else queryset.filter(~hidden(user_today(user)))
@@ -272,14 +273,14 @@ def project_tasks(project, *, include_closed: bool = False) -> QuerySet:
 def today_set(user: User) -> QuerySet:
     """Open, non-trashed tasks due today or earlier (the overdue ones included), unordered: what
     the count beside Today counts."""
-    return listed_tasks(user).filter(due_date__lte=user_today(user))
+    return listed_tasks(user, include_hidden=True).filter(due_date__lte=user_today(user))
 
 
-def upcoming_set(user: User) -> QuerySet:
+def upcoming_set(user: User, *, include_hidden: bool = False) -> QuerySet:
     """Open, non-trashed tasks due after today and within the next `UPCOMING_DAYS` days,
-    unordered: what the Upcoming page lists."""
+    unordered: what the Upcoming page lists (without the hidden ones)."""
     today = user_today(user)
-    return listed_tasks(user).filter(
+    return listed_tasks(user, include_hidden=include_hidden).filter(
         due_date__gt=today, due_date__lte=today + timedelta(days=UPCOMING_DAYS)
     )
 
@@ -310,7 +311,7 @@ def trash_set(user: User) -> QuerySet:
 def todays_tasks(user: User) -> QuerySet:
     """Open, non-trashed tasks due *today* (not the overdue ones), unordered: the list the user can
     drag into a manual order, and the set `today_position` is taken over."""
-    return listed_tasks(user).filter(due_date=user_today(user))
+    return listed_tasks(user, include_hidden=True).filter(due_date=user_today(user))
 
 
 def subtasks_of(parent: Task) -> QuerySet:
@@ -322,13 +323,15 @@ def subtasks_of(parent: Task) -> QuerySet:
 def overdue_set(user: User) -> QuerySet:
     """Open, non-trashed tasks due before today that are not muted: what is overdue, what the Overdue
     section lists and what "Reschedule overdue to today" moves."""
-    return listed_tasks(user).filter(due_date__lt=user_today(user)).exclude(state__in=MUTED_STATES)
+    overdue = listed_tasks(user, include_hidden=True).filter(due_date__lt=user_today(user))
+    return overdue.exclude(state__in=MUTED_STATES)
 
 
 def muted_overdue_set(user: User) -> QuerySet:
     """Open, non-trashed muted tasks due before today: never shown as overdue, never moved by
     "Reschedule overdue"; where they show on Today is `TodoAccount.muted_overdue`."""
-    return listed_tasks(user).filter(due_date__lt=user_today(user), state__in=MUTED_STATES)
+    overdue = listed_tasks(user, include_hidden=True).filter(due_date__lt=user_today(user))
+    return overdue.filter(state__in=MUTED_STATES)
 
 
 def today_count(user: User, account: TodoAccount | None = None) -> int:

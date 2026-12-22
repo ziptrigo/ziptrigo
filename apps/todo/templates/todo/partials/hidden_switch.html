@@ -1,7 +1,9 @@
 {% comment %} "3 hidden · Show" in the sort bar of All and of a project's page (`views.lists.hidden_switch`): how many tasks
    are hidden until a later day, and a link that lists them too (dimmed) or leaves them out again. Always rendered, empty when
-   nothing is hidden: an action on a row refreshes it out of band (`oob`). {% endcomment %}
+   nothing is hidden: an action on a row refreshes it out of band (`oob`), with the
+   count in a project's header. {% endcomment %}
 <span id="hidden-switch"{% if oob %} hx-swap-oob="true"{% endif %} class="ml-auto text-gray-500 dark:text-gray-400">{% if hidden_count %}<i class="far fa-eye-slash mr-1" aria-hidden="true"></i>{{ hidden_count }} hidden &middot;
     <a href="{{ page_url }}{% if hidden_query %}?{{ hidden_query }}{% endif %}"
        {% if hidden_view == 'all' %}hx-get="{{ list_url }}?view=all{% if hidden_query %}&{{ hidden_query }}{% endif %}" hx-target="#task-list" hx-swap="innerHTML"{% endif %}
-       class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">{% if show_hidden %}Hide again{% else %}Show<span class="sr-only"> hidden tasks</span>{% endif %}</a>{% endif %}</span>
+       class="rounded-md text-sage-600 dark:text-sage-300 hover:underline">{% if show_hidden %}Hide again{% else %}Show<span class="sr-only"> hidden tasks</span>{% endif %}</a>{% endif %}</span>{% if oob and hidden_view == 'project' %}
+<span id="project-hidden-count" hx-swap-oob="true">{% if hidden_count %} &middot; {{ hidden_count }} hidden{% endif %}</span>{% endif %}

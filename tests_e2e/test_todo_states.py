@@ -191,7 +191,8 @@ def test_closing_a_parent_asks_about_its_open_subtasks(page: Page, receipts_serv
         dialog.get_by_role('button', name='Complete', exact=True).click()
 
         # The parent is done, its subtasks are still open (no tick on them).
-        expect(page.locator('#task-panel')).to_contain_text('Done')
+        # (Not the word "Done": the popovers of an open task's details have a button called that.)
+        expect(page.get_by_role('button', name='Reopen', exact=True)).to_be_visible()
         expect(page.locator('#subtasks li.task-row')).to_have_count(2)
         expect(page.locator('#subtasks .is-done')).to_have_count(0)
     finally:

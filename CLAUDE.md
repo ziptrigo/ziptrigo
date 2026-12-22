@@ -7306,18 +7306,19 @@ data"). A task far in the future is left out of **Today, Upcoming, All and its p
   comes back, or `None`) are the **same rule said twice; change both** (a test compares them over every combination): open, not yet due, and
   its own day, **or its open parent's**, is ahead. So moving the due date before a chosen day is not refused, and a subtask due today shows
   although its parent is hidden. A task's page always lists all its subtasks.
-- **What follows what.** Every writer of `due_date` recomputes a relative rule's day (`hiding.follow_due_date`: `update_task`,
-  `postpone_task`, `reschedule_overdue`); clearing the date drops the rule (a chosen day stays). The next occurrence of a repeating task
+- **What follows what.** Every writer of `due_date` recomputes a relative rule's day (`update_task`, `postpone_task`,
+  `reschedule_overdue`), **from the locked row's rule** (a stale copy's would stay wrong: an unchanged date is never recomputed); clearing the date drops the rule (a chosen day stays). The next occurrence of a repeating task
   takes a relative rule (`hiding.carried_over`), **never judged** (`create_task` skips the check with `previous`: completing must not fail
   over it), and not a chosen day.
 - **Refusals** (`hiding.check`, keyed `hide`): a task due today or earlier, "before it's due" with no due date, a day that is not after today, a
   day after the due date, a closed task. **A rule left as it was is never judged again** (the details form posts it with every save).
+  `check_update_task` makes them before any budget is spent; `_new_hide_rule` is the one check, repeated under the lock.
 - **It is not a state.** The task stays open, counts toward the cap and in a project's counts and progress, costs the same, still blocks others,
   and **its reminders are sent** (unlike On hold and archived projects, which hold theirs).
 - **Lists.** `listed_tasks(user, include_hidden=False)`; `hidden_tasks(user)` is what the switch counts. All and a project's page have
   **"N hidden · Show"** in the sort bar (`views.lists.hidden_switch`, `?hidden=1`, absent when nothing is hidden, refreshed out of band by every row
   action, keeping the page's sort from `HX-Current-URL`); the rows of such a list post `hidden=1`, so `belongs(..., show_hidden=)` keeps
-  them. A hidden row is dimmed with a "Hidden until" pill. Upcoming has no switch.
+  them. Hiding, showing or postponing a parent also refreshes its subtasks' rows (`_refreshed_subtasks`). A hidden row is dimmed with a "Hidden until" pill. Upcoming has no switch.
 - **Setting it.** The Hide popover of the quick-add box and of the details (four hidden inputs `hide_mode|amount|unit|until` holding the last
   choice that makes sense; it saves when it closes, like Repeat; a post without `hide_mode` leaves the task alone), and **Hide until...** /
   **Show it now** in a row's Postpone menu (`POST /todo/<n>/hide/`, `TODO_EDIT_USER` after the checks; the dialog's refusals go to
@@ -7328,7 +7329,8 @@ data"). A task far in the future is left out of **Today, Upcoming, All and its p
   value. The search form sends `include_hidden=0` ahead of its checkbox, and the last value counts.
 - **Activity log**: `EventKind.HIDE` (`until`, and `amount` / `unit`), also inside `created`; a day that moved with the due date is not logged
   (the `due` entry says it), a rule dropped with the date is, as automatic.
-- **JWT API so far**: `GET /tasks` leaves hidden tasks out of `today`, `upcoming` and `all` but not of a search (`q`), and a saved filter's
+- **JWT API so far**: `GET /tasks` leaves hidden tasks out of `upcoming` and `all` but not of a search (`q`); `include_hidden=true|false`
+  says otherwise (so a saved filter's `params` replayed there list the same tasks), and a saved filter's
   `params` has `include_hidden` (the schema refuses unknown keys, so a filter saved on the website needed it). OpenAPI 3.7.0.
 - **Tests**: `apps/todo/tests/test_hiding.py`, the Playwright `tests_e2e/test_todo_hiding.py`, AI case TODO-94.
 

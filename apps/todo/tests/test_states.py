@@ -576,12 +576,14 @@ class TestGroupsAndManualOrder:
         assert body.index('Doing') < body.index('Plain') < body.index('Held')
 
     def test_all_is_unchanged(self, web, funded_user, wednesday):
-        make_task(funded_user, title='Aa', due_date=wednesday, state='on_hold')
-        make_task(funded_user, title='Bb', due_date=wednesday, state='in_progress')
+        make_task(funded_user, title='Paused first', due_date=wednesday, state='on_hold')
+        make_task(funded_user, title='Started second', due_date=wednesday, state='in_progress')
 
         body = text(web.get(reverse('todo:all')))
 
-        assert body.index('Aa') < body.index('Bb')  # by date, then the usual order: oldest first
+        assert body.index('Paused first') < body.index(
+            'Started second'
+        )  # by date, then the usual order: oldest first
 
 
 # -- Held reminders ------------------------------------------------------------------------------

@@ -142,14 +142,14 @@ def _view_queryset(
     if view == 'today':
         return today_set(user)
     if view == 'upcoming':
-        return upcoming_set(user)
+        return upcoming_set(user, include_hidden=hidden_too)
     if view == 'closed':
         return closed_set(user, resolution)
     if view == 'trash':
         return trash_set(user)
     # Tasks of an archived project are left out of the plain lists, as on the website, unless the
     # request names projects or asks for them (`archived_too`); so are the ones hidden until a later
-    # day, unless it is a search (`hidden_too`).
+    # day, unless it is a search or the request asks for them (`hidden_too`).
     queryset = open_tasks(user)
     if include_closed:
         queryset = Task.objects.filter(user=user, deleted_at__isnull=True)
@@ -210,6 +210,7 @@ def list_tasks(
     label: str | None = None,
     project: str | None = None,
     include_archived: bool = False,
+    include_hidden: bool | None = None,
     date_range: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -248,8 +249,10 @@ def list_tasks(
       `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever
       `project` and `include_archived` say; `all` leaves them out unless `project` or
       `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.
-    - Tasks hidden until a later day (the website's Hide control) are left out of `today`,
-      `upcoming` and `all`, except from a search (`q`), which finds them.
+    - `include_hidden`: with `view=all` or `upcoming`, whether tasks hidden until a later day (the
+      website's Hide control) are listed. Left out, a search (`q`) finds them and any other list
+      leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`
+      and `parent` alone never leave them out.
     - `date_range`: `any`, `overdue` (open and due before today, **not** On hold or Blocked tasks:
       a muted task is never overdue), `today`, `next_7_days`, `next_30_days`, `no_date` or
       `custom` with `date_from` / `date_to` (`YYYY-MM-DD`, inclusive, either may be left out;
@@ -344,7 +347,7 @@ def list_tasks(
             include_closed,
             resolution or '',
             archived_too=include_archived or bool(project_tokens),
-            hidden_too=bool(params.q.strip()),
+            hidden_too=bool(params.q.strip()) if include_hidden is None else include_hidden,
         )
         if parent_task is not None:
             queryset = queryset.filter(parent=parent_task)

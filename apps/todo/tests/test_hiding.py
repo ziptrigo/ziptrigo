@@ -30,6 +30,7 @@ from ..services import (
     postpone_task,
     projects,
     reminders,
+    reorder,
     reschedule_overdue,
     save_filter,
     search_tasks,
@@ -234,6 +235,13 @@ class TestUpdate:
         gone = TaskEvent.objects.get(kind='hide')
         assert describe(gone) == 'Shown in the lists again' and gone.automatic
 
+    def test_removing_both_at_once_is_the_persons_own_change(self, tires):
+        TaskEvent.objects.all().delete()
+
+        update_task(tires, changes={'due_date': None, 'hide': None})
+
+        assert not TaskEvent.objects.get(kind='hide').automatic
+
     def test_a_chosen_day_stays_and_the_due_date_wins(self, funded_user):
         task = create_task(funded_user, title='A', due_date=FAR, hide=HideRule(until=FAR))
 
@@ -275,6 +283,58 @@ class TestUpdate:
 
         assert reload(overdue).hidden_until == TODAY - timedelta(days=7)
         assert reload(fixed).hidden_until == TODAY - timedelta(days=9)
+
+
+class TestStaleCopies:
+    """Another tab changed the task after this copy was read: postponing uses the row as it is now."""
+
+    def test_a_rule_removed_meanwhile_does_not_come_back(self, tires):
+        stale = reload(tires)
+        update_task(tires, changes={'hide': None})
+
+        postpone_task(stale, preset='date', date=date(2027, 6, 30))
+
+        fresh = reload(tires)
+        assert (fresh.due_date, fresh.hide_mode, fresh.hidden_until) == (
+            date(2027, 6, 30),
+            '',
+            None,
+        )
+
+    def test_a_rule_set_meanwhile_gives_the_day(self, funded_user):
+        task = create_task(funded_user, title='A', due_date=date(2026, 12, 1))
+        stale = reload(task)
+        update_task(task, changes={'hide': HideRule(amount=1, unit='week')})
+
+        postpone_task(stale, preset='date', date=FAR)
+
+        assert reload(task).hidden_until == FAR - timedelta(days=7)
+
+    def test_a_task_closed_or_trashed_meanwhile_is_refused(self, tires, funded_user):
+        other = create_task(funded_user, title='B')
+        stale, stale_other = reload(tires), reload(other)
+        close_task(tires)
+        trash_task(other)
+
+        for task in (stale, stale_other):
+            with pytest.raises(ValidationError):
+                postpone_task(task, preset='tomorrow')
+
+    def test_the_account_is_locked_before_the_task(self, tires, monkeypatch):
+        from ..services import tasks as service
+
+        order = []
+        lock_account, lock_tasks = service.lock_account, service.lock_tasks
+        monkeypatch.setattr(
+            service, 'lock_account', lambda pk: order.append('account') or lock_account(pk)
+        )
+        monkeypatch.setattr(
+            service, 'lock_tasks', lambda *pks: order.append('task') or lock_tasks(*pks)
+        )
+
+        postpone_task(tires, preset='tomorrow')
+
+        assert order[:2] == ['account', 'task']
 
 
 class TestRepeats:
@@ -393,6 +453,16 @@ class TestLists:
         assert reload(task).state == 'blocked'
 
 
+def test_a_manual_order_keeps_the_place_of_hidden_tasks(funded_user):
+    first, second, third = (create_task(funded_user, title=title) for title in 'ABC')
+    update_task(second, changes={'hide': HideRule(until=FAR)})
+
+    reorder(funded_user, scope='all', ids=[third.pk, first.pk])
+
+    by_place = open_tasks(funded_user).order_by('all_position')
+    assert [task.title for task in by_place] == ['C', 'B', 'A']
+
+
 class TestSearchAndFilters:
     def test_a_search_finds_hidden_tasks(self, tires, funded_user):
         params = parse_filter_params(QueryDict('q=tires'), funded_user)
@@ -491,12 +561,39 @@ class TestProjectPage:
         url = reverse('todo:project', args=[project.pk])
 
         html = text(web.get(url))
-        assert '2 open &middot; 0 closed &middot; 1 hidden' in html
+        assert (
+            '2 open &middot; 0 closed<span id="project-hidden-count"> &middot; 1 hidden</span>'
+            in html
+        )
         assert '>Tires<' not in html and '>Wash it<' in html
         assert f'href="{url}?hidden=1"' in html
 
         shown = text(web.get(url, {'hidden': '1', 'closed': '1'}))
         assert '>Tires<' in shown and f'href="{url}?closed=1"' in shown
+
+    def test_when_every_open_task_is_hidden_it_says_so(self, web, funded_user):
+        project = projects.create_project(funded_user, name='Car')
+        create_task(funded_user, title='Tires', project=project, hide=HideRule(until=FAR))
+
+        for url in (reverse('todo:project', args=[project.pk]), reverse('todo:all')):
+            html = text(web.get(url))
+            assert 'Every open task here is hidden until a later day.' in html
+            assert 'No open tasks. Add' not in html and 'No open tasks in this' not in html
+
+    def test_hiding_a_row_refreshes_both_counts(self, web, funded_user):
+        project = projects.create_project(funded_user, name='Car')
+        task = create_task(funded_user, title='Tires', project=project)
+
+        html = text(
+            web.post(
+                reverse('todo:hide', args=[task.number]),
+                {'view': 'project', 'ctx': 'row', 'hide_mode': 'date', 'hide_until': '2027-01-12'},
+                **HTMX,
+            )
+        )
+
+        header = html.split('id="project-hidden-count" hx-swap-oob="true">')[1]
+        assert header.startswith(' &middot; 1 hidden</span>')
 
 
 class TestHideEndpoint:
@@ -584,6 +681,56 @@ class TestHideEndpoint:
         trash_task(tires)
         assert self.hide(web, tires, hide_mode='').status_code == 404
 
+    def test_the_rows_of_its_subtasks_follow(self, web, funded_user):
+        parent = create_task(funded_user, title='Tires')
+        subtask = create_task(funded_user, title='Brand', parent=parent)
+        due = create_task(funded_user, title='Price', parent=parent, due_date=TODAY)
+        rule = {'hide_mode': 'date', 'hide_until': '2027-01-12'}
+
+        html = text(self.hide(web, parent, **rule))
+        assert f'<li id="task-{subtask.number}" hx-swap-oob="delete">' in html
+        assert f'<li id="task-{due.number}" hx-swap-oob="delete">' not in html  # due today
+
+        html = text(self.hide(web, parent, hidden='1', sortable='1', **rule))
+        row = html.split(f'<li id="task-{subtask.number}"')[1]
+        assert 'hx-swap-oob="true"' in row and 'Hidden until 01/12/2027' in row
+        assert 'drag-handle' in row  # of a list in its own order
+
+        html = text(self.hide(web, parent, hidden='1', hide_mode=''))
+        assert 'Hidden until' not in html.split(f'<li id="task-{subtask.number}"')[1]
+
+    def test_postponing_a_hidden_parent_moves_its_subtasks_too(self, web, tires, funded_user):
+        subtask = create_task(funded_user, title='Brand', parent=tires)
+
+        response = web.post(
+            reverse('todo:postpone', args=[tires.number]),
+            {'view': 'all', 'ctx': 'row', 'hidden': '1', 'preset': 'date', 'date': '2027-06-30'},
+            **HTMX,
+        )
+
+        row = text(response).split(f'<li id="task-{subtask.number}"')[1]
+        assert 'Hidden until 05/30/2027' in row
+
+    def test_showing_a_repeating_task_says_the_next_ones_show_too(self, web, funded_user):
+        def show(rule) -> str:
+            task = create_task(
+                funded_user, title='Boiler', due_date=FAR, rrule='FREQ=YEARLY', hide=rule
+            )
+            return text(self.hide(web, task, hide_mode=''))
+
+        said = 'It repeats: the next ones will show too.'
+        assert said in show(MONTH_BEFORE)
+        assert said not in show(HideRule(until=FAR))  # it was for this one only
+
+    def test_a_closed_task_is_refused_for_free(self, web, funded_user, settings):
+        settings.RATELIMIT_ENABLE = True
+        settings.RATELIMIT_RULES = {**settings.RATELIMIT_RULES, 'TODO_EDIT_USER': (1, 60)}
+        task = close_task(create_task(funded_user, title='A'))
+
+        for _ in range(2):
+            response = self.hide(web, task, hide_mode='date', hide_until='2027-01-12')
+            assert response.status_code == 422 and hiding.CLOSED_MESSAGE in text(response)
+
     def test_a_subtask_hidden_by_its_parent_says_so(self, web, tires, funded_user):
         subtask = create_task(funded_user, title='Brand', parent=tires)
 
@@ -623,6 +770,43 @@ class TestForms:
     def details(self, web, task, **data):
         payload = {'part': 'details', 'ctx': 'page', 'priority': '0', **data}
         return web.post(reverse('todo:edit', args=[task.number]), payload, **HTMX)
+
+    def test_a_refusal_spends_no_budget(self, web, funded_user, settings):
+        settings.RATELIMIT_ENABLE = True
+        settings.RATELIMIT_RULES = {
+            **settings.RATELIMIT_RULES,
+            'TODO_CREATE_USER': (1, 60),
+            'TODO_EDIT_USER': (1, 60),
+        }
+
+        def add(until: str) -> int:
+            payload = {'title': 'A', 'view': 'all', 'hide_mode': 'date', 'hide_until': until}
+            return web.post(reverse('todo:create'), payload, **HTMX).status_code
+
+        assert [add('2026-10-28'), add('2027-01-12'), add('2027-01-12')] == [422, 200, 429]
+        task = Task.objects.get()
+
+        def save(until: str) -> int:
+            return self.details(web, task, hide_mode='date', hide_until=until).status_code
+
+        assert [save('2026-10-28'), save('2027-01-13'), save('2027-01-14')] == [422, 200, 429]
+
+    def test_a_repeat_without_a_date_is_judged_by_its_first_one(self, web):
+        response = web.post(
+            reverse('todo:create'),
+            {
+                'title': 'Boiler',
+                'view': 'all',
+                'rrule': 'FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=28',
+                'hide_mode': 'before',
+                'hide_amount': '1',
+                'hide_unit': 'month',
+            },
+            **HTMX,
+        )
+
+        assert response.status_code == 200
+        assert Task.objects.get().hidden_until == date(2027, 3, 28)
 
     def test_the_details_save_it(self, web, funded_user):
         task = create_task(funded_user, title='Tires', due_date=FAR)
@@ -708,3 +892,44 @@ class TestApi:
         assert listed[0]['params']['include_hidden'] is True
         ran = client.get(f'/api/todo/filters/{listed[0]["id"]}/tasks', **auth).json()
         assert ran['count'] == 1
+
+    def test_include_hidden_says_otherwise(self, client, auth, funded_user):
+        due = TODAY + timedelta(days=3)
+        create_task(
+            funded_user, title='Hidden A', due_date=due, hide=HideRule(amount=1, unit='day')
+        )
+        create_task(funded_user, title='Shown A', due_date=due)
+
+        def titles(**query):
+            body = client.get('/api/todo/tasks', query, **auth).json()
+            return sorted(task['title'] for task in body['results'])
+
+        both = ['Hidden A', 'Shown A']
+        for view in ('all', 'upcoming'):
+            assert titles(view=view) == ['Shown A']
+            assert titles(view=view, include_hidden='true') == both
+            assert titles(view=view, q='a') == both
+            assert titles(view=view, q='a', include_hidden='false') == ['Shown A']
+
+    def test_a_saved_filters_params_list_the_same_tasks_there(self, client, auth, funded_user):
+        create_task(funded_user, title='Hidden A', priority=1, hide=HideRule(until=FAR))
+        create_task(funded_user, title='Shown A', priority=1)
+        kept = save_filter(funded_user, 'P', FilterParams(priorities=(1,), include_hidden=True))
+        left = save_filter(funded_user, 'Q', FilterParams(q='a', include_hidden=False))
+
+        def count(path, **query):
+            return client.get(f'/api/todo{path}', query, **auth).json()['count']
+
+        assert count(f'/filters/{kept.pk}/tasks') == 2
+        assert count('/tasks', priority='1', include_hidden='true') == 2
+        assert count(f'/filters/{left.pk}/tasks') == 1
+        assert count('/tasks', q='a', include_hidden='false') == 1
+
+    def test_the_subtasks_of_a_hidden_task(self, client, auth, tires, funded_user):
+        create_task(funded_user, title='Brand', parent=tires)
+
+        def count(**query):
+            return client.get('/api/todo/tasks', query, **auth).json()['count']
+
+        assert count(parent=tires.number) == 1  # the task's own list has them all
+        assert count(parent=tires.number, view='all') == 0

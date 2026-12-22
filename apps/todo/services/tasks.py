@@ -624,15 +624,34 @@ def _clean_changes(
 
 def check_update_task(task: Task, *, changes: Mapping[str, Any]) -> None:
     """What `update_task` would refuse that can be told without writing anything: an unknown key
-    (`ValueError`), a trashed task, an invalid field, a bad repeat rule, a task moved under itself.
+    (`ValueError`), a trashed task, an invalid field, a bad repeat rule, a task moved under itself,
+    a new hide rule that doesn't fit the task.
     For a caller that wants to refuse before spending a rate-limit budget.
 
     It reads the task as the caller loaded it and takes no lock, so what `update_task` only decides
     under the row lock (the task has been trashed, completed or moved since; a task with subtasks
     moved under a parent; a subtask given a repeat rule) can still be refused there.
     """
-    _clean_changes(task, changes)
-    _rule_action(task, changes)  # the repeat rule's syntax
+    values, *_ = _clean_changes(task, changes)
+    rule_action = _rule_action(task, changes)  # the repeat rule's syntax
+    due = values.get('due_date', task.due_date)
+    if due is None and rule_action is not None and rule_action[0] == 'set':
+        due = recurrence_service.first_date(rule_action[1], user_today(task.user))
+    _new_hide_rule(task, changes, due)
+
+
+def _new_hide_rule(
+    task: Task, changes: Mapping[str, Any], due: date | None
+) -> tuple[bool, HideRule | None]:
+    """Whether `changes` ask for another hide rule than `task` has, and which: refused when it doesn't
+    fit a task due `due`. The rule the task already has is never judged (`services.hiding`)."""
+    rule = changes.get('hide')
+    if 'hide' not in changes or rule == hiding.rule_of(task):
+        return False, None
+    if rule is not None and task.is_completed:
+        raise _error('hide', hiding.CLOSED_MESSAGE)
+    hiding.check(rule, due, user_today(task.user))
+    return True, rule
 
 
 def update_task(
@@ -720,15 +739,17 @@ def update_task(
         )
         had_date = current.due_date is not None
         new_due = values.get('due_date', current.due_date)
-        hide = changes['hide'] if 'hide' in changes else hiding.rule_of(current)
-        hide_changed = hide != hiding.rule_of(current)
+        hide_changed, hide = _new_hide_rule(current, changes, new_due)
+        # What the log says about hiding, `(rule, automatic)`: nothing when only the day of a
+        # relative rule moved, since the `due` entry says that already.
+        hide_logged = (hide, False) if hide_changed else None
         if hide_changed:
-            if hide is not None and current.is_completed:
-                raise _error('hide', hiding.CLOSED_MESSAGE)
-            hiding.check(hide, new_due, user_today(task.user))
             values.update(hiding.columns(hide, new_due))
         elif due_changed:
-            values.update(hiding.follow_due_date(current, new_due))
+            follows = hiding.follow_due_date(current, new_due)
+            values.update(follows)
+            if follows and new_due is None:  # the rule went with the date
+                hide_logged = (None, True)
         old_labels = (
             {label.pk: label.name for label in task.labels.all()} if labels is not None else {}
         )
@@ -770,6 +791,7 @@ def update_task(
             moves,
             description_changed,
             checklist,
+            hide_logged,
         )
         if description_changed:
             sync_references(task)
@@ -794,6 +816,7 @@ def _record_update(
     moves: bool,
     description_changed: bool,
     checklist: tuple[bool, str] | None,
+    hide_logged: tuple[HideRule | None, bool] | None,
 ) -> None:
     """The activity-log entries of an `update_task` that wrote: one per field that really changed
     (`current` is the row as it was under the lock). A stopped repeat rule is recorded by
@@ -818,25 +841,10 @@ def _record_update(
     )
     if due is not None:
         entries.append(due)
-    new_day = values.get('hidden_until', current.hidden_until)
-    rule_before = (current.hide_before_amount, current.hide_before_unit)
-    rule_after = (
-        values.get('hide_before_amount', current.hide_before_amount),
-        values.get('hide_before_unit', current.hide_before_unit),
-    )
-    # The day of a rule relative to the due date moves with it: the `due` entry says that already.
-    if rule_before != rule_after or (not rule_after[0] and new_day != current.hidden_until):
-        rule = HideRule(None if rule_after[0] else new_day, *rule_after) if new_day else None
-        # Without a rule of its own to blame, it went because the due date did.
-        gone_with_date = new_day is None and values.get('due_date', current.due_date) is None
-        entries.append(
-            events.entry(
-                task,
-                EventKind.HIDE,
-                hiding.event_data(rule, values.get('due_date', current.due_date)),
-                automatic=gone_with_date and bool(rule_before[0]) and due is not None,
-            )
-        )
+    if hide_logged is not None:
+        rule, automatic = hide_logged
+        data = hiding.event_data(rule, values.get('due_date', current.due_date))
+        entries.append(events.entry(task, EventKind.HIDE, data, automatic=automatic))
     if labels is not None:
         new_labels = {label.pk: label.name for label in labels}
         added = sorted(name for pk, name in new_labels.items() if pk not in old_labels)
@@ -1220,27 +1228,39 @@ def postpone_target(today: date, preset: str, chosen: date | None = None) -> dat
     raise _error('preset', 'Choose when to postpone the task to.')
 
 
+NOT_POSTPONABLE_MESSAGE = 'Only open tasks can be postponed.'
+
+
 def postpone_task(task: Task, *, preset: str, date: date | None = None) -> Task:
     """Move the due date to a preset or a chosen date, keeping the time. "Today" is the owner's.
     A task with no due date gets one. Postponing one occurrence never moves a repeating
     schedule (that is the recurrence sub-issue's rule; nothing here touches it). Its reminders
-    follow the new date."""
+    follow the new date, and so does the day of a hide rule relative to it. The row is locked and
+    read again first: that day is worked out from the rule the task has *now*."""
     if not task.is_open:
-        raise _error(NON_FIELD_ERRORS, 'Only open tasks can be postponed.')
+        raise _error(NON_FIELD_ERRORS, NOT_POSTPONABLE_MESSAGE)
     target = postpone_target(user_today(task.user), preset, date)
-    had_date = task.due_date is not None
-    moved = target != task.due_date
-    old_date = task.due_date
     with transaction.atomic():
-        if moved:
-            task.due_date = target
-            task.today_position = 0  # a place in another day's Today order means nothing
-        hide = hiding.follow_due_date(task, target)
-        for name, value in hide.items():
+        lock_account(task.user_id)
+        current = lock_tasks(task.pk).get(task.pk)
+        if current is None:
+            raise _error(NON_FIELD_ERRORS, 'This task no longer exists.')
+        if not current.is_open:
+            raise _error(NON_FIELD_ERRORS, NOT_POSTPONABLE_MESSAGE)
+        old_date = current.due_date
+        moved = target != old_date
+        values = {
+            'due_date': target,
+            # A place in another day's Today order means nothing.
+            'today_position': 0 if moved else current.today_position,
+            **hiding.columns(hiding.rule_of(current), target),
+        }
+        for name, value in values.items():
             setattr(task, name, value)
-        task.save(update_fields=['due_date', 'today_position', *hide, 'updated_at'])
+        task.due_time = current.due_time  # for the reminders and the log below
+        task.save(update_fields=[*values, 'updated_at'])
         if moved:  # its reminders follow the new date (a task with no date gets the default one)
-            reminders.on_due_changed(task, had_date=had_date)
+            reminders.on_due_changed(task, had_date=old_date is not None)
             due = events.due_entry(task, old_date, task.due_time, target, task.due_time)
             if due is not None:
                 events.record_many([due])

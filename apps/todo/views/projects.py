@@ -36,6 +36,7 @@ from .common import (
     form_error_lines,
     limited,
     owned_task,
+    project_url,
     projects_context,
     redirect_back,
     refuse,
@@ -52,10 +53,6 @@ TABS = (('active', 'Active'), ('archived', 'Archived'))
 def _list_url(tab: str = 'active') -> str:
     url = reverse('todo:projects')
     return f'{url}?tab=archived' if tab == 'archived' else url
-
-
-def _project_url(project: Project) -> str:
-    return reverse('todo:project', args=[project.pk])
 
 
 def _owned(request: AuthenticatedHttpRequest, project_id: UUID) -> Project:
@@ -144,7 +141,7 @@ def project_edit(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
     the list; from the project's own page (`ctx=page`, a plain form) it redirects back there."""
     project = _owned(request, project_id)
     on_page = request.POST.get('ctx') == 'page'
-    fallback = _project_url(project) if on_page else _list_url(_tab(request))
+    fallback = project_url(project.pk) if on_page else _list_url(_tab(request))
     slot = '#todo-msg' if on_page else SLOT
     form = ProjectForm(request.POST)
     if not form.is_valid():
@@ -334,7 +331,7 @@ def project_page(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpRes
         **switch,
         'show_closed': show_closed,
         'closed_toggle_query': _query(**base, closed='' if show_closed else '1'),
-        'page_url': _project_url(project),
+        'page_url': project_url(project.pk),
         'default_color': DEFAULT_LABEL_COLOR,
         'current_project_id': project.pk,
         **listed,
@@ -384,7 +381,7 @@ def _section_done(
     request: AuthenticatedHttpRequest, project: Project, message: str
 ) -> HttpResponse:
     messages.success(request, message)
-    return hx_redirect(request, _project_url(project))
+    return hx_redirect(request, project_url(project.pk))
 
 
 @login_required
@@ -393,17 +390,17 @@ def section_add(request: AuthenticatedHttpRequest, project_id: UUID) -> HttpResp
     project = _owned(request, project_id)
     form = SectionForm(request.POST)
     if not form.is_valid():
-        return refuse(request, form_error_lines(form), fallback=_project_url(project))
+        return refuse(request, form_error_lines(form), fallback=project_url(project.pk))
     try:  # a refusal spends no budget
         projects.check_new_section(project, form.cleaned_data['name'])
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     if (response := limited(request, 'TODO_EDIT_USER')) is not None:
         return response
     try:
         section = projects.create_section(project, form.cleaned_data['name'])
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     return _section_done(request, project, f'Added the section {section.name}.')
 
 
@@ -416,17 +413,17 @@ def section_edit(
     section = _section(project, section_id)
     form = SectionForm(request.POST)
     if not form.is_valid():
-        return refuse(request, form_error_lines(form), fallback=_project_url(project))
+        return refuse(request, form_error_lines(form), fallback=project_url(project.pk))
     try:  # a refusal spends no budget
         projects.check_section_name(section, form.cleaned_data['name'])
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     if (response := limited(request, 'TODO_EDIT_USER')) is not None:
         return response
     try:
         projects.rename_section(section, form.cleaned_data['name'])
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     return _section_done(request, project, 'Section renamed.')
 
 
@@ -441,21 +438,21 @@ def section_delete(
     try:
         projects.require_active(project)  # a refusal spends no budget
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     if (response := limited(request, 'TODO_EDIT_USER')) is not None:
         return response
     name = section.name
     try:
         count = projects.delete_section(section)
     except ValidationError as exc:
-        return refuse(request, validation_lines(exc), fallback=_project_url(project))
+        return refuse(request, validation_lines(exc), fallback=project_url(project.pk))
     kept = (
         f' Its {count} task{"s" if count != 1 else ""} stay{"" if count != 1 else "s"} in the project.'
         if count
         else ''
     )
     messages.success(request, f'Deleted the section {name}.{kept}')
-    return redirect(_project_url(project))
+    return redirect(project_url(project.pk))
 
 
 @login_required

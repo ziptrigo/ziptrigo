@@ -47,6 +47,7 @@ from ..services import (
     SUBTASKS_DONE,
     SUBTASKS_LEAVE,
     blockers,
+    check_update_task,
     close_task,
     create_task,
     delete_forever,
@@ -84,6 +85,7 @@ from .common import (
     free_line,
     limited,
     owned_task,
+    project_url,
     projects_context,
     redirect_back,
     refuse,
@@ -224,22 +226,20 @@ def _hidden_switch(request: AuthenticatedHttpRequest, task: Task, view: str) -> 
     """The "N hidden" switch of the list an action came from, out of band: any action on a row can
     change how many there are."""
     if view == 'all':
+        url = page_url('all')
         count = hidden_tasks(request.user).count()
     elif view == 'project' and task.project is not None:
+        url = project_url(task.project.pk)
         count = project_tasks(task.project).filter(hidden(user_today(request.user))).count()
     else:
         return b''
     context = {
         **hidden_switch(request, view, count),
-        'page_url': page_url('all') if view == 'all' else projects_page_url(task),
+        'page_url': url,
         'list_url': reverse('todo:list'),
         'oob': True,
     }
     return render_to_string('todo/partials/hidden_switch.html', context, request).encode()
-
-
-def projects_page_url(task: Task) -> str:
-    return reverse('todo:project', args=[task.project_id])
 
 
 def after_action(
@@ -247,10 +247,12 @@ def after_action(
     task: Task,
     *,
     refresh_comments: bool = False,
+    refresh_subtasks: bool = False,
     page_message: bytes = CLEAR_PAGE_MSG,
 ) -> HttpResponse:
     """The answer to a successful action on `task`: the panel (from the task page), the row, or an
     empty body that removes the row (it left the list it was in). Without htmx, a redirect back.
+    `refresh_subtasks`: the action changed when the task is hidden, and its subtasks with it.
     `page_message` is what the list page's message slot shows (nothing by default, which clears a
     refusal an earlier action left in it)."""
     if not is_htmx(request):
@@ -276,9 +278,41 @@ def after_action(
     )
     response = render(request, template, context)
     response.content += _refreshed_neighbours(request, fresh, view, today)
+    if refresh_subtasks:
+        response.content += _refreshed_subtasks(request, fresh, view, today)
     response.content += _hidden_switch(request, fresh, view)
     response.content += page_message
     return response
+
+
+def _refreshed_row(request: AuthenticatedHttpRequest, task: Task, view: str, today) -> str:
+    """The row of a task the action did not answer, out of band."""
+    context = {
+        'task': task,
+        'view': view,
+        'today': today,
+        'oob': True,
+        'sortable': request.POST.get('sortable') == '1',
+        'show_hidden': wants_hidden(request),
+    }
+    return render_to_string('todo/partials/task_row.html', context, request=request)
+
+
+def _refreshed_subtasks(request: AuthenticatedHttpRequest, task: Task, view: str, today) -> bytes:
+    """The rows of `task`'s open subtasks, out of band, after it was hidden, shown or postponed: they
+    are hidden with it, so they leave the list or show another day."""
+    if view not in ('all', 'upcoming', 'project', 'search'):
+        return b''
+    subtasks = decorate(open_tasks(request.user).filter(parent=task))[:NEIGHBOUR_ROWS]
+    stays: list[Task] = []
+    gone: list[int] = []
+    for subtask in subtasks:
+        if belongs(subtask, view, today, show_hidden=wants_hidden(request)):
+            stays.append(subtask)
+        else:
+            gone.append(subtask.number)
+    rows = ''.join(_refreshed_row(request, subtask, view, today) for subtask in stays)
+    return rows.encode() + _rows_removed(gone)
 
 
 def _refreshed_neighbours(request: AuthenticatedHttpRequest, task: Task, view: str, today) -> bytes:
@@ -293,19 +327,7 @@ def _refreshed_neighbours(request: AuthenticatedHttpRequest, task: Task, view: s
             open_tasks(request.user).filter(recurrence_id=task.recurrence_id).exclude(pk=task.pk)
         )[:NEIGHBOUR_ROWS]
         for sibling in siblings:
-            parts.append(
-                render_to_string(
-                    'todo/partials/task_row.html',
-                    {
-                        'task': sibling,
-                        'view': view,
-                        'today': today,
-                        'oob': True,
-                        'show_hidden': wants_hidden(request),
-                    },
-                    request=request,
-                )
-            )
+            parts.append(_refreshed_row(request, sibling, view, today))
     if view == 'subtask' and task.parent_id:
         parent = row_task(request.user, task.parent_id)
         open_subtasks = subtasks_of(parent).filter(completed_at__isnull=True).count()
@@ -356,9 +378,17 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
     form = TaskForm(request.POST, user=request.user)
     if not form.is_valid():
         return refuse(request, form_error_lines(form), retarget='#quick-add-msg')
+    values = form.changes()
+    today = user_today(request.user)
+    due = values.get('due_date')
+    if due is None and values.get('rrule'):
+        due = recurrence.first_date(values['rrule'], today)
+    try:  # a refusal spends no budget
+        hiding.check(form.hide_rule, due, today)
+    except ValidationError as exc:
+        return refuse(request, validation_lines(exc), retarget='#quick-add-msg')
     if (response := limited(request, 'TODO_CREATE_USER', retarget='#quick-add-msg')) is not None:
         return response
-    values = form.changes()
     project = form.requested_project()
     # `#project` and `@label` in the title (a project chosen in the select wins over `#`).
     tags = title_tags.read(request.user, values.get('title', ''), projects=not project)
@@ -379,7 +409,6 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
     except ValidationError as exc:
         return refuse(request, validation_lines(exc), retarget='#quick-add-msg')
 
-    today = user_today(request.user)
     added = 'Task added.'
     if task.hidden_day(today) is not None:  # say so: it is not in the list it was added from
         added = f'Task added. {hidden_text(task, today)}'
@@ -396,7 +425,7 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
             back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
         ):
             back = (
-                reverse('todo:project', args=[task.project_id])
+                project_url(task.project_id)
                 if task.project_id is not None
                 else reverse('todo:home')
             )
@@ -493,10 +522,15 @@ def task_edit(request: AuthenticatedHttpRequest, number: int) -> HttpResponse:
         return refuse(
             request, form_error_lines(form), retarget=_slot(request), fallback=_task_url(task)
         )
+    changes = form.changes()
+    try:  # a refusal spends no budget
+        check_update_task(task, changes=changes)
+    except ValidationError as exc:
+        return _refuse_validation(request, exc, task)
     if (response := limited(request, 'TODO_EDIT_USER', retarget=_slot(request))) is not None:
         return response
     try:
-        update_task(task, changes=form.changes())
+        update_task(task, changes=changes)
     except ValidationError as exc:
         return _refuse_validation(request, exc, task)
     return after_action(request, task)
@@ -533,11 +567,13 @@ def _act(
     trashed: bool | None = False,
     task: Task | None = None,
     refresh_comments: bool = False,
+    refresh_subtasks: bool = False,
     also_limit: str | None = None,
     retarget: str = '',
 ):
     """Look up the task (unless the caller already has it), charge the edit budget, run
-    `action(task)` and answer (`refresh_comments`: see `panel_response`). `also_limit` names a
+    `action(task)` and answer (`refresh_comments`: see `panel_response`; `refresh_subtasks`:
+    see `after_action`). `also_limit` names a
     second rule the action spends (a note that becomes a comment spends `TODO_COMMENT_USER`): both
     are peeked first, so a refusal spends neither, then both are charged. `retarget` is the message
     slot of a refusal when it is not the page's own (`_slot`)."""
@@ -561,7 +597,9 @@ def _act(
             retarget=slot,
             fallback=_task_url(task) if _is_page(request) else '',
         )
-    return after_action(request, task, refresh_comments=refresh_comments)
+    return after_action(
+        request, task, refresh_comments=refresh_comments, refresh_subtasks=refresh_subtasks
+    )
 
 
 def _open_subtask_numbers(request: AuthenticatedHttpRequest, number: int) -> list[int]:
@@ -808,6 +846,7 @@ def task_postpone(request: AuthenticatedHttpRequest, number: int) -> HttpRespons
             found, preset=form.cleaned_data['preset'], date=form.cleaned_data['date']
         ),
         task=task,
+        refresh_subtasks=True,
     )
 
 
@@ -825,10 +864,10 @@ def task_hide(request: AuthenticatedHttpRequest, number: int) -> HttpResponse:
     if not form.is_valid():
         return refuse(request, form_error_lines(form), retarget=slot, fallback=fallback)
     changes = {'hide': form.hide_rule}
+    followed = hiding.carried_over(task) is not None  # the rule each next occurrence would get
     today = user_today(request.user)
     try:  # a refusal spends no budget
-        if form.hide_rule is not None and form.hide_rule != hiding.rule_of(task):
-            hiding.check(form.hide_rule, task.due_date, today)
+        check_update_task(task, changes=changes)
     except ValidationError as exc:
         return refuse(request, validation_lines(exc), retarget=slot, fallback=fallback)
     if (response := limited(request, 'TODO_EDIT_USER', retarget=slot)) is not None:
@@ -838,9 +877,13 @@ def task_hide(request: AuthenticatedHttpRequest, number: int) -> HttpResponse:
     except ValidationError as exc:
         return refuse(request, validation_lines(exc), retarget=slot, fallback=fallback)
     text = hidden_text(task, today)
+    if form.hide_rule is None and followed and task.active_recurrence is not None:
+        text += ' It repeats: the next ones will show too.'
     if not is_htmx(request):
         messages.success(request, text)
-    return after_action(request, task, page_message=hidden_message(request, task, text))
+    return after_action(
+        request, task, refresh_subtasks=True, page_message=hidden_message(request, task, text)
+    )
 
 
 @login_required

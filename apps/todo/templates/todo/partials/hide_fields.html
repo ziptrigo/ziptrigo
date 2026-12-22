@@ -1,6 +1,6 @@
 {% comment %} The Hide fields (issue #473): when a task comes back into the lists. One set for the Hide popover of the task form
-   (hide_control.html) and the dialog of a row (hide_dialog.html). They sit inside an Alpine `hideFields` scope
-   (static/todo/js/hide.js), which submits what they say through its hidden inputs once it makes sense. The radios need a name
+   (hide_control.html) and the dialog of a row (hide_dialog.html). They sit inside one of the two Alpine scopes of
+   static/todo/js/hide.js (`hideControl`, `hideDialog`), which submits what they say through its hidden inputs once it makes sense. The radios need a name
    to group; `form="hide-ui"` (no such form) keeps them out of the submission. Needs `hide_uid` (unique on the page). {% endcomment %}
 {% with date_id='hide-date-'|add:hide_uid %}
 <fieldset class="space-y-2 text-sm text-gray-700 dark:text-gray-200">
