@@ -20,14 +20,14 @@ Implements GitHub issue #$ARGUMENTS end-to-end: implementation → PR → automa
    - Use the Agent tool, foreground (`run_in_background: false`), `model: "sonnet"`, `subagent_type: "general-purpose"`.
    - In the prompt: tell it to reason at high effort/thoroughness. Give it the full issue title/body, and instruct it to:
      - Read `CLAUDE.md` and the relevant `docs/` files first, and follow the layering/tenancy/i18n/testing conventions described there.
-     - Create a new branch off `main` (e.g. `issue-$ARGUMENTS-<short-slug>`), implement the change, and run the relevant checks for whatever it touched: backend `uv run ruff check . && uv run ty check . && uv run pytest`, frontend `npm run lint && npm run typecheck && npm run test`, or `make lint && make test` if both stacks changed.
+     - Create a new branch off `main` (e.g. `issue-$ARGUMENTS-<short-slug>`), implement the change, and run `inv lint all --check` and the whole unit suite, `inv test unit` (in the background: it takes about 20 minutes). CI does not run the unit tests, so this local run is the only one (see "Before you open a pull request" in `CLAUDE.md`).
      - Regenerate the API client (`make generate-api`) if it touched anything under `services/api/src/pfo_api/routes/` or `schemas/`, per CLAUDE.md.
      - Commit the work (but not push).
    - Don't just trust the agent's summary — check `git status`/`git diff` yourself before moving on.
 
 3. **Push and open the PR**
-   - Push the branch.
-   - Use `mcp__github__create_pull_request` to open a PR against `main`: title derived from the issue, body including "Closes #$ARGUMENTS" and a short summary of the change. Fall back to `gh pr create` if the MCP tool fails.
+   - Push the branch, only once `inv test unit` has passed on the commit being pushed.
+   - Use `mcp__github__create_pull_request` to open a PR against `main`: title derived from the issue, body including "Closes #$ARGUMENTS", a short summary of the change and the result of the local lint and unit test runs. Fall back to `gh pr create` if the MCP tool fails.
    - Record the PR number — every step below depends on it.
 
 4. **Automated review — Opus 4.8, medium effort**
@@ -38,10 +38,11 @@ Implements GitHub issue #$ARGUMENTS end-to-end: implementation → PR → automa
 5. **Fix review findings — Sonnet 5, high effort**
    - If the review posted no Critical/Warning/Suggestion items, skip to step 6.
    - Use the Agent tool, foreground, `model: "sonnet"`, `subagent_type: "general-purpose"`, instructed to reason at high effort.
-   - Give it the full review text and the branch name. Instruct it to address each item it agrees with, re-run the same lint/typecheck/test commands from step 2, commit, and push to the same branch.
+   - Give it the full review text and the branch name. Instruct it to address each item it agrees with, re-run `inv lint all --check` and `inv test unit` as in step 2, commit, and push to the same branch.
    - If a finding raises a genuine open question only the user can answer (a product/design decision, an ambiguous requirement — not something decidable from the code or docs), stop here and ask the user via AskUserQuestion instead of guessing. Do not proceed to step 6 until that's resolved.
 
 6. **Merge**
+   - Never merge unless `inv test unit` passed locally on the branch's latest commit: CI will not catch a failing test.
    - Unless the user said otherwise earlier in the conversation, or step 5 raised an unresolved question, merge the PR now: `mcp__github__merge_pull_request`, falling back to `gh pr merge --squash` if the MCP tool fails.
    - Report the merged PR URL and a one-line summary of what changed.
    - If the user said not to merge, or a question is still open, stop after step 5 and report the PR link instead.

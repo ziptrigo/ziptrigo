@@ -1,8 +1,8 @@
 """The encryption of encrypted notes (`notes/js/note_crypto.js`, issue #468).
 
 The real file is run by Node, whose WebCrypto is the browsers' API, and checked against fixed vectors
-and against `crypto_reference`, the same format implemented again in Python. Node is on GitHub's
-runners; without it these tests are skipped on a developer's machine and fail in CI. The Playwright
+and against `crypto_reference`, the same format implemented again in Python. Without Node these
+tests are skipped, or fail when the `CI` variable is set. The Playwright
 `tests_e2e/test_secure_pages.py` runs the vectors in a real browser too.
 """
 
@@ -27,7 +27,7 @@ def run_node(body: str, data: object = None):
     node = shutil.which('node')
     if node is None:
         if os.environ.get('CI'):
-            pytest.fail('Node is needed to test note_crypto.js, and CI has to test it.')
+            pytest.fail('Node is needed to test note_crypto.js.')
         pytest.skip('Node is not installed')
     script = f"""
         require({json.dumps(str(MODULE))});
