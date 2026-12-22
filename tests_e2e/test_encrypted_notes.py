@@ -8,8 +8,10 @@ Every note this makes has the title prefix `Ze `; the module removes them first 
 import re
 
 import pytest
+import requests
 from playwright.sync_api import Browser, Page, expect
 
+from admin.note_crypto import WrongPassword, decrypt_note
 from apps.web import build_css
 from tests_e2e.conftest import ReceiptsServer
 
@@ -179,6 +181,29 @@ def test_write_open_edit_and_change_the_password(watched: Watched, receipts_serv
     row = page.locator('li.note-row', has_text='Ze Wi-Fi')
     expect(row).to_contain_text('Open it with its password to read it.')
     assert 'FOUND' not in receipts_server.shell(FIND_PRIVATE)
+
+
+def test_the_command_line_opens_what_the_browser_encrypted(
+    watched: Watched, receipts_server: ReceiptsServer
+):
+    """From the browser, through the API, to the Notes CLI's own decryption."""
+    page = watched.page
+    create(page, receipts_server, 'Ze From the browser', SECRET, OLD_PASSWORD)
+    api = f'{receipts_server.url}/api'
+    signed_in = requests.post(
+        f'{api}/auth/login',
+        json={'email': receipts_server.email, 'password': receipts_server.password},
+        timeout=30,
+    ).json()
+    note = requests.get(
+        f'{api}/notes/notes/{page.url.rstrip("/").split("/")[-1]}',
+        headers={'Authorization': f'Bearer {signed_in["access_token"]}'},
+        timeout=30,
+    ).json()
+    assert note['encrypted'] and note['content'] == ''
+    assert decrypt_note(note['encrypted_content'], note['wrapped_key'], OLD_PASSWORD) == SECRET
+    with pytest.raises(WrongPassword):
+        decrypt_note(note['encrypted_content'], note['wrapped_key'], NEW_PASSWORD)
 
 
 def test_two_tabs_editing_one_note(

@@ -26,11 +26,14 @@ from .note import (
     NoteConflictSchema,
     NoteCountSchema,
     NoteCreateSchema,
+    NoteEncryptedTextSchema,
+    NoteKdfSchema,
     NoteListItemSchema,
     NoteListSchema,
     NoteReorderSchema,
     NoteSchema,
     NoteUpdateSchema,
+    NoteWrappedKeySchema,
 )
 from .settings import NoteSettingsSchema, NoteSettingsUpdateSchema
 from .tag import (
@@ -46,6 +49,7 @@ __all__ = [
     'NoteChecklistSchema',
     'NoteConflictSchema',
     'NoteCountSchema',
+    'NoteEncryptedTextSchema',
     'NoteFilterCreateSchema',
     'NoteFilterOrderSchema',
     'NoteFilterParamsSchema',
@@ -57,6 +61,7 @@ __all__ = [
     'NoteImageUploadStartSchema',
     'NoteImageUploadTicketSchema',
     'NoteImageUrlSchema',
+    'NoteKdfSchema',
     'NoteLinkCreateSchema',
     'NoteLinkSchema',
     'NoteLinkUpdateSchema',
@@ -76,4 +81,5 @@ __all__ = [
     'NoteTagUpdateSchema',
     'NoteVersionListItemSchema',
     'NoteVersionSchema',
+    'NoteWrappedKeySchema',
 ]

@@ -91,7 +91,7 @@ class TestVersions:
         response = get(client, f'/notes/{note.pk}/versions/{first.pk}', auth)
 
         assert response.status_code == 200
-        assert set(response.json()) == VERSION_KEYS | {'content'}
+        assert set(response.json()) == VERSION_KEYS | {'content', 'encrypted_content'}
         assert response.json()['content'] == 'first'
 
     def test_a_version_of_another_note_is_a_404(self, client, auth, funded_user):

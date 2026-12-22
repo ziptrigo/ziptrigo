@@ -7,6 +7,8 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
+from .note import NoteEncryptedTextSchema
+
 
 class NoteVersionListItemSchema(Schema):
     """One entry of a note's history, without the text (read it with
@@ -34,3 +36,7 @@ class NoteVersionSchema(NoteVersionListItemSchema):
     """One version of a note: its title and content **after** that save."""
 
     content: str = Field(description='The note content as that save left it.')
+    encrypted_content: NoteEncryptedTextSchema | None = Field(
+        description="The same for an encrypted note, whose `content` is empty: the note's own "
+        '`wrapped_key` opens it, whatever the password was then.'
+    )

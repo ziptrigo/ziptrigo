@@ -29,6 +29,8 @@ NOTE_KEYS = {
     'title',
     'content',
     'content_html',
+    'encrypted_content',
+    'wrapped_key',
     'encrypted',
     'version',
     'tags',
@@ -45,7 +47,7 @@ NOTE_KEYS = {
     'created_at',
     'updated_at',
 }
-ITEM_KEYS = (NOTE_KEYS - {'content', 'content_html'}) | {
+ITEM_KEYS = (NOTE_KEYS - {'content', 'content_html', 'encrypted_content', 'wrapped_key'}) | {
     'excerpt',
     'search_field',
     'search_snippet',

@@ -231,7 +231,8 @@ NOTE_SCHEMA = s.obj(
         'wrapped_key': s.free_object(
             nullable=True,
             description='The key of the text, encrypted with a key made from your password '
-            '(PBKDF2-HMAC-SHA256 with this salt and number of rounds, then HKDF).',
+            '(PBKDF2-HMAC-SHA256 with this salt and number of rounds, then HKDF). '
+            'ENCRYPTED_NOTES.txt explains how to open it.',
         ),
         'version': s.integer(description='Counts the saves of the title or content.'),
         'tags': s.array(s.string(), description='Tag names.'),

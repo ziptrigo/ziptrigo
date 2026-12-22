@@ -33,6 +33,7 @@ def _data(version: NoteVersion, *, content: bool = False) -> dict:
     }
     if content:
         data['content'] = version.content
+        data['encrypted_content'] = version.encrypted_content
     return data
 
 
@@ -46,8 +47,8 @@ def list_note_versions(request, note_id: UUID):
 
 @router.get('/notes/{note_id}/versions/{version_id}', response=NoteVersionSchema)
 def get_note_version(request, note_id: UUID, version_id: UUID):
-    """One version, with the title and content the note had after that save (`content` is empty for a
-    version of an encrypted note)."""
+    """One version, with the title and content the note had after that save (for a version of an
+    encrypted note, `encrypted_content`)."""
     note = owned_note(request, note_id)
     version = get_object_or_404(
         NoteVersion.objects.select_related('editor'), pk=version_id, note=note

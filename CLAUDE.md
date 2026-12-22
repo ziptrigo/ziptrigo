@@ -266,7 +266,7 @@ inv todo regenerate local [--yes]               # retire the address and issue a
 inv notes login local <email>                   # password: NOTES_PASSWORD, else a hidden prompt (never an argument)
 inv notes add local "Weekly plan" --file plan.md [--tag work --yes]   # or pipe it: cat plan.md | inv notes add local Weekly plan --yes
 inv notes list local [--view active|archived|trash|all --q "deploy*" --regex --tag work --shared --sort updated --dir desc]
-inv notes get local <note-id> > plan.md         # the Markdown on stdout, title/id/version/tags on stderr
+inv notes get local <note-id> > plan.md         # the Markdown on stdout, title/id/version/tags on stderr; an encrypted note's password is prompted for, or NOTES_NOTE_PASSWORD (issue #468)
 inv notes edit local <id> [--title ... --file plan.md --tag work --remove-tag later]   # sends the version it read; a conflict (409) exits 1
 inv notes archive|unarchive|trash local <id> | restore|duplicate local <id> [--yes] | delete local <id> [--yes]   # restore/duplicate ask when it costs
 inv notes download local <id> [--out plan.md --force]   # streams to .part, then renames
@@ -10376,8 +10376,8 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
 
 #### Encryption
 
-Issue #468, encrypted notes, **in progress** (the plan is the comment on the issue): the owner can make, open, edit, re-password and share one and
-encrypt a note they have; **the text in the API, the CLI and Android comes later**. `static/notes/js/note_crypto.js`
+Issue #468, encrypted notes (the plan is the comment on the issue): the owner can make, open, edit, re-password and share one and
+encrypt a note they have; the API returns it encrypted and the CLI opens it. The Android app does not yet. `static/notes/js/note_crypto.js`
 (`window.NoteCrypto`, a classic script; its header is the long version) encrypts and decrypts with the browser's WebCrypto; **the server only
 stores what it returns and never receives a password or the text**.
 
@@ -10429,10 +10429,18 @@ stores what it returns and never receives a password or the text**.
   - `encrypted_common.js` (`EncryptedPage`) is what the owner's and the visitor's scripts share.
 - **Generated passwords**: `static/notes/js/passphrase.js`, five of EFF's 7,776 words (about 64 bits); a typed one needs 12 characters. The share links' own
   generator (`link_password.js`, 256 words) is for passwords the server checks, and must not be used here.
-- **Elsewhere**: a key icon and "Encrypted" (never a padlock: that is an unpaid renewal), search finds titles only, the API and CLI say `encrypted`
-  and send no text, the admin shows neither the text nor the key and refuses lookups on them, "Download your data" has both (`notes.json`).
+- **Elsewhere**: a key icon and "Encrypted" (never a padlock: that is an unpaid renewal), search finds titles only, the admin shows neither the text
+  nor the key and refuses lookups on them.
+- **API** (OpenAPI 3.11.0): a note has `encrypted_content` and `wrapped_key` (`null` for a normal one), a version `encrypted_content`; lists say only `encrypted` and leave
+  both in the database (`note_page` defers them: up to 200 KB each). The schemas' docstrings describe the format for other clients. **Reading only**: text is written and shared
+  on the website, which decrypts what it is about to store first; a `content`, a copy and a new link are a 409.
+- **CLI**: `admin/note_crypto.py` (`decrypt_note`, reading only, no Django) is a third implementation of the format, checked against the vectors and against a browser. `get` and
+  `download` ask for the password with `getpass`, or read `NOTES_NOTE_PASSWORD`, and decrypt on the computer; `download` writes the file for the user alone (0600).
+- **"Download your data"**: `notes.json` and `versions.json` have the encrypted values; each encrypted note also has `markdown/<title>.encrypted.json`, whatever formats were ticked (a
+  spreadsheet cell cuts a long one), and `ENCRYPTED_NOTES.txt` (`account_export/encrypted_notes.txt`) explains the format with a program that opens those files. **A test cuts the program
+  out of an export and runs it**; a new version of the format has to update that text, `admin/note_crypto.py` and the schemas.
 - **Tests**: `tests/test_encrypted_notes.py` (after encrypting, no column of any table holds the text), `test_encrypted_links.py`, `encryption_support.py`, the Playwright
-  `tests_e2e/test_encrypted_notes.py` (no request carries the text or a password); AI cases NOTES-47 to NOTES-51, ADM-84, ADM-85, NOTIF-45.
+  `tests_e2e/test_encrypted_notes.py` (no request carries the text or a password); AI cases NOTES-47 to NOTES-52, ADM-84, ADM-85, NOTIF-45.
 
 #### Images
 
