@@ -6,6 +6,7 @@ from .dashboard import (
     reenable,
     resend_recipient,
     transfer_list,
+    update_details,
     update_settings,
 )
 from .download import (
@@ -52,6 +53,7 @@ __all__ = [
     'sent_page',
     'transfer_list',
     'unlock',
+    'update_details',
     'update_settings',
     'zip_status',
 ]

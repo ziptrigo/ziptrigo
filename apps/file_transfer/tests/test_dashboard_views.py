@@ -492,3 +492,96 @@ def test_download_log_is_bounded_and_does_not_n_plus_one(
     assert response.status_code == 200
     transfer = response.context['transfers'][0]
     assert len(transfer.recent_download_events) == 20
+
+
+class TestEditDetails:
+    def _post(self, client, transfer, data):
+        return client.post(
+            reverse('file_transfer:update-details', args=[transfer.id]), data, **HX_HEADERS
+        )
+
+    def test_row_offers_the_edit_form_prefilled(self, client, draft_transfer):
+        _active(draft_transfer, title='Old <title>', message='Old **message**')
+        client.force_login(draft_transfer.owner)
+
+        content = client.get(reverse('file_transfer:dashboard')).content.decode()
+
+        assert 'data-edit-details' in content
+        assert reverse('file_transfer:update-details', args=[draft_transfer.id]) in content
+        assert 'value="Old &lt;title&gt;"' in content
+        assert 'Old **message**</textarea>' in content
+
+    def test_saves_both_and_normalises_line_endings(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(
+            client, draft_transfer, {'title': '  New\u200b  title ', 'message': 'a\r\nb'}
+        )
+
+        assert response.status_code == 200
+        assert 'Title and message saved.' in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('New title', 'a\nb')
+
+    def test_both_can_be_cleared(self, client, draft_transfer):
+        _active(draft_transfer, title='T', message='M')
+        client.force_login(draft_transfer.owner)
+
+        assert self._post(client, draft_transfer, {'title': '', 'message': ''}).status_code == 200
+
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('', '')
+
+    @pytest.mark.parametrize(
+        'data, error',
+        [
+            ({'title': 'x' * 101, 'message': ''}, 'Keep the title to 100 characters or fewer.'),
+            ({'title': '', 'message': 'x' * 2001}, 'Message must be at most 2000 characters.'),
+            ({'title': 'x'}, 'Send both the title and the message.'),
+        ],
+    )
+    def test_refusals_change_nothing(self, client, draft_transfer, data, error):
+        _active(draft_transfer, title='T', message='M')
+        client.force_login(draft_transfer.owner)
+
+        response = self._post(client, draft_transfer, data)
+
+        assert response.status_code == 422
+        assert error in response.content.decode()
+        draft_transfer.refresh_from_db()
+        assert (draft_transfer.title, draft_transfer.message) == ('T', 'M')
+
+    @pytest.mark.parametrize(
+        'overrides',
+        [{'held_for_review_at': timezone.now()}, {'status': TransferStatus.DELETED}],
+    )
+    def test_refused_when_held_or_ended(self, client, draft_transfer, overrides):
+        _active(draft_transfer, title='T')
+        for key, value in overrides.items():
+            setattr(draft_transfer, key, value)
+        draft_transfer.save()
+        client.force_login(draft_transfer.owner)
+
+        assert self._post(client, draft_transfer, {'title': 'N', 'message': ''}).status_code == 422
+
+        draft_transfer.refresh_from_db()
+        assert draft_transfer.title == 'T'
+
+    def test_another_users_transfer_is_a_404(self, client, draft_transfer):
+        _active(draft_transfer)
+        client.force_login(UserFactory())
+
+        response = self._post(client, draft_transfer, {'title': 'N', 'message': ''})
+
+        assert response.status_code == 404
+
+
+def test_row_password_field_has_a_show_toggle(client, draft_transfer):
+    _active(draft_transfer)
+    client.force_login(draft_transfer.owner)
+
+    content = client.get(reverse('file_transfer:dashboard')).content.decode()
+
+    assert f'id="password-{draft_transfer.id}"' in content
+    assert 'aria-label="Show password"' in content

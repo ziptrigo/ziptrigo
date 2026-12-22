@@ -198,6 +198,26 @@ def set_notify_on_download(transfer: Transfer, notify_on_download: bool) -> Tran
     return transfer
 
 
+def set_details(transfer: Transfer, *, title: str, message: str, ip: str | None = None) -> Transfer:
+    """Change a sent transfer's title and message, under the rules they were sent with. Both are
+    shown on the download page, so this is publishing, not a setting: a blocked sender can't do it
+    (like adding a recipient), nor can anyone while the transfer is on hold. Nobody is emailed.
+
+    Line endings are stored as `\n`: a browser posts `\r\n`, which would otherwise count twice
+    against the message limit that the text box enforces."""
+    _require_actionable(transfer)
+    _require_not_held(transfer)
+    if transfer.owner is not None:
+        check_not_blocked(email=transfer.owner.email, ip=ip)
+    title = limits.clean_title(title)
+    message = message.replace('\r\n', '\n').replace('\r', '\n').strip()
+    limits.validate_message(message)
+    Transfer.objects.filter(pk=transfer.pk).update(title=title, message=message)
+    transfer.title = title
+    transfer.message = message
+    return transfer
+
+
 def add_recipients(
     transfer: Transfer,
     emails: list[str],

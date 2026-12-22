@@ -26,7 +26,7 @@ from apps.core.htmx import is_htmx
 from apps.core.services.client_ip import client_ip
 
 from .. import services
-from ..forms import AddRecipientsForm, TransferSettingsActionForm
+from ..forms import AddRecipientsForm, TransferDetailsForm, TransferSettingsActionForm
 from ..models import (
     ENDED_STATUSES,
     DownloadEvent,
@@ -280,6 +280,28 @@ def update_settings(request: AuthenticatedHttpRequest, transfer_id: str) -> Http
         return _respond(request, transfer, error=exc.messages[0], status=422)
 
     return _respond(request, transfer)
+
+
+@login_required
+@require_POST
+def update_details(request: AuthenticatedHttpRequest, transfer_id: str) -> HttpResponse:
+    """The title and message of a sent transfer (a file request has both in its settings)."""
+    transfer = _owned_transfer(request, transfer_id, kind=SENT_TAB)
+    form = TransferDetailsForm(request.POST)
+    if not form.is_valid():
+        return _respond(request, transfer, error=_form_error_text(form), status=422)
+
+    try:
+        services.set_details(
+            transfer,
+            title=form.cleaned_data['title'],
+            message=form.cleaned_data['message'],
+            ip=client_ip(request),
+        )
+    except ValidationError as exc:
+        return _respond(request, transfer, error=exc.messages[0], status=422)
+
+    return _respond(request, transfer, notice='Title and message saved.')
 
 
 @login_required

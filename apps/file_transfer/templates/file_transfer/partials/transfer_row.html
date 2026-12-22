@@ -1,4 +1,4 @@
-{% load local_time static %}
+{% load local_time static ft_ui %}
 <div id="transfer-row-{{ transfer.id }}"
      x-data="{ open: false }"
      class="bg-white dark:bg-gray-800 shadow-sm rounded-xl p-4 border border-gray-200 dark:border-gray-700">
@@ -91,6 +91,35 @@
 
     {% if transfer.is_actionable and not transfer.held_for_review_at %}
     <div x-show="open" x-cloak class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 grid gap-6 md:grid-cols-2">
+        <div x-data="{ editing: false }" class="md:col-span-2 min-w-0">
+            <button type="button" x-ref="edit" x-show="!editing" :aria-expanded="editing.toString()" data-edit-details
+                    @click="editing = true; $nextTick(() => $refs.title.focus())"
+                    class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">
+                <i class="fas fa-pen mr-1" aria-hidden="true"></i>Edit title &amp; message
+            </button>
+            <form x-show="editing" x-cloak method="post" action="{% url 'file_transfer:update-details' transfer.id %}"
+                  hx-post="{% url 'file_transfer:update-details' transfer.id %}"
+                  hx-target="#transfer-row-{{ transfer.id }}" hx-swap="outerHTML"
+                  @keydown.escape="$el.reset(); editing = false; $nextTick(() => $refs.edit.focus())"
+                  class="space-y-2">
+                {% csrf_token %}
+                <p class="text-sm font-semibold text-gray-700 dark:text-gray-300">Title &amp; message</p>
+                <label class="block text-xs text-gray-500 dark:text-gray-400">
+                    Title (optional)
+                    <input type="text" name="title" x-ref="title" maxlength="{% title_max_length %}" value="{{ transfer.title }}"
+                           class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600">
+                </label>
+                <label for="message-{{ transfer.id }}" class="block text-xs text-gray-500 dark:text-gray-400">Message (optional)</label>
+                {% url 'file_transfer:message-preview' as preview_url %}{% include 'file_transfer/partials/message_field.html' with field=None raw_value=transfer.message uid=transfer.id %}
+                <p class="text-xs text-gray-500 dark:text-gray-400">The download page shows the change at once. Nobody is emailed again.</p>
+                <div class="flex items-center gap-2">
+                    <button type="submit" class="btn px-3 py-1.5 rounded-lg text-sm bg-brand-primary text-gray-900 hover:bg-sage-400">Save changes</button>
+                    <button type="reset" @click="editing = false; $nextTick(() => $refs.edit.focus())"
+                            class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Cancel</button>
+                </div>
+            </form>
+        </div>
+
         <form method="post" action="{% url 'file_transfer:update-settings' transfer.id %}"
               hx-post="{% url 'file_transfer:update-settings' transfer.id %}"
               hx-target="#transfer-row-{{ transfer.id }}" hx-swap="outerHTML"
@@ -123,11 +152,10 @@
                 <input type="number" min="1" name="max_downloads" value="{{ transfer.max_downloads|default_if_none:'' }}"
                        class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600">
             </label>
-            <label class="block text-xs text-gray-500 dark:text-gray-400">
-                Password ({% if transfer.password_hash %}set{% else %}none{% endif %}; leave blank to keep it unchanged)
-                <input type="password" name="password"
-                       class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600">
-            </label>
+            <div class="text-xs text-gray-500 dark:text-gray-400">
+                <label for="password-{{ transfer.id }}" class="block mb-1">Password ({% if transfer.password_hash %}set{% else %}none{% endif %}; leave blank to keep it unchanged)</label>
+                {% with transfer_id=transfer.id|stringformat:'s' %}{% include 'file_transfer/partials/password_field.html' with field=None input_id='password-'|add:transfer_id %}{% endwith %}
+            </div>
             <label class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                 <input type="checkbox" name="remove_password" value="true">
                 Remove password

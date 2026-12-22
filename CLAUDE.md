@@ -3876,7 +3876,12 @@ password gate **File request**, never "Untitled request". **Emails**: bodies nam
 the title (free text; MAIL-12), and the recipient's email starts with `Title: <title>` when there is one. A request's owner-only emails
 (suspension, expiry, deleted) still name it by its title in the subject, as before (a request has no file to name it by; they are
 `file_label`). The two request emails (invite, done) show the title only when there is one (no "Untitled request" to an invitee).
-Not done: editing the title of a *sent* transfer from the dashboard or `PATCH /transfers/{id}` (a request's title is editable).
+**Editing a sent one** (dashboard only): **Manage > Edit title & message** on a send's row (`POST /transfer/<id>/details/`,
+`file_transfer:update-details`, `forms.TransferDetailsForm` -- both fields must be posted --, `services.set_details`) changes both
+under the send's rules (`clean_title`, the 2,000-character message, line endings stored as `\n`). Refused on an ended or held
+transfer and, being publishing, for a blocked sender; nobody is emailed. A request already has both in its **Settings**. Both
+rows' password boxes use `partials/password_field.html`'s show / hide eye (it shows only what is being typed: the saved
+password is a hash). Not done: `PATCH /transfers/{id}` and the CLI can't change a send's title or message.
 Tests: `apps/file_transfer/tests/test_titles.py`, `admin/tests/test_filetransfer.py` and `test_filetransfer_requests.py`; AI cases FT-02, FT-54, FT-71 and MAIL-12, MAIL-27. OpenAPI 2.10.1.
 
 **The message is Markdown** (issue #356; `views/message_preview.py`, `templatetags/ft_ui.py`, `partials/message_field.html`
