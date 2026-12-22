@@ -60,8 +60,8 @@ attachments and storage billing (#184), the "Add tasks by email" settings (#186)
 
 Not covered here: inbound email itself (SES drops mail in S3 under `todo/inbound/`; the "Recent emails" list
 therefore stays empty here, and the parser is unit-tested), the JWT API beyond the state, blocker and activity calls of
-TODO-55, TODO-59 and TODO-60 (and the exports', TODO-74 and TODO-75; the shrink calls, TODO-89), and the `inv todo` CLI (unit tests; the exports'
-commands are TODO-76 and TODO-77, the shrink ones TODO-89), the
+TODO-55, TODO-59 and TODO-60 (and the exports', TODO-74 and TODO-75; the shrink calls, TODO-89; hiding, TODO-95), and the `inv todo` CLI (unit tests; the exports'
+commands are TODO-76 and TODO-77, the shrink ones TODO-89, the hide options TODO-95), the
 daily trash purge and the real daily storage metering (unit tests; TODO-31 freezes the storage with a shell step
 instead), a real AI model.
 
@@ -1822,10 +1822,10 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 2 | `GET /api/todo/tasks`, `?include_hidden=true`, `?q=tires`, `?q=tires&include_hidden=false`. | It is missing, listed, listed, missing. |
 | 3 | `PATCH` it with the `hide` just read; with `{"due_date": "<D + 1 month>"}`; with `{"hide": {"until": "<tomorrow>"}}`; with `{"hide": null}`. | Unchanged; `hidden_until` a month later; `hide.until` and `hidden_until` tomorrow; both `null`. |
 | 4 | `PATCH` it with `{"hide": {}}`, `{"hide": {"until": "<today>"}}`, `{"hide": {"amount": 1, "unit": "day", "until": "<D>"}}`, `{"hide": {"amount": 2, "unit": "days"}}`, `{"hide": {"days": 5}}`. | 400 `hide: Choose a date.`, `hide: Choose a day after today.`, `hide: Send either until, or amount with unit, not both.`, `hide: Use day, week or month as the unit.`; the unknown key is a 422. |
-| 5 | `GET /api/todo/tasks/<n>/activity`. | Entries of kind `hide`, channel `api`: "Hidden until 1 month before it's due (...)", "Hidden until ...", "Shown in the lists again". |
+| 5 | `GET /api/todo/tasks/<n>/activity`. | Newest first: two entries of kind `hide`, channel `api`, "Shown in the lists again" and "Hidden until <tomorrow>"; the `created` entry ends "Hidden until 1 month before it's due (<D-1m>)" (a rule given at creation has no `hide` entry of its own). The day that moved with the due date has no entry besides "Due date changed ...". |
 | 6 | `inv todo edit local <n> --hide-before "2 weeks"`, `get local <n>`, `list local`, `list local --include-hidden`. | "Updated ... [Hidden until <date>]"; `Hidden: until <date> (2 weeks before it's due)`; not listed; listed with "Hidden until <date>" in the State column. |
 | 7 | `inv todo add local Api garden --no-parse --hide-for "5 days"`; `edit local <n> --show`; `edit local <n> --hide-for 1y`; `edit local <n> --hide-before 1m --show`. | The new task is hidden until today + 5 days; the first one shows again; both last ones are usage errors that change nothing. |
-| 8 | Hide `Api tires` again and download **Export XLSX** (account page, Apps, To-do, all dates). | The Tasks sheet has **Hidden until** after Due time: a real date for the two hidden tasks, empty for the others. |
+| 8 | Hide `Api tires` again and download **Export XLSX** (account page, Apps, To-do, all dates). | The Tasks sheet has **Hidden until** after Due time: a real date for every task that is hidden (`Api tires`, `Api garden` and any TODO-94 left hidden: the ones **Show** on All marks "Hidden until"), empty for the others. |
 
 ## Out of scope
 
@@ -1842,10 +1842,10 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 - **A reminder email to an unconfirmed address** ("not sent: your email address is not confirmed"): reaching it
   needs an email change through the JWT API, which is out of scope here; unit-tested.
 - **Rate limits** (switched off on this server), the rest of the JWT API `/api/todo/` and the `inv todo` CLI (unit tests;
-  only the exports' and the shrink API and CLI are driven here, TODO-74 to TODO-77 and TODO-89). The
+  only the exports', the shrink and the hide API and CLI are driven here, TODO-74 to TODO-77, TODO-89 and TODO-95). The
   activity log's entries made through the email intake (automatic, with the files), the phone's Complete
   button and the daily purge, and the channel each is recorded under, are unit-tested (`test_activity_log.py`); the
-  API's own endpoints are exercised only by TODO-55, TODO-59 and TODO-60 (every status code is unit-tested).
+  API's own endpoints are exercised only by TODO-55, TODO-59, TODO-60 and TODO-95 (every status code is unit-tested).
 - **A reminder reaching a real phone** and the notification the phone shows after a tap ("Snoozed until ..."): that
   needs a phone and HTTPS; TODO-40 posts the same answer with `curl`. That a due in-app reminder is pushed, with
   which buttons, and that a snoozed reminder is left alone by a time-zone change and replaced by a new due date, are
