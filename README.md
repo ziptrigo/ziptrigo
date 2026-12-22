@@ -164,13 +164,15 @@ source .venv/bin/activate
 inv pip sync
 cp .env.example .env.local          # then fill in the placeholders
 python manage.py migrate
-inv web css                       # the website's stylesheet (generated, not committed)
+inv web css                       # the compiled stylesheets (generated, not committed)
 inv server run                    # http://localhost:8000
 ```
 
 `inv web css` downloads Tailwind CSS's standalone executable once (checked against a pinned SHA-256) and builds
-`apps/web/static/web/css/web.css`; run it again after changing a template of `apps/web`. Without it the website's pages
-(`/`, `/faq`, `/apps/<slug>`) are unstyled; the apps themselves don't need it. The Docker image builds it itself.
+two stylesheets: `apps/web/static/web/css/web.css` for the website's pages (`/`, `/faq`, `/apps/<slug>`) and
+`apps/core/static/core/css/secure.css` for the pages that may load nothing from another site (`core/secure.html`, for
+encrypted notes). Run it again after changing one of their templates; without it those pages are unstyled. The other
+pages don't need it. The Docker image builds both itself.
 
 The web process alone is enough to browse the site, but file transfer's background jobs (metering,
 expiry, cleanup) and queued emails need the worker processes too, in separate terminals:

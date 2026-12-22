@@ -1,0 +1,12 @@
+{% if acting %}
+{% comment %}While the signed-in person acts as another account (issue #422): always visible, with the way back.{% endcomment %}
+<div id="acting-banner" role="status" class="border-b border-sage-200 dark:border-sage-700 bg-sage-100 text-gray-900 dark:bg-sage-800 dark:text-gray-100">
+    <div class="container mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 text-sm">
+        <span class="min-w-0"><i class="fas fa-user-group mr-2" aria-hidden="true"></i>Acting as <strong class="font-semibold">{{ acting.label }}</strong> <span class="text-gray-600 dark:text-gray-300">&middot; their apps, their credits</span></span>
+        <form method="post" action="{% url 'accounts:acting-stop' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn rounded-lg border border-sage-300 dark:border-sage-600 bg-white px-3 py-1 text-xs font-medium hover:bg-sage-50 dark:bg-gray-800 dark:hover:bg-gray-700">Stop</button>
+        </form>
+    </div>
+</div>
+{% endif %}

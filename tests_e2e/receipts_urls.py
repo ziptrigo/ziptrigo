@@ -2,7 +2,7 @@
 
 from django.urls import include, path
 
-from . import receipts_fakes, site_fakes
+from . import receipts_fakes, secure_page_demo, site_fakes
 
 urlpatterns = [
     path('__e2e__/s3/<path:key>', receipts_fakes.fake_bucket),
@@ -10,6 +10,7 @@ urlpatterns = [
     path('__e2e__/todo-s3/<path:key>', site_fakes.todo_fake_bucket),
     path('__e2e__/w9-s3/<path:key>', site_fakes.w9_fake_bucket),
     path('__e2e__/notes-s3/<path:key>', site_fakes.notes_fake_bucket),
+    path('__e2e__/secure/', secure_page_demo.page),
     path('__e2e__/mail/', site_fakes.mailbox_view),
     path('__e2e__/preflight/', site_fakes.preflight_view),
     path('', include('config.urls')),

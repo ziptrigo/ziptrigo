@@ -1,5 +1,6 @@
-# The website's stylesheet is built from apps/web/css/input.css (`inv web css`, the Dockerfile)
+# The compiled stylesheets: apps/web/css/input.css and apps/core/css/secure.css (`inv web css`, the Dockerfile)
 apps/web/static/web/css/web.css
+apps/core/static/core/css/secure.css
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -22,16 +22,22 @@ ENV UV_COMPILE_BYTECODE=1
 RUN uv sync --frozen --no-dev --no-install-project
 
 
-# Stage 2: The website's stylesheet (apps/web, issue #450). Tailwind CSS's standalone executable
-# is downloaded (SHA-256 pinned in apps/web/build_css.py) and compiles the templates' classes; the
-# result is not committed. Nothing from this stage but web.css reaches the image.
+# Stage 2: The compiled stylesheets: the website's (apps/web, issue #450) and the one of the pages
+# that load nothing from another site (core/secure.html, issue #468). Tailwind CSS's standalone
+# executable is downloaded (SHA-256 pinned in apps/web/build_css.py) and compiles the templates'
+# classes; the results are not committed. Nothing else from this stage reaches the image.
 FROM python:3.14-slim AS css
 
 WORKDIR /app
 COPY apps/web/build_css.py /app/apps/web/build_css.py
 COPY apps/web/css/ /app/apps/web/css/
 COPY apps/web/templates/ /app/apps/web/templates/
-RUN python apps/web/build_css.py --cache-dir /tmp/tailwindcss --output /out/web.css
+COPY apps/core/css/ /app/apps/core/css/
+COPY apps/core/templates/ /app/apps/core/templates/
+COPY apps/core/templatetags/ /app/apps/core/templatetags/
+COPY apps/notes/templates/ /app/apps/notes/templates/
+RUN python apps/web/build_css.py --target web --cache-dir /tmp/tailwindcss --output /out/web.css && \
+    python apps/web/build_css.py --target secure --cache-dir /tmp/tailwindcss --output /out/secure.css
 
 
 # Stage 3: Runtime
@@ -49,8 +55,9 @@ ENV PATH=/app/.venv/bin:$PATH
 COPY manage.py docker-entrypoint.sh supervise.py gunicorn.conf.py /app/
 COPY config/ /app/config/
 COPY apps/ /app/apps/
-# After the project: the stylesheet is always the one built from the sources above.
+# After the project: the stylesheets are always the ones built from the sources above.
 COPY --from=css /out/web.css /app/apps/web/static/web/css/web.css
+COPY --from=css /out/secure.css /app/apps/core/static/core/css/secure.css
 
 # Collect static files so WhiteNoise can serve them when DEBUG is off (it only uses the app
 # directories directly in DEBUG). Settings insist on an env file, so give the build a throwaway one.

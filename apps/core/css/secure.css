@@ -1,0 +1,92 @@
+/*
+ * The styles of the secure layout (`core/secure.html`, issue #468), Tailwind CSS v4, built by
+ * `inv web css` (and by the Dockerfile) into static/core/css/secure.css, which is not committed. Those pages
+ * may not run the Tailwind Play CDN the other pages use: any script on them could read a password.
+ *
+ * The other pages are Tailwind 3.4 with the configuration in `core/base.html`. This file repeats that
+ * configuration and undoes what version 4 changed, so one set of classes means the same on both.
+ *
+ * Only the templates listed here are scanned: **a new template of this layout is added below**, or its
+ * classes have no styles.
+ */
+
+/* Not in cascade layers, unlike the usual `@import "tailwindcss"`: site.css is not in one either, and
+   an unlayered rule beats every layered one whatever its specificity. */
+@import "tailwindcss/theme.css";
+@import "tailwindcss/preflight.css";
+@import "tailwindcss/utilities.css" source(none);
+
+@source "../templates/core/secure.html";
+@source "../templates/core/partials/account_menu.html";
+@source "../templates/core/partials/account_menu_items.html";
+@source "../templates/core/partials/account_menu_name.html";
+@source "../templates/core/partials/acting_banner.html";
+@source "../templates/core/partials/product_nav.html";
+@source "../templates/core/partials/site_footer.html";
+/* The shared pills (`{% pill %}`): their classes are written in Python. */
+@source "../templatetags/core_ui.py";
+/* The encrypted notes' pages. */
+@source "../../notes/templates/notes/encrypted";
+
+/* `darkMode: 'class'`. */
+@custom-variant dark (&:is(.dark *));
+
+/* `inline`: the utilities hold the variable itself, so they follow <html data-scheme> and
+   <html data-contrast> (core/css/color_schemes.css). */
+@theme inline {
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-accent-50: rgb(var(--c-brand-50));
+  --color-accent-100: rgb(var(--c-brand-100));
+  --color-accent-200: rgb(var(--c-brand-200));
+  --color-accent-300: rgb(var(--c-brand-300));
+  --color-accent-400: rgb(var(--c-brand-400));
+  --color-accent-500: rgb(var(--c-brand-500));
+  --color-accent-600: rgb(var(--c-brand-600));
+  --color-accent-700: rgb(var(--c-brand-700));
+  --color-accent-800: rgb(var(--c-brand-800));
+  --color-accent-900: rgb(var(--c-brand-900));
+
+  --color-sage-50: rgb(var(--c-brand-50));
+  --color-sage-100: rgb(var(--c-brand-100));
+  --color-sage-200: rgb(var(--c-brand-200));
+  --color-sage-300: rgb(var(--c-brand-300));
+  --color-sage-400: rgb(var(--c-brand-400));
+  --color-sage-500: rgb(var(--c-brand-500));
+  --color-sage-600: rgb(var(--c-brand-600));
+  --color-sage-700: rgb(var(--c-brand-700));
+  --color-sage-800: rgb(var(--c-brand-800));
+  --color-sage-900: rgb(var(--c-brand-900));
+
+  --color-gray-50: rgb(var(--c-gray-50));
+  --color-gray-100: rgb(var(--c-gray-100));
+  --color-gray-200: rgb(var(--c-gray-200));
+  --color-gray-300: rgb(var(--c-gray-300));
+  --color-gray-400: rgb(var(--c-gray-400));
+  --color-gray-500: rgb(var(--c-gray-500));
+  --color-gray-600: rgb(var(--c-gray-600));
+  --color-gray-700: rgb(var(--c-gray-700));
+  --color-gray-800: rgb(var(--c-gray-800));
+  --color-gray-900: rgb(var(--c-gray-900));
+  --color-gray-950: rgb(var(--c-gray-950));
+
+  --color-primary: rgb(var(--c-primary));
+  --color-primary-hover: rgb(var(--c-primary-hover));
+  --color-primary-on: rgb(var(--c-on-primary));
+  --color-brand-primary: rgb(var(--c-primary));
+  --color-brand-dark: rgb(var(--c-brand-800));
+
+  /* Only the background: `text-white` stays white. */
+  --background-color-white: rgb(var(--c-surface));
+  --background-color-page: #fff;
+
+  /* Version 4 renamed these: its `shadow-sm` is the old `shadow`, its `rounded-sm` the old `rounded`. */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --radius-sm: 0.125rem;
+}
+
+/* What version 4's reset changed: borders took the text's colour, buttons lost the pointer. */
+*, ::before, ::after, ::backdrop { border-color: rgb(var(--c-gray-200)); }
+button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
+::placeholder { color: rgb(var(--c-gray-400)); opacity: 1; }

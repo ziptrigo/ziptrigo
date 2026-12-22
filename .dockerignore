@@ -2,5 +2,6 @@
 # provide theirs at runtime. Keep them out of the build context altogether.
 .env*
 
-# Built from apps/web/css/input.css in the Dockerfile; a copy built on a developer machine is not used.
+# Built in the Dockerfile (apps/web/build_css.py); a copy built on a developer machine is not used.
 apps/web/static/web/css/web.css
+apps/core/static/core/css/secure.css

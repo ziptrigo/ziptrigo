@@ -1,0 +1,44 @@
+{% load account_menu %}{% comment %}What the account menu of a signed-in person holds. Plain links and forms, no script: `core/base.html` opens it with Alpine,
+   `core/secure.html` with a <details>.{% endcomment %}
+{% if acting %}
+<div class="px-3 py-2 mb-1 text-sm font-semibold truncate border-b border-gray-200 dark:border-gray-700 cursor-default select-text" title="Acting as {{ acting.label }}">Acting as {{ acting.label }}</div>
+{% else %}
+{% include 'core/partials/account_menu_name.html' %}
+<a href="{% url 'accounts:account' %}"
+   class="block rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+    <i class="fas fa-cog mr-2 w-4 text-center"></i>Settings
+</a>
+{% comment %}Items apps add to the account menu (apps.core.account_menu), after Settings.{% endcomment %}
+{% endif %}
+{% account_menu_items %}
+{% if delegation_choices %}
+{% comment %}Accounts that shared their apps with this person (issue #422; `apps.accounts.context_processors.delegation`).{% endcomment %}
+<p class="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{% if acting %}Switch to{% else %}Act as{% endif %}</p>
+{% for choice in delegation_choices %}
+<form method="post" action="{% url 'accounts:acting-start' choice.id %}">
+    {% csrf_token %}
+    <button type="submit" class="block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors truncate">
+        <i class="fas fa-user-group mr-2 w-4 text-center" aria-hidden="true"></i>{{ choice.label }}
+    </button>
+</form>
+{% endfor %}
+{% endif %}
+{% if acting %}
+<form method="post" action="{% url 'accounts:acting-stop' %}">
+    {% csrf_token %}
+    <button type="submit" class="block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <i class="fas fa-arrow-right-from-bracket mr-2 w-4 text-center" aria-hidden="true"></i>Stop acting
+    </button>
+</form>
+<a href="{% url 'feedback:submit' %}"
+   class="block rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+    <i class="fas fa-comment-dots mr-2 w-4 text-center" aria-hidden="true"></i>Feedback
+</a>
+{% endif %}
+<form method="post" action="{% url 'accounts:logout' %}">
+    {% csrf_token %}
+    <button type="submit"
+            class="block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <i class="fas fa-sign-out-alt mr-2 w-4 text-center"></i>Logout
+    </button>
+</form>

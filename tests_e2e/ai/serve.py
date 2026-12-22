@@ -175,9 +175,10 @@ def main() -> None:
         check_floci(env)
         recreate_database(args.port, keep=args.keep_db)
 
-    # The website's stylesheet (apps/web, issue #450) is generated, not committed.
-    if not (ROOT / 'apps/web/static/web/css/web.css').exists():
-        print('Building the website stylesheet (apps/web/build_css.py)...', flush=True)
+    # The compiled stylesheets (issues #450 and #468) are generated, not committed.
+    compiled = ('apps/web/static/web/css/web.css', 'apps/core/static/core/css/secure.css')
+    if not all((ROOT / path).exists() for path in compiled):
+        print('Building the stylesheets (apps/web/build_css.py)...', flush=True)
         subprocess.run([sys.executable, 'apps/web/build_css.py'], cwd=ROOT, check=True)
 
     e2e_env.write_state(args.port, env)
