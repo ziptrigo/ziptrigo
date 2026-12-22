@@ -39,6 +39,8 @@ apps/core/            Site shell: base.html, landing page, the Privacy Policy an
                       the request-channel context variable and its middleware
                       (`apps.core.request_channel`, issue #274: which entry point a change came
                       in through, read by To-do's activity log),
+                      the secure layout, for pages where a password that decrypts something is typed
+                      (`core/secure.html`, `secure_page.py`, issue #468, see "The secure layout"),
                       and the root page and the hosts (issue #430: `views/home.py`, `hosts.py`,
                       `services/host_move.py`, see "Single host"),
                       and the Alpine components every product
@@ -278,7 +280,7 @@ inv vendors list local [--to-vet | --vetted --q acme --limit 20 --offset 0]   # 
 inv vendors get local 12|ACME | rename local 12|ACME "ACME, LTD" [--not-vetted] | vet local 12 ACME... [--unvet]   # a vendor is an id or a name (looked up strictly)
 inv vendors alias-add local <vendor> "Ross, Inc" | alias-remove local <vendor> <alias id or name> [--yes]   # the other names a vendor is known by (issue #381); a clash with another vendor exits 1 naming it and the merge command
 inv vendors merge local <keep> <id>... [--yes] | delete local <id> [--yes] | lookup local "Acme, LLC"   # merge shows which is kept first; delete refuses a used vendor; lookup creates nothing
-inv web css [--watch]                           # builds the website's stylesheet, apps/web/static/web/css/web.css (generated, not committed; the Dockerfile builds it for the image)
+inv web css [--target web|secure] [--watch]     # builds the compiled stylesheets: the website's (apps/web/static/web/css/web.css) and the secure layout's (apps/core/static/core/css/secure.css); generated, not committed; the Dockerfile builds them for the image
 inv users create local me@example.com [<password>] [--superuser | --staff] [--confirm]
 inv users confirm local me@example.com          # what following the emailed link does, without the email
 ```
@@ -4578,7 +4580,7 @@ keeping the query), `/sitemap.xml`, `/robots.txt`, `/favicon.ico`; `handler404` 
   below were tuned for it); same tokens and fonts as the apps (`static/core/fonts`, cached a year). The stylesheet is
   **Tailwind CSS v4**, compiled from `apps/web/css/input.css` (the `@theme` tokens, the `card`, `focus-ring` and `on-dark`
   utilities, the aurora, `rise-in`; scans only `apps/web/templates`) into `apps/web/static/web/css/web.css`, which is
-  **generated and not committed**: `inv web css [--watch]` locally (run it after a checkout and after a template change;
+  **generated and not committed**: `inv web css [--target web --watch]` locally (run it after a checkout and after a template change;
   `tests_e2e/test_web.py` and `serve.py` build it when it is missing), and a `css` stage of the Dockerfile for the image.
   `apps/web/build_css.py` (stdlib only) downloads Tailwind's standalone executable once into `~/.cache/ziptrigo` and
   **refuses it unless its SHA-256 is the pinned one** (`VERSION` and `CHECKSUMS`, from the release's `sha256sums.txt`:
@@ -10343,6 +10345,29 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
   `tests_e2e/ai/notes.md` (NOTES-01 to NOTES-34) with ADM-58 to ADM-61 in `admin.md` and NOTIF-30 in
   `notifications.md`.
 
+#### Encryption
+
+Issue #468, encrypted notes, **in progress**: only the browser module exists, no page uses it yet (the plan is the comment on
+the issue: the layout and this module, then encrypted notes for the owner, sharing them, the API). `static/notes/js/note_crypto.js`
+(`window.NoteCrypto`, a classic script; its header is the long version) encrypts and decrypts with the browser's WebCrypto; **the server only
+stores what it returns and never receives a password or the text**.
+
+- **Keys.** One random 256-bit key per note encrypts the text (AES-256-GCM, a new random IV each time). A password goes through
+  PBKDF2-HMAC-SHA256 (600,000 rounds, a random salt, the password normalised with NFKC), then HKDF splits the result into a
+  *wrapping key*, which encrypts the note's key, and an *access token*, which a share link's visitor will send so that the
+  server can tell a right password from a wrong one without receiving it. The note's key is stored once per password, so
+  changing one touches neither the text nor the others.
+- **Format**, version 1: a text is `{v, alg, iv, ct}`, a wrapped key the same plus `kdf: {kdf, iterations, salt}`, base64url without
+  padding. The text is padded to a multiple of 256 bytes first, or a note holding one password would give away its length. Labels and
+  the key's parameters are authenticated, and parameters from the server are refused outside 600,000 to 10,000,000 rounds
+  (or someone with write access to the database could weaken the next password typed).
+- **Never change version 1**: notes encrypted with it have to stay readable. A change is a new `v` that still reads the old one.
+  `tests/crypto_vectors.json` holds fixed vectors; `tests/crypto_reference.py` is the same format written again in Python (tests only), so
+  a mistake in one is a disagreement. `tests/test_note_crypto.py` runs the real file in Node (skipped without Node, **a failure in
+  CI**); `tests_e2e/test_secure_pages.py` runs the vectors in a browser.
+- **What it can't do**: save a weak password (a stolen database can be guessed offline) or protect from a server that sends
+  a changed copy of the script.
+
 #### Images
 
 Issue #407 (migration `0004_images`; `models/image.py`, `services/images.py` (upload, delete, show),
@@ -12060,6 +12085,28 @@ The browser-side pieces:
   local date and time on load and writes the UTC value (`2026-10-27T13:51:00.000Z`) back whenever
   either changes (a date alone means the end of that day, `23:59`), which Django's `DateTimeField`
   parses as aware. Without JavaScript the field is not sent. File transfer's expiry is a date field.
+
+### The secure layout
+
+Issue #468 (`templates/core/secure.html`, `secure_page.py`, `static/core/js/secure_theme.js` and `secure_menu.js`,
+`apps/core/css/secure.css`). For pages where a person types a password that decrypts something, or reads what it decrypted. Any
+script on such a page could read both, and `core/base.html` loads Tailwind, htmx, Alpine and Font Awesome from CDNs (Alpine at a floating
+version, none with an integrity hash), so **these pages load nothing from another site**.
+
+- **A view that renders a template of this layout is decorated with `@secure_page`**, which sends the Content-Security-Policy
+  (`POLICY`; the module's docstring gives the reason for each line): only this site's script, style and font files, no inline script, `style`
+  attribute or `eval`, requests and forms to this site only, no framing, and Trusted Types with no policy (so `innerHTML` throws:
+  show decrypted text with `textContent`). Also `X-Frame-Options: DENY` and, unless the view set one, `Cache-Control: no-store, private`.
+- **So there is no htmx and no Alpine**, no notification bell, and no time zone or push script. Write plain scripts in files, and hide things with the
+  `hidden` attribute. The account menu is a `<details data-menu>`. `acting.js` is there: it is this site's and stale-tab checks need it.
+- The header, footer, account menu and acting banner are the partials `base.html` includes too (`product_nav`, `account_menu`, `acting_banner`,
+  `site_footer`), **so none of those may use htmx or Alpine attributes that matter, inline scripts or `style`** (a test renders the layout and fails).
+- **Styles** are compiled by `inv web css` (Tailwind 4) and not committed. `apps/core/css/secure.css` repeats `base.html`'s Tailwind configuration and
+  undoes what version 4 changed, so the classes mean the same; keep the two in step. It only has the classes of **the templates it lists**: a new
+  one is added there (a test fails for a template of this layout that isn't). Icons are the Font Awesome files of django-jazzmin,
+  a newer version than the CDN's.
+- Tests: `apps/core/tests/test_secure_page.py`; the Playwright `tests_e2e/test_secure_pages.py` on `tests_e2e/secure_page_demo.py` (every request is
+  same-origin, no violation, what is forbidden is refused, the header measures like another page's). No AI case yet: no page of the site uses it.
 
 ### Docker
 

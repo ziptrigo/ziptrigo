@@ -1,4 +1,10 @@
-"""Builds the website's stylesheet (issue #450): `apps/web/css/input.css` -> `static/web/css/web.css`.
+"""Builds the site's compiled stylesheets with Tailwind CSS:
+
+- `web`, the website's (issue #450): `apps/web/css/input.css` -> `apps/web/static/web/css/web.css`;
+- `secure`, the pages that may load nothing from another site (`core/secure.html`, issue #468):
+  `apps/core/css/secure.css` -> `apps/core/static/core/css/secure.css`.
+
+Every other page compiles its classes in the browser (the Tailwind Play CDN, `core/base.html`).
 
 Standard library only (and Django-free, like `config/environment.py`), so the Dockerfile's CSS stage
 can run it with a bare Python and no project dependencies. It uses Tailwind CSS's standalone
@@ -6,7 +12,9 @@ executable, so no Node is needed: the release for this machine is downloaded onc
 folder and **its SHA-256 must be the pinned one**, or it is refused. Raising `VERSION` means raising
 every checksum with it (they are in the release's `sha256sums.txt`).
 
-    python apps/web/build_css.py [--watch] [--output PATH] [--cache-dir DIR]
+    python apps/web/build_css.py [--target web|secure] [--watch] [--output PATH] [--cache-dir DIR]
+
+Without `--target` it builds both.
 
 `inv web css` is the same thing. `TAILWINDCSS_BINARY` names an executable to use instead (nothing
 is downloaded; for a machine with no network).
@@ -21,9 +29,11 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+APPS = HERE.parent
 
 #: Tailwind CSS version. The old Nuxt site's `package.json` had `tailwindcss` 4.3.5.
 VERSION = '4.3.5'
@@ -37,8 +47,22 @@ CHECKSUMS: dict[str, str] = {
 }
 
 RELEASE_URL = 'https://github.com/tailwindlabs/tailwindcss/releases/download/v{version}/{asset}'
-INPUT = HERE / 'css' / 'input.css'
 OUTPUT = HERE / 'static' / 'web' / 'css' / 'web.css'
+SECURE_OUTPUT = APPS / 'core' / 'static' / 'core' / 'css' / 'secure.css'
+
+
+@dataclass(frozen=True)
+class Target:
+    """One stylesheet: what it is compiled from and where it goes."""
+
+    source: Path
+    output: Path
+
+
+TARGETS: dict[str, Target] = {
+    'web': Target(HERE / 'css' / 'input.css', OUTPUT),
+    'secure': Target(APPS / 'core' / 'css' / 'secure.css', SECURE_OUTPUT),
+}
 DOWNLOAD_TIMEOUT_SECONDS = 120
 
 
@@ -110,11 +134,19 @@ def ensure_binary(cache_dir: Path | None = None) -> Path:
     return binary
 
 
-def build(*, watch: bool = False, output: Path = OUTPUT, cache_dir: Path | None = None) -> Path:
-    """Build `output` from `input.css` (minified; `watch` keeps rebuilding until interrupted)."""
+def build(
+    name: str = 'web',
+    *,
+    watch: bool = False,
+    output: Path | None = None,
+    cache_dir: Path | None = None,
+) -> Path:
+    """Build one of `TARGETS` (minified; `watch` keeps rebuilding until interrupted)."""
+    target = TARGETS[name]
+    output = output or target.output
     binary = ensure_binary(cache_dir)
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [str(binary), '-i', str(INPUT), '-o', str(output), '--minify']
+    command = [str(binary), '-i', str(target.source), '-o', str(output), '--minify']
     if watch:
         command.append('--watch')
     try:
@@ -126,18 +158,29 @@ def build(*, watch: bool = False, output: Path = OUTPUT, cache_dir: Path | None 
     return output
 
 
+def build_missing() -> None:
+    """Build the stylesheets that aren't there yet (what the browser tests do: a checkout has none)."""
+    for name, target in TARGETS.items():
+        if not target.output.exists():
+            build(name)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--target', choices=sorted(TARGETS), help='only this one (default: all)')
     parser.add_argument('--watch', action='store_true', help='keep rebuilding on changes')
-    parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--output', type=Path, default=None)
     parser.add_argument('--cache-dir', type=Path, default=None)
     args = parser.parse_args(argv)
-    try:
-        output = build(watch=args.watch, output=args.output, cache_dir=args.cache_dir)
-    except BuildError as error:
-        print(f'error: {error}', file=sys.stderr)
-        return 1
-    print(f'Wrote {output}', file=sys.stderr)
+    if args.target is None and (args.watch or args.output):
+        parser.error('--watch and --output need --target: they are about one stylesheet.')
+    for name in [args.target] if args.target else TARGETS:
+        try:
+            output = build(name, watch=args.watch, output=args.output, cache_dir=args.cache_dir)
+        except BuildError as error:
+            print(f'error: {error}', file=sys.stderr)
+            return 1
+        print(f'Wrote {output}', file=sys.stderr)
     return 0
 
 

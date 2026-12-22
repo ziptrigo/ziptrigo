@@ -70,6 +70,12 @@ theme toggle and the demo behaviour. If the palette in `base.html` changes, upda
 | Icons | Font Awesome 6.5.1 (`fas fa-*`) | `core/base.html` |
 | Font | **Figtree** (text) and **IBM Plex Mono** (codes, addresses), self-hosted under `core/static/core/fonts/`, latin subset, `font-display: swap`; `font-sans` / `font-mono` in the Tailwind config, with the system stack as fallback | `core/css/site.css` |
 
+**Pages where a password that decrypts something is typed** (encrypted notes, issue #468) extend `core/secure.html`
+instead: same header, footer and classes, but nothing from a CDN, so there is no htmx and no Alpine. Their
+security policy also refuses inline scripts, `on…` attributes and `style` attributes: write a script file, and use
+the `hidden` attribute. Their classes are compiled (`inv web css`) from the templates listed in
+`apps/core/css/secure.css`, where a new one has to be added.
+
 Templates and static files are always namespaced: `apps/<app>/templates/<app>/…`,
 `apps/<app>/static/<app>/…`. Partials go in `templates/<app>/partials/`.
 

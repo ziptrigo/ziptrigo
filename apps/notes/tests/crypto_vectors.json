@@ -1,0 +1,146 @@
+[
+  {
+    "name": "a plain secret",
+    "password": "copper-lantern-river-oboe-thistle",
+    "text": "Wi-Fi password: example-only-4821",
+    "note_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "access_token": "-R--0Qg3UDm2wY6F6YaafL9u3IdgpsMa93B4kqPUrpg",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600000,
+        "salt": "oKCgoKCgoKCgoKCgoKCgoA"
+      },
+      "iv": "sLCwsLCwsLCwsLCw",
+      "ct": "7fWUDQYSckmXe3MjvRWHAvwO4wy8PKv-c88FQT3Y1647itVQxUWSecseOcyeflst"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "wMDAwMDAwMDAwMDA",
+      "ct": "apjJbJbHBZqwv7Jhw2qYJj7Etwy1lHLJ5IzP5NX-mGRM8jfKQhRDfkER-IWPc3kVjmPCdA5lr4zf54vvxHHVWISBhNGts83l4z8UpCfyyyuF4xAqmaIUu6QSQl14Cbl8bztBWb3eC34H_1KusgcwlilpyPo5rS_G48pSnzh_9UxNoVQTcGi7lPMiqy1JBEYUbNVE__kTtj8vlad_EqNQTFuw5F303YzZqKnLEFNPV3TmcEdTXZ8Awi66dmDjrsD-tPv9u-qWCbSyHCc9E0UgN8whQeUiSrSl3UmvDrMARPp05v0o31y31weHtkLGvIkv4wzaJdHnrTnUrF3PI1jPrINMGIvtGRSMAH534trhgIE"
+    }
+  },
+  {
+    "name": "an empty note",
+    "password": "copper-lantern-river-oboe-thistle",
+    "text": "",
+    "note_key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+    "access_token": "2Q0eI1xWUyd3q4IBEhihllgre4h60NlYxrVeOrCdI4A",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600001,
+        "salt": "oaGhoaGhoaGhoaGhoaGhoQ"
+      },
+      "iv": "sbGxsbGxsbGxsbGx",
+      "ct": "s3g3PYfaUzh2HLC5c7gHVjUJXbzUku0pcU67DhjXB0WcQzg1GXowyz8YqEfF9sD_"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "wcHBwcHBwcHBwcHB",
+      "ct": "TVHggsloYPpWkQ84bscknJbwIwUOE9ZwzBjJYLlWIWGvxJIAU3zVG7NqO9efJy7CoKox8WjbbSJoecF0TQOhz3c0KT-xZSk9Xdnjvnst1Ivb9OvndphxLk3nHHwOUH7tcR45prDPyvzsp6Aa3xyuHMo8Ctqi1GUooxTC22dcxEo3znO9sOU7ckdiRzzzMSoK5u7zwrukVjvrzv-iP-nulsRs9qhJubEiFr2L4H0iGpg-7ZSg-usuGHK3qQTMGxF4NvBlHo2sv_Zjhx688HvJb_7tXFHSugKki0O1TB3zLMj_WzuhXV5o3bs-lDvKbaZwZxsaTnvxqg7NaPg1QQWcTzcYVCOIICCuGgv4yIBcVKA"
+    }
+  },
+  {
+    "name": "one byte short of a block",
+    "password": "a password of 12+",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "note_key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "access_token": "XhITJDKFCFbeiIpvOO2hnfS8SQDXC8-KVc1j7NDr6p4",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600002,
+        "salt": "oqKioqKioqKioqKioqKiog"
+      },
+      "iv": "srKysrKysrKysrKy",
+      "ct": "nP04ORlqswe6UMcaZPQWoFiE8533d0pUYzXjxowLo5UMDeO0PA7J5DMkSG87VWUS"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "wsLCwsLCwsLCwsLC",
+      "ct": "0MRs9Z5DY0f98rxTLZHkHyCTjQ1cxd_kjKRJjXfNfVrkbkVQKynxmI2dCWuFcE1GZAadPh5H-K-ftQOgtMPxHimKvd9MEDKdB18DFHjh9rzQphR2DqFeRfQ1hf9jPG_LPVqis6_MYT8XTQ3HkZcTSJ57DTZaFcUedt-WVageJ9QeVErZ8T2oqtN1LWsyfwku4Q5ilVpndyj4w-DPYAYTy7zCgS5EslWZ3rc4GJbwGGXeP5kQ80tvgdmOAgdTrd_DiZOd56MjBXQsMwEAvXWzy9BBA_ic3H3VVjRV5VDappUkYkMfnSR-_wLUN7V0qFD0cdJ3h6T1BdWiIdDCLHRAieM3-2ZLPAt9mR0kxPxreUA"
+    }
+  },
+  {
+    "name": "exactly a block, which needs another for the padding",
+    "password": "a password of 12+",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "note_key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+    "access_token": "CBN3eViGxb5GdOJOrCaTX8zACdQiQu8agxg95XsuQT0",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600003,
+        "salt": "o6Ojo6Ojo6Ojo6Ojo6Ojow"
+      },
+      "iv": "s7Ozs7Ozs7Ozs7Oz",
+      "ct": "URQ-h-gbcVYFLgggspdP1ZDJpvo3bjBc2j9SkTf7LOLkxtAVhzBppf2Y3bxr-Esz"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "w8PDw8PDw8PDw8PD",
+      "ct": "4VZAVFP1UuAelxCGiBszxjs1UqZ549EuFY6d0iBp48AIfUWgof1HdQjjqmZ7z3czoEiPUqHlM9GQcZD2Bs4ahYEqhN8ZXEE5noil3j7nzepEzndXPL6WVN-fGUxWj4lI9fUmXgocthU4aBTguT_14x8Ta-TeTB_fk6_OPwFm_NZwIFtx9KYuL68546C_MaMv0Dd-wqUndIZsBw1vdcnAEiQu9yF33HyNJjdubFUMp7LLN9M7WcUpQ3PtMXADKjkfBV_zQd1OhoN3PRiNpXpovTBWoqXRaogqNa_k3gcCxSESX7e0yp-vrJVXueLlfW7OVmowRZWKmZIpSVI-XkoRnAyykDAV81MiKP13EX3_nRgJVt0vqd6JnQuJMswyIlkdFMB1lkWdhM6UHV33n_79bQnrC8VvHLsdaE_DW7LrJwe8ZGwkEl6eP5Ndvp0CV3ua_XjRbSS4po6O3PjdhdznfOt-QP4y0lHEAZGmZUN2VWznr9DcjTS5G2kUEUt497_MWx-qD2i6EB_bfX4Sc14cXxbAmgKy8W-62u2hT6grKLkg1NqtX7xv8BIkAVY4rhBNwVBeS5R9qhETq3YIto-30Sj9iQ72atR1z-4SbP-nZNXrUy-woZkz00A9O06g7LvomR3B5BknZRFMrNMNxYHjynosRx1j-CUvOZCkyxachrQasoaZOIuq4k-UHFRQQhdu"
+    }
+  },
+  {
+    "name": "accents and emoji",
+    "password": "cora\u00e7\u00e3o-e-caf\u00e9",
+    "text": "S\u00e3o Jo\u00e3o \ud83d\udd11\r\n\tfim\n",
+    "note_key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "access_token": "AWZWPg-kSMsHjPIVd0PJMVCGqymeJzSrr3quZHarx-c",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600004,
+        "salt": "pKSkpKSkpKSkpKSkpKSkpA"
+      },
+      "iv": "tLS0tLS0tLS0tLS0",
+      "ct": "J24jg1AfmJf_jQ6qrRu-17W4iTI3oR3foqv8fgSTgaKnaOPcp_cmJ67h1sGp6DNr"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "xMTExMTExMTExMTE",
+      "ct": "4jj2AGDUV-GvWqS_YxryQx1zca8eckxpz_t-Z-XMp2X5Ks1vS7ouEG-HSr6oV63cn9Lw3hyRYzcjl5dZKMAkgLz-X7AlC_dhD6evsVyK7dZxSORsjR3YLz_uA90-gcdGo29c7yNxItCwMkB9U5yk242QRdQcOKOyi9V194eKgHG7jwiNnKybN1mHkb-BuuOdhcbQ5-6rX5BMxhd2YgeilPxyRqA21Y4rTS0_4lPX9DJHScph9lu6t3pr51atZgVPM_7Jp5lHWOAlVClv95UXRz-pPoTQlCDJ42ZsjeHkDjdYQoo6wMfSDofnM4V6zttGLbM-V-_4OlhazyD5wfnw4UZTYGO0v2Jy_rKCzhyUeRE"
+    }
+  },
+  {
+    "name": "a text ending in zeros and starting with a BOM",
+    "password": "spaces  matter ",
+    "text": "\ufeffx\u0000\u0000",
+    "note_key": "UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+    "access_token": "NlxaEG54buWf7FPwXqYIgKQPZWA5xRQ8SOwbBtdZzj4",
+    "wrapped": {
+      "v": 1,
+      "alg": "A256GCM",
+      "kdf": {
+        "kdf": "PBKDF2-SHA256",
+        "iterations": 600005,
+        "salt": "paWlpaWlpaWlpaWlpaWlpQ"
+      },
+      "iv": "tbW1tbW1tbW1tbW1",
+      "ct": "z13-NV-a6_ga-60ao15212lwy2aTzdMUS2Ck6bO2q70nC0WG89VWnS8ThOZxXJ9Q"
+    },
+    "encrypted": {
+      "v": 1,
+      "alg": "A256GCM",
+      "iv": "xcXFxcXFxcXFxcXF",
+      "ct": "ItZq7i6mjYuGzwFPjciiMGpYC8Yj84qFgX_NqMUAEUqSRu45jHS-uYrwH6ScX2WOJ3X6OjUuOMtSlh3hW0jXndjyJQpqNd1Lr_D2gC7aHvPOO_uaTswbnxSCErqLX6W-lkBpTpY15UquMa2knh5zozfQ6WAlLAxjj9nT3z_K2r8gz-t57ByaI0BtRMB0gF4vkV7FPSzNzfCkIgvHmS0lL5u9vN-0CkuCYo1i2Lc8CcJW4KVC0j5cbmIcbArsGs95wW-k0IuAaWgXFH_8P-eFFIo9gqmu7C5wcLhbVzT6ebhDzJFHmJFDiJrgb51_7SehaZ_Pf2wNB0ZfHAseDECIXeCfG8Ya514Xpt8bdkTp5dI"
+    }
+  }
+]

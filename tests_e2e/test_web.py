@@ -13,8 +13,7 @@ from tests_e2e.conftest import ReceiptsServer
 
 @pytest.fixture(scope='module', autouse=True)
 def _stylesheet():
-    if not build_css.OUTPUT.exists():
-        build_css.build()
+    build_css.build_missing()
 
 
 def test_the_stylesheet_and_the_font_are_applied(page: Page, receipts_server: ReceiptsServer):

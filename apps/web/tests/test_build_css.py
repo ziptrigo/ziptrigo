@@ -119,3 +119,30 @@ def test_the_binary_can_be_named_for_an_offline_machine(monkeypatch, tmp_path):
     monkeypatch.setenv('TAILWINDCSS_BINARY', str(tmp_path / 'tw'))
 
     assert build_css.ensure_binary() == tmp_path / 'tw'
+
+
+@pytest.fixture
+def commands(monkeypatch, tmp_path):
+    """The Tailwind commands a build runs, instead of running them."""
+    ran: list[list[str]] = []
+    monkeypatch.setenv('TAILWINDCSS_BINARY', str(tmp_path / 'tw'))
+    monkeypatch.setattr(build_css.subprocess, 'run', lambda command, **kwargs: ran.append(command))
+    return ran
+
+
+def test_every_stylesheet_is_built_unless_one_is_named(commands):
+    assert build_css.main([]) == 0
+    assert {command[command.index('-o') + 1] for command in commands} == {
+        str(target.output) for target in build_css.TARGETS.values()
+    }
+    commands.clear()
+    assert build_css.main(['--target', 'secure']) == 0
+    assert [command[2] for command in commands] == [str(build_css.TARGETS['secure'].source)]
+    assert all(target.source.is_file() for target in build_css.TARGETS.values())
+
+
+@pytest.mark.parametrize('option', [['--watch'], ['--output', 'x.css']])
+def test_an_option_about_one_stylesheet_needs_to_know_which(commands, option):
+    with pytest.raises(SystemExit):
+        build_css.main(option)
+    assert commands == []

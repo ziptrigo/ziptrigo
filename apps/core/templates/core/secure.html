@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+{% load color_schemes static %}{% active_color_scheme as scheme %}{% comment %}
+The layout of a page where a person types a password that decrypts something, or reads what was decrypted (issue #468).
+Same look as `core/base.html`, but **nothing here comes from another site**: any script on the page could read the
+password, so there is no CDN (no Tailwind Play CDN, htmx or Alpine), and the view is wrapped in
+`apps.core.secure_page.secure_page`, whose Content-Security-Policy has the browser refuse one that slips in. The policy
+also refuses inline scripts, `on...` attributes and `style` attributes: use a file, and the `hidden` attribute.
+
+What is left out on purpose: the notification bell (htmx), the time zone and push scripts. The account menu is a
+<details>. The styles are `core/css/secure.css`, compiled from `apps/core/css/secure.css` by `inv web css`, which only
+has the classes of the templates it lists: a new template of this layout has to be added there.
+{% endcomment %}<html lang="en" data-theme="{{ user.theme|default:'system' }}" data-scheme="{{ scheme.id }}"{% if user.high_contrast %} data-contrast="high"{% endif %} data-acting-as="{% if acting %}{{ acting.grant_id }}{% endif %}"{% if user.theme == 'dark' %} class="dark"{% endif %}>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}ZipTrigo{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{% static scheme.logo_32 %}">
+    <link rel="apple-touch-icon" href="{% static 'core/images/app_icon_192.png' %}">
+    <meta name="theme-color" content="{{ scheme.theme_color }}">
+    {# Before the styles, and not deferred: the dark class has to be there for the first paint. #}
+    <script src="{% static 'core/js/secure_theme.js' %}"></script>
+    <link rel="preload" href="{% static 'core/fonts/figtree-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+    {# Font Awesome from the admin theme's package (django-jazzmin): already installed, so nothing to download or copy. #}
+    <link rel="stylesheet" href="{% static 'vendor/fontawesome-free/css/all.min.css' %}">
+    <link rel="stylesheet" href="{% static 'core/css/color_schemes.css' %}">
+    <link rel="stylesheet" href="{% static 'core/css/site.css' %}">
+    {# Last, as Tailwind's styles are on the other pages. #}
+    <link rel="stylesheet" href="{% static 'core/css/secure.css' %}">
+    <script defer src="{% static 'core/js/acting.js' %}"></script>
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col antialiased bg-page text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg dark:focus:bg-gray-800">Skip to content</a>
+    <header class="relative bg-page dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
+        <nav class="container mx-auto px-4 py-3 flex justify-between items-center gap-2 sm:gap-4">
+            <div class="flex flex-wrap items-center gap-x-0.5 md:gap-x-1.5 gap-y-1 min-w-0">
+                <a href="{% url 'core:home' %}" class="btn rounded-lg text-base font-semibold whitespace-nowrap mr-1 md:mr-3">
+                    <img src="{% static scheme.logo_32 %}" alt="" class="inline h-6 w-6 mr-1 align-text-bottom"><span class="max-[359px]:sr-only">ZipTrigo</span>
+                </a>
+                {% include 'core/partials/product_nav.html' %}
+            </div>
+            <div class="flex items-center shrink-0">
+                {% if user.is_authenticated %}
+                <details class="relative" data-menu>
+                    <summary aria-label="Account menu" title="Account"
+                             class="btn block cursor-pointer list-none p-1.5 sm:p-2 rounded-full text-xl leading-none text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 [&::-webkit-details-marker]:hidden">
+                        <i class="far fa-user-circle" aria-hidden="true"></i>
+                    </summary>
+                    <div id="account-menu" class="absolute right-0 mt-2 min-w-[10rem] max-w-[16rem] rounded-xl shadow-lg bg-white dark:bg-gray-800 ring-1 ring-gray-900/10 dark:ring-white/10 p-1 z-50">
+                        {% include 'core/partials/account_menu.html' %}
+                    </div>
+                </details>
+                {% else %}
+                <a href="{% url 'accounts:login' %}" class="btn rounded-lg px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800">Login</a>
+                {% endif %}
+            </div>
+        </nav>
+    </header>
+
+    {% include 'core/partials/acting_banner.html' %}
+
+    <main id="main" tabindex="-1" class="flex-grow flex flex-col">
+        <noscript>
+            <p class="container mx-auto px-4 pt-4 text-sm">This page needs JavaScript: the text is decrypted in your browser.</p>
+        </noscript>
+        {% if messages %}
+        <div class="container mx-auto px-4 pt-4 space-y-2">
+            {% for message in messages %}
+            <div role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+                 class="flex items-start gap-3 rounded-xl px-4 py-2.5 text-sm {% if message.tags == 'error' %}bg-red-50 text-red-800 dark:bg-red-400/10 dark:text-red-200{% else %}bg-sage-100 text-sage-800 dark:bg-sage-800 dark:text-sage-100{% endif %}">
+                <i class="fas {% if message.tags == 'error' %}fa-circle-exclamation{% else %}fa-circle-check{% endif %} mt-0.5" aria-hidden="true"></i>
+                <span class="min-w-0 flex-1">{{ message }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    {% include 'core/partials/site_footer.html' %}
+    <script defer src="{% static 'core/js/secure_menu.js' %}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
