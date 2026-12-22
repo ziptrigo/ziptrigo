@@ -37,6 +37,7 @@ COPY apps/core/templates/ /app/apps/core/templates/
 COPY apps/core/templatetags/ /app/apps/core/templatetags/
 COPY apps/notes/templates/ /app/apps/notes/templates/
 COPY apps/notes/templatetags/ /app/apps/notes/templatetags/
+COPY apps/notes/forms/ /app/apps/notes/forms/
 RUN python apps/web/build_css.py --target web --cache-dir /tmp/tailwindcss --output /out/web.css && \
     python apps/web/build_css.py --target secure --cache-dir /tmp/tailwindcss --output /out/secure.css
 

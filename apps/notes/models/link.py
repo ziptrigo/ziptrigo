@@ -34,6 +34,12 @@ class ShareLink(models.Model):
     never re-activated. `label` is the owner's own reminder of who it is for; it is never shown
     publicly. A link may ask for a password (`password_hash`, `services.passwords`), which guards
     the link only: the note is stored as usual.
+
+    A link of an **encrypted** note (issue #468, `services.encrypted_links`) works differently:
+    `wrapped_key` is the note's key encrypted with the link's own password, and `access_hash` tells
+    a right password from a wrong one without the server ever receiving it. It is read-only, may
+    be opened a limited number of times (`max_views`), and both values are erased once it can't be
+    opened any more.
     """
 
     objects: ClassVar['models.Manager']
@@ -65,6 +71,18 @@ class ShareLink(models.Model):
     password_hash = cast(
         str, models.CharField(max_length=255, blank=True, default='', db_default='', editable=False)
     )
+    #: The key of an encrypted note, encrypted with this link's password.
+    wrapped_key = cast(dict | None, models.JSONField(null=True, blank=True, editable=False))
+    #: SHA-256 of the access token the browser derives from this link's password.
+    access_hash = cast(
+        str, models.CharField(max_length=64, blank=True, default='', db_default='', editable=False)
+    )
+    #: How many times it can be opened (`None`: no limit), and how many times it was.
+    max_views = cast(int | None, models.PositiveIntegerField(null=True, blank=True))
+    view_count = cast(int, models.PositiveIntegerField(default=0, db_default=0))
+    last_viewed_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
+    #: Delete the note for good along with the last opening.
+    deletes_note = cast(bool, models.BooleanField(default=False, db_default=False))
     expires_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
     revoked_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
     created_at = cast(datetime, models.DateTimeField(auto_now_add=True))
@@ -72,6 +90,17 @@ class ShareLink(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['note', 'revoked_at'], name='notes_link_note_idx')]
+        constraints = [
+            models.CheckConstraint(
+                name='notes_link_key_and_token',
+                # Both or neither, and never with the server-checked password or an editable link.
+                condition=models.Q(wrapped_key__isnull=True, access_hash='')
+                | (
+                    models.Q(wrapped_key__isnull=False, mode='read', password_hash='')
+                    & ~models.Q(access_hash='')
+                ),
+            ),
+        ]
 
     def __str__(self) -> str:
         return f'{self.code[:6]}... ({self.mode})'
@@ -84,12 +113,22 @@ class ShareLink(models.Model):
         return self.expires_at is not None and self.expires_at <= (now or timezone.now())
 
     def is_active(self, now: datetime | None = None) -> bool:
-        """Not revoked and not expired (the note's own state is not looked at)."""
-        return not self.is_revoked and not self.is_expired(now)
+        """Not revoked, not expired and not used up (the note's own state is not looked at)."""
+        return not self.is_revoked and not self.is_expired(now) and not self.is_used_up
+
+    @property
+    def is_used_up(self) -> bool:
+        """It has been opened as many times as it could be."""
+        return self.max_views is not None and self.view_count >= self.max_views
+
+    @property
+    def views_left(self) -> int | None:
+        """How many openings are left; `None` for no limit."""
+        return None if self.max_views is None else max(self.max_views - self.view_count, 0)
 
     @property
     def is_password_protected(self) -> bool:
-        return bool(self.password_hash)
+        return bool(self.password_hash or self.access_hash)
 
     @property
     def is_editable(self) -> bool:

@@ -12,7 +12,7 @@ from apps.billing.services import get_storage_price_per_gb_per_day
 from apps.core.services.ip_retention import clear_old_ips
 
 from .models import Note, NoteReport, NotesAccount
-from .services import billing, images, metering, notes, shrinking
+from .services import billing, encrypted_links, images, metering, notes, shrinking
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,14 @@ def purge_trash() -> None:
     deleted = notes.purge_trash()
     if deleted:
         logger.info('Purged %d trashed note(s).', deleted)
+
+
+def erase_link_keys() -> None:
+    """Daily: erase what dead links of encrypted notes still hold (the expired ones: a revoked or
+    used-up link loses it at once)."""
+    erased = encrypted_links.erase_dead_keys()
+    if erased:
+        logger.info('Erased the keys of %d dead share link(s).', erased)
 
 
 def renew() -> None:

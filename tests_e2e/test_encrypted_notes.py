@@ -1,5 +1,5 @@
 """Encrypted notes in a real browser (issue #468): writing, opening, editing and changing the password of
-one, encrypting an existing note, and the conflict of two tabs. Throughout, **no request the browser
+one, encrypting an existing note, the conflict of two tabs, and sharing one by link. Throughout, **no request the browser
 makes carries the text or a password**, and none is in the database afterwards.
 
 Every note this makes has the title prefix `Ze `; the module removes them first and last.
@@ -17,12 +17,14 @@ SECRET = 'Wi-Fi password: example-only-4821 \U0001f511'
 EDITED = 'Wi-Fi password: another-secret-7734'
 OLD_PASSWORD = 'copper lantern caf\u00e9 river'
 NEW_PASSWORD = 'orchid-saddle-pebble-violin'
+LINK_PASSWORD = 'thistle-marble-canoe-fig'
 PRIVATE = (
     'example-only-4821',
     'another-secret-7734',
     'typed-in-other-tab',
     'copper lantern',
     'orchid-saddle',
+    'thistle-marble',
 )
 CLEANUP = (
     'import os\n'
@@ -49,13 +51,14 @@ def _prepared(receipts_server: ReceiptsServer):
 
 
 class Watched:
-    """A signed-in page whose every request, console error and policy violation is recorded."""
+    """A page (signed in, unless `visitor`) whose every request, console error and policy violation is recorded."""
 
-    def __init__(self, page: Page, server: ReceiptsServer):
+    def __init__(self, page: Page, server: ReceiptsServer, *, visitor: bool = False):
         self.page = page
         self.sent: list[str] = []
         self.errors: list[str] = []
-        server.login(page)  # before watching: the sign-in page is an ordinary one, with CDN scripts
+        if not visitor:  # before watching: the sign-in page is an ordinary one, with CDN scripts
+            server.login(page)
         page.on('request', lambda r: self.sent.append(f'{r.url}\n{r.headers}\n{r.post_data or ""}'))
         page.on('console', self._console)
         page.on('pageerror', lambda error: self.errors.append(str(error)))
@@ -258,3 +261,96 @@ def test_a_damaged_note_and_a_lost_session_are_told_apart(
     page.click('li.note-row a:has-text("Ze Session")')
     open_note(page, OLD_PASSWORD)
     expect(page.locator('#open-form [data-errors]')).to_contain_text('damaged')
+
+
+def make_link(page: Page, password: str, *, views: str = '1', delete: bool = False) -> str:
+    """Share the open note and return the link's address."""
+    page.click('[data-action="share"]')
+    page.fill('#share-label', 'Dana')
+    page.fill('#share-password', password)
+    page.select_option('#share-views', views)
+    if delete:
+        page.check('#share-after-note')
+    page.click('#share-form [data-submit]')
+    expect(page.locator('#shared-heading')).to_have_text('Link created for Dana')
+    expect(page.locator('#shared-password')).to_have_text(password)
+    return page.locator('#shared-link').inner_text()
+
+
+def test_sharing_by_link(watched: Watched, browser: Browser, receipts_server: ReceiptsServer):
+    page = watched.page
+    create(page, receipts_server, 'Ze Shared', SECRET, OLD_PASSWORD)
+    note_url = page.url
+    open_note(page, OLD_PASSWORD)
+
+    # A password is suggested, and "after the last time" is only asked when there is one.
+    page.click('[data-action="share"]')
+    assert len(page.input_value('#share-password').split('-')) >= 5
+    expect(page.locator('#share-after')).to_be_visible()
+    page.select_option('#share-views', '')
+    expect(page.locator('#share-after')).to_be_hidden()
+    page.click('[data-action="cancel-share"]')
+    expect(page.locator('#note-text')).to_have_text(SECRET)
+
+    address = make_link(page, LINK_PASSWORD)
+    expect(page.locator('#shared-terms')).to_contain_text('Can be opened once')
+    expect(page.locator('#links')).to_contain_text(address)
+    page.click('[data-action="shared-done"]')
+    expect(page.locator('#note-text')).to_have_text(SECRET)
+    assert LINK_PASSWORD not in page.content()
+
+    with browser.new_context() as context:
+        visitor = Watched(context.new_page(), receipts_server, visitor=True)
+        guest = visitor.page
+        for _ in range(2):  # looking uses nothing up
+            guest.goto(address)
+        expect(guest.get_by_role('heading', name='Encrypted note')).to_be_visible()
+        assert 'Ze Shared' not in guest.content()
+        open_note(guest, OLD_PASSWORD)  # the owner's password is not the link's
+        expect(guest.locator('#open-form [data-errors]')).to_contain_text('did not count')
+        open_note(guest, LINK_PASSWORD)
+        expect(guest.locator('#note-text')).to_have_text(SECRET)
+        expect(guest.locator('#note-title')).to_have_text('Ze Shared')
+        expect(guest.locator('#used-up')).to_be_visible()
+        expect(guest.locator('#note-deleted')).to_be_hidden()
+        with guest.expect_download() as download:
+            guest.click('[data-action="download"]')
+        assert download.value.suggested_filename == 'ze-shared.txt'
+        assert download.value.path().read_text() == SECRET
+
+        # Reporting opens another tab, so the note that can't be opened again stays here.
+        guest.click('summary:has-text("Report this note")')
+        guest.select_option('[name="reason"]', 'spam')
+        with context.expect_page() as opened:
+            guest.click('button:has-text("Submit report")')
+        expect(opened.value.get_by_text('your report has been submitted')).to_be_visible()
+        expect(guest.locator('#note-text')).to_have_text(SECRET)
+        visitor.check(receipts_server)
+
+        guest.once('dialog', lambda dialog: dialog.accept())  # it warns before leaving
+        guest.goto(address)
+        expect(guest.get_by_text("This note isn't available")).to_be_visible()
+
+        # The owner sees it was opened, and revokes a second link.
+        page.goto(note_url)
+        expect(page.locator('#links')).to_contain_text('Used up')
+        open_note(page, OLD_PASSWORD)
+        second = make_link(page, LINK_PASSWORD, views='')
+        page.click('[data-action="shared-done"]')
+        page.locator('#links summary').first.click()
+        page.locator('#links button:has-text("Revoke this link")').first.click()
+        expect(page.get_by_text('Link revoked.')).to_be_visible()
+        guest.goto(second)
+        expect(guest.get_by_text("This note isn't available")).to_be_visible()
+
+        # The last opening can take the note with it.
+        open_note(page, OLD_PASSWORD)
+        third = make_link(page, LINK_PASSWORD, delete=True)
+        guest.goto(third)
+        open_note(guest, LINK_PASSWORD)
+        expect(guest.locator('#note-text')).to_have_text(SECRET)
+        expect(guest.locator('#note-deleted')).to_be_visible()
+        assert page.request.get(note_url).status == 404
+        guest.once('dialog', lambda dialog: dialog.accept())
+    watched.check(receipts_server)
+    assert 'FOUND' not in receipts_server.shell(FIND_PRIVATE)

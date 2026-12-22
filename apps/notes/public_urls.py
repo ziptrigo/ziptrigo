@@ -18,6 +18,7 @@ _CODE = r'(?P<code>[A-Za-z0-9_-]+)'
 urlpatterns = [
     re_path(rf'^n/{_CODE}/?$', views.shared_page, name='page'),
     re_path(rf'^n/{_CODE}/unlock/?$', views.shared_unlock, name='unlock'),
+    re_path(rf'^n/{_CODE}/open/?$', views.shared_open, name='open'),
     re_path(rf'^n/{_CODE}/raw/?$', views.shared_raw, name='raw'),
     re_path(rf'^n/{_CODE}/download/?$', views.shared_download, name='download'),
     re_path(rf'^n/{_CODE}/edit/?$', views.shared_edit, name='edit'),

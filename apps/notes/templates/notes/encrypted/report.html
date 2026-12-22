@@ -1,0 +1,9 @@
+{% extends 'notes/encrypted/shared_layout.html' %}
+
+{% block title %}Report a note - ZipTrigo{% endblock %}
+
+{% block shared_content %}
+<h1 class="mb-4 text-2xl font-semibold tracking-tight">Report this note</h1>
+{% if reported %}<p role="status" class="rounded-xl bg-green-100 px-4 py-2 text-sm text-green-800 dark:bg-green-900 dark:text-green-100">Thank you, your report has been submitted. You can close this tab.</p>
+{% else %}{% include 'notes/encrypted/_report_form.html' %}{% endif %}
+{% endblock %}

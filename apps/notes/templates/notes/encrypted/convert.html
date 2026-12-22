@@ -13,7 +13,7 @@
     {% csrf_token %}
     <ul id="consequences" class="list-disc space-y-2 pl-5 text-sm text-gray-700 dark:text-gray-300">
         {% if effects.versions %}<li><span class="font-medium text-gray-900 dark:text-gray-100">{{ effects.versions }} earlier version{{ effects.versions|pluralize }} {{ effects.versions|pluralize:'is,are' }} deleted,</span> because {{ effects.versions|pluralize:'it holds,they hold' }} readable text.</li>{% endif %}
-        {% if effects.links %}<li><span class="font-medium text-gray-900 dark:text-gray-100">{{ effects.links }} share link{{ effects.links|pluralize }} {{ effects.links|pluralize:'stops,stop' }} working,</span> for good. An encrypted note can't be shared yet. A copy someone already made of the note is theirs and stays readable.</li>{% endif %}
+        {% if effects.links %}<li><span class="font-medium text-gray-900 dark:text-gray-100">{{ effects.links }} share link{{ effects.links|pluralize }} {{ effects.links|pluralize:'stops,stop' }} working,</span> for good. You can make new ones afterwards, each with a password of its own. A copy someone already made of the note is theirs and stays readable.</li>{% endif %}
         <li>Markdown is kept as typed but shown as plain text, and search no longer looks inside the note. The title and tags stay readable.</li>
         <li>Backups made before today still hold the readable text until they are deleted. If a secret in this note matters, change that secret too.</li>
     </ul>

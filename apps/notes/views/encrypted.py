@@ -1,5 +1,6 @@
 """Encrypted notes (issue #468): making one, opening, editing and changing its password, encrypting an
-existing note, and reading an earlier version.
+existing note, reading an earlier version and making a share link. (What a visitor of such a link
+sees is `views.encrypted_public`.)
 
 **Nothing here ever receives a password or a readable text of an encrypted note.** The browser
 encrypts and decrypts (`notes/js/encrypted_note.js` over `note_crypto.js`); these views hand it what
@@ -27,12 +28,14 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.http import AuthenticatedHttpRequest
 from apps.billing.services import InsufficientCreditsError, get_balance
 from apps.core import ratelimit
+from apps.core.datetime_format import format_date
 from apps.core.secure_page import secure_headers, secure_page
 
 from ..models import Note, NotesSettings, NoteVersion, Tag
@@ -43,8 +46,10 @@ from ..services import (
     check_can_create,
     clean_title,
     create_note,
+    encrypted_links,
     encryption,
     envelopes,
+    links,
     list_versions,
     quote_create,
     require_writable,
@@ -199,6 +204,8 @@ def encrypted_note_page(
         **LAYOUT,
         'encrypted_json': json.dumps(note.encrypted_content),
         'key_json': json.dumps(note.wrapped_key),
+        'links': links.list_links(note),
+        'max_links': NotesSettings.load().max_links_per_note,
     }
     return secure_headers(
         render_page(request, 'notes/encrypted/note.html', context, nav=_nav(note))
@@ -257,6 +264,45 @@ def encrypted_password(request: AuthenticatedHttpRequest, note_id: UUID) -> Http
     except ValidationError as exc:
         return _refused(exc)
     return JsonResponse({'version': note.version})
+
+
+# -- A share link ----------------------------------------------------------------------------------
+
+
+@secure_page
+@login_required
+@require_POST
+def encrypted_share(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpResponse:
+    """Make a share link: the browser sends the note's key encrypted with the link's password, and
+    a token made from that password. The answer has the address; the password is shown by the
+    page, which is the only place that has it."""
+    note = owned_note(request, note_id)
+    try:
+        data = _body(request)
+        new = encrypted_links.clean_new_link(
+            label=_text(data, 'label'),
+            key=data.get('key'),
+            access_token=data.get('access_token'),
+            max_views=data.get('max_views'),
+            deletes_note=data.get('deletes_note', False),
+            expiry_days=data.get('expiry_days'),
+        )
+        encrypted_links.check_shareable(note)
+    except ValidationError as exc:
+        return _refused(exc)
+    if (response := _limited(request, 'NOTES_EDIT_USER')) is not None:
+        return response
+    try:
+        link = encrypted_links.create_link(note, new)
+    except ValidationError as exc:
+        return _refused(exc)
+    return JsonResponse(
+        {
+            'url': links.link_url(link),
+            'revoke_url': reverse('notes:share-revoke', args=[note.pk, link.pk]),
+            'expires': format_date(timezone.localtime(link.expires_at)) if link.expires_at else '',
+        }
+    )
 
 
 # -- Encrypting an existing note -------------------------------------------------------------------

@@ -712,6 +712,17 @@ owner's session in another context; the bell empty of `Shared note` notices.
 | 6 | Check `qa.other`, the deactivated user and a user who never had a subscription (admin: Notifications). | No notice for any of them (`qa.other` still has a working subscription). |
 | 7 | Run the command again with `--yes`. | `There are no push subscriptions made before <cutover> (1 newer one(s) kept).` and still one notice for `qa.user`. |
 
+### NOTIF-45 Notes: an encrypted note was opened for the last time
+
+**Purpose:** the owner learns that a link with a limited number of openings is used up (issue #468).
+**Preconditions:** NOTES-50 and NOTES-51 step 6, as `qa.user`.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | After NOTES-50 step 7, open the bell. | `Your encrypted note "Office Wi-Fi" was opened`, "It was opened for the last time through the link for Dana. The link no longer works; you still have the note."; it opens the note's page. |
+| 2 | After NOTES-51 step 6. | `Your encrypted note "Burn me" was opened and deleted`, "... As you chose, the note is now deleted for good."; it opens the notes list. |
+| 3 | A link that opens 3 times, opened once. | No notice. |
+
 ## Out of scope
 
 - Real inbound email to `todo+` addresses through SES (NOTIF-18 runs the same ingest on a local

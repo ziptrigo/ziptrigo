@@ -8,6 +8,8 @@ fingerprint of the hash rather than a bare flag, so changing or removing the pas
 everyone who had entered the old one.
 """
 
+from collections.abc import Callable
+
 from django.contrib.auth.hashers import check_password as _check_password
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
@@ -56,12 +58,20 @@ def try_password(request, link: ShareLink, raw: str) -> tuple[bool, RateLimitRes
     every address and counts only *wrong* passwords (peeked before the attempt, hit after it
     fails), so someone who merely has the link can't lock the real recipients out. Shared by the
     website and the JWT API, so one surface can't double the other's budget."""
+    return attempt(request, link, lambda: check_password(link, raw))
+
+
+def attempt(
+    request, link: ShareLink, check: Callable[[], bool]
+) -> tuple[bool, RateLimitResult | None]:
+    """`try_password` for any way of checking: a link of an encrypted note checks the token made
+    from its password (`encrypted_links.check_token`) under the same two limits."""
     limited = ratelimit.hit_ip(request, 'NOTES_PASSWORD_IP')
     if limited.allowed:
         limited = ratelimit.peek_value(str(link.pk), 'NOTES_PASSWORD_LINK')
     if not limited.allowed:
         return False, limited
-    if check_password(link, raw):
+    if check():
         return True, None
     ratelimit.hit_value(str(link.pk), 'NOTES_PASSWORD_LINK')
     return False, None

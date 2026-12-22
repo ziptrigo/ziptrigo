@@ -40,6 +40,8 @@ FIELD_LABELS = {
     'label': 'Label',
     'expires_on': 'Expires on',
     'password': 'Password',
+    'max_views': 'Times it can be opened',
+    'deletes_note': 'After the last time',
     'reason': 'Reason',
     'reporter_email': 'Your email',
 }

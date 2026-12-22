@@ -21,6 +21,7 @@ from ..models import (
     ReportStatus,
     ShareLink,
 )
+from .encrypted_links import is_reportable
 from .errors import ReportUnavailableError
 from .links import is_available
 
@@ -60,7 +61,7 @@ def create_report(
         if note is None or fresh is None:
             raise ReportUnavailableError
         fresh.note = note
-        if not is_available(fresh):
+        if not is_available(fresh) and not is_reportable(fresh):
             raise ReportUnavailableError
 
         if reporter_ip:

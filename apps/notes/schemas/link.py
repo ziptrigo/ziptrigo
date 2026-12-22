@@ -51,8 +51,10 @@ class NoteLinkSchema(Schema):
     """One share link of a note. `url` is the address to hand out (`<site>/n/<code>`); `mode` is
     `read` (the note, read-only) or `edit` (anyone with the link can also change the note's
     content). `label` is the owner's own reminder of who it is for, never shown publicly. `active`
-    means not revoked and not expired; the link *works* only while its note is also out of the
-    Trash, not locked and not taken down. A revoked link is never active again.
+    means not revoked, not expired and not used up (a link of an encrypted note can be limited to a
+    number of openings); the link *works* only while its note is also out of the Trash, not locked
+    and not taken down. A revoked link is never active again. The links of an encrypted note are
+    made on the website: here they can be listed and revoked, not created or changed (a 409).
     `password_protected` says whether visitors have to enter a password first (the password itself is
     never returned: only a hash is kept)."""
 

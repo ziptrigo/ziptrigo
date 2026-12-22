@@ -19,7 +19,7 @@ from functools import lru_cache
 from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
@@ -41,7 +41,10 @@ CODE_BYTES = 16
 #: The longest code a public URL is looked up with (a real one is 22 characters).
 MAX_CODE_LENGTH = 64
 TAKEN_DOWN_SHARE_MESSAGE = 'This note was taken down and cannot be shared.'
-ENCRYPTED_SHARE_MESSAGE = "An encrypted note can't be shared yet."
+ENCRYPTED_SHARE_MESSAGE = (
+    'An encrypted note is shared on the website, after opening it with its password; its links can '
+    'only be revoked.'
+)
 REVOKED_MESSAGE = 'This link was revoked and can no longer be changed.'
 PAST_DATE_MESSAGE = 'Choose a date that has not passed.'
 QR_SCALE = 6
@@ -134,9 +137,11 @@ def require_shareable(note: Note) -> None:
 
 
 def active_condition(now: datetime | None = None) -> Q:
-    """The `Q` of an active link: not revoked, no expiry or one still ahead."""
-    return Q(revoked_at__isnull=True) & (
-        Q(expires_at__isnull=True) | Q(expires_at__gt=now or timezone.now())
+    """The `Q` of an active link: not revoked, no expiry or one still ahead, not used up."""
+    return (
+        Q(revoked_at__isnull=True)
+        & (Q(expires_at__isnull=True) | Q(expires_at__gt=now or timezone.now()))
+        & (Q(max_views__isnull=True) | Q(view_count__lt=F('max_views')))
     )
 
 
@@ -183,9 +188,11 @@ def with_active_link_flag(queryset: QuerySet) -> QuerySet:
 
 
 def state(link: ShareLink, now: datetime | None = None) -> str:
-    """`revoked`, `expired` or `active`."""
+    """`revoked`, `used` (opened as often as it could be), `expired` or `active`."""
     if link.is_revoked:
         return 'revoked'
+    if link.is_used_up:
+        return 'used'
     return 'expired' if link.is_expired(now) else 'active'
 
 
@@ -207,7 +214,8 @@ def list_links(note: Note) -> list[ShareLink]:
 
 def is_available(link: ShareLink) -> bool:
     """Whether the link works now: it is active and its note is out of the Trash, not locked, not
-    taken down and not encrypted (encrypting a note revokes its links; this is the second lock).
+    taken down and **not encrypted**: a link of an encrypted note works through
+    `encrypted_links` only, so no route written for readable notes ever serves one.
     (`link.note` is read: load it with `select_related`.)"""
     note = link.note
     return (
@@ -219,12 +227,18 @@ def is_available(link: ShareLink) -> bool:
     )
 
 
-def get_available(code: str) -> ShareLink | None:
-    """The link with this code with its note (and the note's owner) loaded, if it works now; else
-    `None` -- for every reason alike, so a caller can't tell them apart. Codes are case-sensitive."""
+def find(code: str) -> ShareLink | None:
+    """The link with this code with its note (and the note's owner) loaded, whether or not it
+    works. Codes are case-sensitive."""
     if not code or len(code) > MAX_CODE_LENGTH:
         return None
-    link = ShareLink.objects.select_related('note', 'note__user').filter(code=code).first()
+    return ShareLink.objects.select_related('note', 'note__user').filter(code=code).first()
+
+
+def get_available(code: str) -> ShareLink | None:
+    """The link with this code (`find`), if it works now; else `None` -- for every reason alike, so
+    a caller can't tell them apart."""
+    link = find(code)
     if link is None or not is_available(link):
         return None
     return link
@@ -425,7 +439,8 @@ def revoke_link(link: ShareLink) -> ShareLink:
         note, fresh = _locked_link(link)
         if fresh.revoked_at is None:
             fresh.revoked_at = timezone.now()
-            fresh.save(update_fields=['revoked_at'])
+            fresh.wrapped_key, fresh.access_hash = None, ''  # an encrypted note's key
+            fresh.save(update_fields=['revoked_at', 'wrapped_key', 'access_hash'])
     return fresh
 
 

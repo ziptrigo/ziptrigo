@@ -129,6 +129,9 @@ def _links(context: registry.ExportContext) -> Iterator[registry.Record]:
             'expires_at': iso(link.expires_at),
             'revoked_at': iso(link.revoked_at),
             'active': link.is_active(),
+            'max_views': link.max_views,
+            'view_count': link.view_count,
+            'last_viewed_at': iso(link.last_viewed_at),
             'created_at': iso(link.created_at),
             'last_edited_at': iso(link.last_edited_at),
         }
@@ -298,7 +301,12 @@ LINK_SCHEMA = s.obj(
         ),
         'expires_at': s.datetime(nullable=True),
         'revoked_at': s.datetime(nullable=True),
-        'active': s.boolean(description='Not revoked and not expired.'),
+        'active': s.boolean(description='Not revoked, not expired and not used up.'),
+        'max_views': s.integer(
+            nullable=True, description='How often a link of an encrypted note can be opened.'
+        ),
+        'view_count': s.integer(description='How often it was, for an encrypted note.'),
+        'last_viewed_at': s.datetime(nullable=True),
         'created_at': s.datetime(),
         'last_edited_at': s.datetime(nullable=True),
     }
