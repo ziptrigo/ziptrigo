@@ -1,7 +1,8 @@
 """Sharing notes (issue #260, PR 4), end to end in a real browser: the owner makes an editable link,
 a second, anonymous browser context reads and edits the note through it, the owner sees the notice
 and the version "by Someone via a shared link" and restores the earlier one, a QR code opens, a
-visitor reports the note, and revoking makes the page unavailable.
+visitor reports the note, and revoking makes the page unavailable; and a link with a password
+(issue #468): generated, asked for, and replaced while a visitor is typing.
 
 Run on the shared e2e server (`receipts_server`). Every note this makes has the title prefix
 `Zn `; each test removes what it made first and last.
@@ -172,6 +173,81 @@ def test_a_read_only_link_raw_download_duplicate_and_report(
         visitor.fill('#report-box textarea[name="details"]', 'looks like advertising')
         visitor.click('#report-box button[type="submit"]')
         expect(visitor.get_by_text('Thank you, your report has been submitted.')).to_be_visible()
+    finally:
+        visitor_context.close()
+        receipts_server.shell(CLEANUP)
+
+
+def test_a_link_with_a_password(page: Page, browser: Browser, receipts_server: ReceiptsServer):
+    receipts_server.shell(CLEANUP)
+    receipts_server.shell(SEED)
+    visitor_context = browser.new_context()
+    try:
+        receipts_server.login(page)
+        _open_note(page, receipts_server)
+        page.click('a:has-text("Share")')
+        panel = page.locator('#share-panel')
+        box = panel.locator('#password-new')
+        expect(box).to_be_hidden()
+
+        # Ticked but left empty: refused, and what else was filled in stays.
+        panel.locator('#new-mode-edit').check()
+        page.fill('#share-label', 'secret team')
+        panel.locator('#new-password-needed').check()
+        expect(box).to_have_attribute('type', 'password')
+        page.click('#share-form button[type="submit"]')
+        expect(panel.locator('#share-msg')).to_contain_text('Password: Enter a password.')
+        expect(page.locator('#share-label')).to_have_value('secret team')
+        expect(box).to_have_attribute('aria-invalid', 'true')
+
+        # Generate fills five words in and shows them.
+        panel.locator('#share-form button:has-text("Generate")').click()
+        expect(box).to_have_attribute('type', 'text')
+        password = box.input_value()
+        assert re.fullmatch(r'[a-z]+(-[a-z]+){4}', password), password
+        page.click('#share-form button[type="submit"]')
+        item = panel.locator('#share-links li', has_text='secret team')
+        expect(item.get_by_text('Password', exact=True).first).to_be_visible()
+        expect(panel).not_to_contain_text(password)
+        address = item.locator('code').inner_text().strip()
+
+        # The visitor sees nothing of the note until the password is right.
+        visitor = visitor_context.new_page()
+        visitor.goto(address)
+        expect(visitor.get_by_role('heading', name='Password needed')).to_be_visible()
+        expect(visitor.locator('body')).not_to_contain_text('Zn Shared plan')
+        expect(visitor).to_have_title('Password needed - ZipTrigo')
+        assert 'x = 1' not in visitor.request.get(f'{address}/raw').text()
+        visitor.fill('#note-password', 'not it')
+        visitor.click('#unlock-form button[type="submit"]')
+        expect(visitor.get_by_role('alert').first).to_contain_text('Incorrect password.')
+        visitor.fill('#note-password', password)
+        visitor.get_by_role('button', name='Show password').click()
+        expect(visitor.locator('#note-password')).to_have_attribute('type', 'text')
+        visitor.click('#unlock-form button[type="submit"]')
+        expect(visitor.get_by_role('heading', name='Zn Shared plan')).to_be_visible()
+
+        # The owner replaces the password while the visitor is typing: the text is not lost.
+        visitor.click('a:has-text("Edit")')
+        visitor.fill('#note-content', 'typed before the change')
+        item.get_by_role('button', name='Edit').click()
+        item.get_by_text('Set a new password').click()
+        item.locator('input[name="password"]').fill('second one')
+        item.get_by_role('button', name='Save link').click()
+        expect(item.locator('form')).to_be_hidden()
+        visitor.click('button[type="submit"]:has-text("Save")')
+        expect(visitor.locator('#editor-msg')).to_contain_text('needs its password again')
+        expect(visitor.locator('#note-content')).to_have_value('typed before the change')
+
+        # Entered in another tab, the save goes through.
+        tab = visitor_context.new_page()
+        tab.goto(address)
+        tab.fill('#note-password', 'second one')
+        tab.click('#unlock-form button[type="submit"]')
+        expect(tab.get_by_role('heading', name='Zn Shared plan')).to_be_visible()
+        visitor.click('button[type="submit"]:has-text("Save")')
+        visitor.wait_for_url(address)
+        expect(visitor.locator('#note-body')).to_contain_text('typed before the change')
     finally:
         visitor_context.close()
         receipts_server.shell(CLEANUP)

@@ -584,6 +584,7 @@ inv notes list local --q "deploy*" --tag work --shared
 inv notes get local <note-id> > plan.md                    # the Markdown on stdout
 inv notes edit local <note-id> --title "Weekly plan v2" --file plan.md
 inv notes share local <note-id> --edit --expires 2026-12-31
+inv notes share local <note-id> --password   # visitors enter it first; NOTES_LINK_PASSWORD or a hidden prompt
 ```
 
 See CLAUDE.md, "Notes" > "API and CLI" for every endpoint, status code and command.

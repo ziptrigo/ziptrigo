@@ -55,10 +55,10 @@ class ReadOnlyModelAdmin(admin.ModelAdmin):
     narrow a full code down one character at a time, however little the page shows of it; an
     editable link's code is a write capability. Every Notes admin refuses a lookup with a `code`
     part, on the model itself or through a relation (`link__code`, `links__code`,
-    `note__links__code`)."""
+    `note__links__code`). The same goes for the hash of a link's password."""
 
     def lookup_allowed(self, lookup: str, value, request: HttpRequest | None = None) -> bool:
-        if 'code' in lookup.split(LOOKUP_SEP):
+        if {'code', 'password_hash'} & set(lookup.split(LOOKUP_SEP)):
             return False
         return super().lookup_allowed(lookup, value, request)
 
@@ -413,6 +413,7 @@ class ShareLinkAdmin(ReadOnlyModelAdmin):
         'owner',
         'mode',
         'state',
+        'has_password',
         'label',
         'expires_at',
         'last_edited_at',
@@ -428,6 +429,7 @@ class ShareLinkAdmin(ReadOnlyModelAdmin):
         'owner',
         'mode',
         'state',
+        'has_password',
         'label',
         'expires_at',
         'revoked_at',
@@ -448,6 +450,10 @@ class ShareLinkAdmin(ReadOnlyModelAdmin):
     @admin.display(description='Owner', ordering='note__user__email')
     def owner(self, obj: ShareLink) -> str:
         return obj.note.user.email
+
+    @admin.display(description='Password', boolean=True)
+    def has_password(self, obj: ShareLink) -> bool:
+        return obj.is_password_protected
 
     @admin.display(description='Now')
     def state(self, obj: ShareLink) -> str:

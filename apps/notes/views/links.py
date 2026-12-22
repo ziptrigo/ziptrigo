@@ -110,14 +110,15 @@ def share_create(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpRespon
     mode = form.cleaned_data['mode'] or LinkMode.READ
     label = form.cleaned_data['label']
     expires_on = form.expiry()
+    password = form.password_changes()
     try:  # validated first, charged after: a refused request spends no budget
-        links.check_create(note, mode=mode, label=label, expires_on=expires_on)
+        links.check_create(note, mode=mode, label=label, expires_on=expires_on, **password)
     except ValidationError as exc:
         return _refused(request, note, exc)
     if (response := limited(request, 'NOTES_EDIT_USER', retarget=SHARE_MSG)) is not None:
         return response
     try:
-        links.create_link(note, mode=mode, label=label, expires_on=expires_on)
+        links.create_link(note, mode=mode, label=label, expires_on=expires_on, **password)
     except ValidationError as exc:
         return _refused(request, note, exc)
     return _done(request, note, 'Link created.')
@@ -126,8 +127,9 @@ def share_create(request: AuthenticatedHttpRequest, note_id: UUID) -> HttpRespon
 @login_required
 @require_POST
 def share_edit(request: AuthenticatedHttpRequest, note_id: UUID, link_id: UUID) -> HttpResponse:
-    """Change a link's mode, label or expiry. A field missing from the POST is left alone; a
-    posted empty `expires_on` removes the expiry."""
+    """Change a link's mode, label, expiry or password. A field missing from the POST is left
+    alone; a posted empty `expires_on` removes the expiry, and `password_choice` says whether to
+    `set` or `remove` the password."""
     note = owned_note(request, note_id, trashed=False)
     link = _owned_link(note, link_id)
     form = LinkForm(request.POST)
@@ -143,6 +145,7 @@ def share_edit(request: AuthenticatedHttpRequest, note_id: UUID, link_id: UUID) 
             changes['clear_expiry'] = True
         else:
             changes['expires_on'] = expires_on
+    changes.update(form.password_changes())
     try:
         links.check_update(link, **changes)
     except ValidationError as exc:

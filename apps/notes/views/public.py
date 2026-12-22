@@ -11,11 +11,17 @@ locked or taken down, or a `read` link asked for an edit page) renders the same 
 `TIMEZONE_MIDDLEWARE_SKIP_PREFIXES`, so the terms gate leaves them alone and they render in UTC and
 the public date wording; the visitor may have no account at all.
 
+**A link may ask for a password** (issue #468, `services.passwords`). Until this session has
+entered the current one, nothing of the note is shown by any route, its title included: the page
+is the password form, the other GETs go to it, an image is the neutral 404, and a POST changes
+nothing. `POST /n/<code>/unlock` checks it. Reporting stays open to anyone who has the link.
+
 Rate limits: `NOTES_VIEW_IP` is charged before the lookup on every GET (over it, a plain 429 page);
 saving and ticking a box spend `NOTES_LINK_EDIT_IP` and `NOTES_LINK_EDIT_LINK`, the preview
 `NOTES_LINK_PREVIEW_IP` (204 over it), reporting `NOTES_REPORT_IP` and `NOTES_REPORT_NOTE` (see
 `report_note`), duplicating `NOTES_CREATE_USER`; all after validation (a refused request spends no budget).
-An image spends `NOTES_IMAGE_IP`, before the lookup.
+An image spends `NOTES_IMAGE_IP`, before the lookup. A password attempt spends `NOTES_PASSWORD_IP`
+and, when it is wrong, `NOTES_PASSWORD_LINK`.
 """
 
 from urllib.parse import urlencode
@@ -46,6 +52,7 @@ from ..models import Note, NoteImage, ShareLink
 from ..services import (
     CostChangedError,
     Editor,
+    LinkPasswordChangedError,
     LinkUnavailableError,
     NoteConflictError,
     StorageFrozenError,
@@ -56,6 +63,7 @@ from ..services import (
     duplicate_shared,
     images,
     links,
+    passwords,
     quote_create,
     reports,
     save_note,
@@ -162,6 +170,73 @@ def _page_url(link: ShareLink) -> str:
     return reverse('n:page', args=[link.code])
 
 
+# -- The password of a protected link ------------------------------------------------------------
+
+EDIT_PASSWORD_MESSAGE = (
+    'This link needs its password again. Open the link in another tab, enter the password, then '
+    'save here.'
+)
+TOO_MANY_ATTEMPTS = 'Too many attempts. Please wait a moment and try again.'
+WRONG_PASSWORD = 'Incorrect password. Check it with the person who sent you the link.'
+
+
+def _needs_password(request: PublicHttpRequest, link: ShareLink) -> bool:
+    return not passwords.is_unlocked(request.session, link)
+
+
+def password_page(
+    request: PublicHttpRequest,
+    link: ShareLink,
+    *,
+    error: str = '',
+    report_form: ReportForm | None = None,
+    reported: bool = False,
+    status: int = 200,
+) -> HttpResponse:
+    """The password form of a protected link. It gets nothing of the note, not even its title."""
+    context = {
+        'link': link,
+        'error': error,
+        'max_length': passwords.MAX_PASSWORD_LENGTH,
+        'report_form': report_form or ReportForm(),
+        'reported': reported,
+        'report_open': reported or report_form is not None,
+    }
+    return private(render(request, 'notes/public/password.html', context, status=status))
+
+
+def _ask_password(request: PublicHttpRequest, link: ShareLink) -> HttpResponse:
+    """For a POST that needs the password first: back to the page, which asks for it (an htmx
+    request reloads whatever page it is on, which then does the same)."""
+    if not is_htmx(request):
+        return private(redirect(_page_url(link)))
+    response = HttpResponse(status=204)
+    response['HX-Refresh'] = 'true'
+    return private(response)
+
+
+@require_http_methods(['GET', 'POST'])
+def shared_unlock(request: PublicHttpRequest, code: str) -> HttpResponse:
+    """POST: check the password; a right one is remembered in the session for this link. GET (a
+    reload after a wrong one, say) goes to the page, which has the form."""
+    if request.method == 'GET' and (response := _view_limited(request)) is not None:
+        return response
+    link = _link_for(code)
+    if link is None:
+        return unavailable(request)
+    if request.method == 'GET' or not _needs_password(request, link):
+        return private(redirect(_page_url(link)))
+    right, limited = passwords.try_password(request, link, request.POST.get('password', ''))
+    if limited is not None:
+        response = password_page(request, link, error=TOO_MANY_ATTEMPTS, status=429)
+        response['Retry-After'] = str(limited.retry_after)
+        return response
+    if not right:
+        return password_page(request, link, error=WRONG_PASSWORD, status=422)
+    passwords.unlock(request.session, link)
+    return private(redirect(_page_url(link)))
+
+
 # -- Reading -----------------------------------------------------------------------------------
 
 
@@ -214,6 +289,8 @@ def shared_page(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code)
     if link is None:
         return unavailable(request)
+    if _needs_password(request, link):
+        return password_page(request, link)
     return render_page(request, link)
 
 
@@ -225,6 +302,8 @@ def shared_raw(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code)
     if link is None:
         return unavailable(request)
+    if _needs_password(request, link):
+        return private(redirect(_page_url(link)))
     response = HttpResponse(link.note.content, content_type='text/plain; charset=utf-8')
     response['X-Content-Type-Options'] = 'nosniff'
     return private(response)
@@ -238,6 +317,8 @@ def shared_download(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code)
     if link is None:
         return unavailable(request)
+    if _needs_password(request, link):
+        return private(redirect(_page_url(link)))
     note = link.note
     response = HttpResponse(note.content, content_type='text/markdown; charset=utf-8')
     response['Content-Disposition'] = f'attachment; filename="{slugify(note.title) or "note"}.md"'
@@ -255,7 +336,7 @@ def shared_image(request: PublicHttpRequest, code: str, image_id: str) -> HttpRe
     if not result.allowed:
         return private(ratelimit.page_response(request, result))
     link = _link_for(code)
-    if link is None:
+    if link is None or _needs_password(request, link):
         return unavailable(request)
     try:
         image = NoteImage.objects.filter(
@@ -352,6 +433,11 @@ def shared_edit(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code, editable=True)
     if link is None:
         return _became_unavailable(request) if request.method == 'POST' else unavailable(request)
+    if _needs_password(request, link):
+        if request.method == 'GET' or not is_htmx(request):
+            return private(redirect(_page_url(link)))
+        # The owner set or changed the password while the visitor was typing: keep their text.
+        return _edit_refusal(request, link, [EDIT_PASSWORD_MESSAGE], values={})
     note = link.note
     if request.method == 'GET':
         return _edit_page(request, _edit_context(request, link, _edit_values(note)))
@@ -394,6 +480,10 @@ def shared_edit(request: PublicHttpRequest, code: str) -> HttpResponse:
         response['HX-Retarget'] = '#editor-form'
         response['HX-Reswap'] = 'outerHTML'
         return private(response)
+    except LinkPasswordChangedError:
+        if is_htmx(request):
+            return _edit_refusal(request, link, [EDIT_PASSWORD_MESSAGE], values=values)
+        return _ask_password(request, link)
     except LinkUnavailableError:
         return _became_unavailable(request)
     except ValidationError as exc:
@@ -409,6 +499,8 @@ def shared_preview(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code, editable=True)
     if link is None:
         return _became_unavailable(request)
+    if _needs_password(request, link):
+        return private(HttpResponse(status=204))  # the last preview stays; saving says why
     if not ratelimit.hit_ip(request, 'NOTES_LINK_PREVIEW_IP').allowed:
         return private(HttpResponse(status=204))
     form = PreviewForm(request.POST)
@@ -428,6 +520,8 @@ def shared_checklist(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code, editable=True)
     if link is None:
         return _became_unavailable(request)
+    if _needs_password(request, link):
+        return _ask_password(request, link)
     note = link.note
     form = ChecklistForm(request.POST)
 
@@ -455,6 +549,8 @@ def shared_checklist(request: PublicHttpRequest, code: str) -> HttpResponse:
             editor=Editor.for_user(note, signed_in_user(request), link),
             link=link,
         )
+    except LinkPasswordChangedError:
+        return _ask_password(request, link)
     except LinkUnavailableError:
         return _became_unavailable(request)
     except ValidationError as exc:
@@ -483,6 +579,8 @@ def shared_duplicate(request: PublicHttpRequest, code: str) -> HttpResponse:
     link = _link_for(code)
     if link is None:
         return unavailable(request)
+    if _needs_password(request, link):
+        return _ask_password(request, link)
     user = signed_in_user(request)
     if user is None:
         return private(redirect_to_login(_page_url(link)))
@@ -516,6 +614,8 @@ def shared_duplicate(request: PublicHttpRequest, code: str) -> HttpResponse:
     try:
         # Whether the link still works is decided again inside, on a fresh read.
         copy = duplicate_shared(link, user, expected_cost=cost)
+    except LinkPasswordChangedError:
+        return _ask_password(request, link)
     except LinkUnavailableError:
         return _became_unavailable(request)
     except CostChangedError as exc:
@@ -551,7 +651,9 @@ def _report_answer(
     status: int = 200,
 ) -> HttpResponse:
     if not is_htmx(request):
-        return render_page(request, link, report_form=form, reported=reported, status=status)
+        # Reporting needs no password, so the page around the form must not show the note.
+        page = password_page if _needs_password(request, link) else render_page
+        return page(request, link, report_form=form, reported=reported, status=status)
     response = render(
         request,
         'notes/public/report_box.html',

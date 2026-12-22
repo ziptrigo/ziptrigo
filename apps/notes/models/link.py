@@ -32,7 +32,8 @@ class ShareLink(models.Model):
     while it is not revoked and has not expired; whether it *works* also depends on the note
     (`services.links.is_available`: not in the Trash, not locked, not taken down). A revoked link is
     never re-activated. `label` is the owner's own reminder of who it is for; it is never shown
-    publicly.
+    publicly. A link may ask for a password (`password_hash`, `services.passwords`), which guards
+    the link only: the note is stored as usual.
     """
 
     objects: ClassVar['models.Manager']
@@ -59,6 +60,11 @@ class ShareLink(models.Model):
     code = cast(str, models.CharField(max_length=64, unique=True, editable=False))
     mode = cast(str, models.CharField(max_length=8, choices=LinkMode, default=LinkMode.READ))
     label = cast(str, models.CharField(max_length=LINK_LABEL_MAX, blank=True))
+    #: Django's hash of the link's password, empty for none. A `db_default` so the container still
+    #: serving while the migration runs can keep inserting links.
+    password_hash = cast(
+        str, models.CharField(max_length=255, blank=True, default='', db_default='', editable=False)
+    )
     expires_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
     revoked_at = cast(datetime | None, models.DateTimeField(null=True, blank=True))
     created_at = cast(datetime, models.DateTimeField(auto_now_add=True))
@@ -80,6 +86,10 @@ class ShareLink(models.Model):
     def is_active(self, now: datetime | None = None) -> bool:
         """Not revoked and not expired (the note's own state is not looked at)."""
         return not self.is_revoked and not self.is_expired(now)
+
+    @property
+    def is_password_protected(self) -> bool:
+        return bool(self.password_hash)
 
     @property
     def is_editable(self) -> bool:

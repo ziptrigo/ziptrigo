@@ -31,8 +31,10 @@ from ..models import LinkMode, Note, NotesSettings, ShareLink
 from .accounts import get_account, lock_account
 from .errors import NoteTakenDownError
 from .notes import _error, _locked_note, require_writable
+from .passwords import clean_password, hash_password
 
-#: Means "leave the expiry as it is" in `update_link` (`None` would mean "no expiry").
+#: Means "leave the expiry (or the password) as it is" in `update_link` (`None` would mean "no
+#: expiry", "no password").
 UNCHANGED = object()
 
 CODE_BYTES = 16
@@ -239,7 +241,12 @@ def _check_cap(note: Note, config: NotesSettings, *, exclude: ShareLink | None =
 
 
 def check_create(
-    note: Note, *, mode: object, label: object = '', expires_on: date | datetime | None = None
+    note: Note,
+    *,
+    mode: object,
+    label: object = '',
+    expires_on: date | datetime | None = None,
+    password: str | None = None,
 ) -> None:
     """The refusals `create_link` would make for the note's state, the fields and the cap, with no
     locks and no writes: the web checks them before it charges the rate limit. (`create_link`
@@ -248,6 +255,8 @@ def check_create(
     clean_mode(mode)
     clean_label(label)
     _clean_expiry(note, expires_on)
+    if password is not None:
+        clean_password(password)
     _check_cap(note, NotesSettings.load())
 
 
@@ -258,6 +267,7 @@ def check_update(
     label: object = None,
     expires_on: date | datetime | None | object = UNCHANGED,
     clear_expiry: bool = False,
+    password: str | None | object = UNCHANGED,
 ) -> None:
     """The refusals `update_link` would make for the note's state and the fields, with no locks
     and no writes (see `check_create`)."""
@@ -269,6 +279,8 @@ def check_update(
         clean_mode(mode)
     if label is not None:
         clean_label(label)
+    if isinstance(password, str):
+        clean_password(password)
     clearing = clear_expiry or expires_on is None
     changing = not clearing and isinstance(expires_on, date) and _expiry_changes(link, expires_on)
     if changing:
@@ -280,18 +292,26 @@ def check_update(
 
 
 def create_link(
-    note: Note, *, mode: object, label: object = '', expires_on: date | datetime | None = None
+    note: Note,
+    *,
+    mode: object,
+    label: object = '',
+    expires_on: date | datetime | None = None,
+    password: str | None = None,
 ) -> ShareLink:
     """Make a new share link for the note.
 
     `expires_on` is a date (the link stops working at the end of that day in the owner's zone) or,
     for the API, a date-time (that instant; with no UTC offset it is read in the owner's zone); it
-    must not be in the past. At most `max_links_per_note` links are active at once.
+    must not be in the past. At most `max_links_per_note` links are active at once. `password` is
+    what a visitor has to enter first (`None` for none; stored hashed, so it can't be shown again).
 
     Raises:
         ValidationError: the note is read-only, a field is invalid or the cap is reached.
     """
     get_account(note.user)
+    # Hashed before the locks: it is slow on purpose.
+    password_hash = '' if password is None else hash_password(password)
     with transaction.atomic():
         lock_account(note.user_id)
         locked = _locked_note(note)
@@ -310,6 +330,7 @@ def create_link(
                         mode=cleaned_mode,
                         label=cleaned_label,
                         expires_at=expires_at,
+                        password_hash=password_hash,
                     )
             except IntegrityError:  # a clash of two random 128-bit codes: try another
                 continue
@@ -332,17 +353,22 @@ def update_link(
     label: object = None,
     expires_on: date | datetime | None | object = UNCHANGED,
     clear_expiry: bool = False,
+    password: str | None | object = UNCHANGED,
 ) -> ShareLink:
     """Change a link's mode, label or expiry (`None` leaves a field as it is; `clear_expiry` removes
     the expiry; `expires_on` is a date as in `create_link`, and the date the link already expires on
     is no change, so an expired link's label can be edited). A revoked link can't be changed;
-    extending an expired one makes it active again and counts against the cap.
+    extending an expired one makes it active again and counts against the cap. A new `password`
+    replaces the old one and `None` removes it; either way a visitor who had entered the old one
+    has to start again.
 
     Raises:
         ValidationError: the note is read-only, the link was revoked, a field is invalid or the cap
             is reached.
     """
     get_account(link.note.user)
+    # Hashed before the locks: it is slow on purpose.
+    new_hash = hash_password(password) if isinstance(password, str) else ''
     with transaction.atomic():
         lock_account(link.note.user_id)
         note, fresh = _locked_link(link)
@@ -370,6 +396,9 @@ def update_link(
             if _expiry_changes(fresh, expires_on):
                 fresh.expires_at = _clean_expiry(note, expires_on)
                 fields.append('expires_at')
+        if password is not UNCHANGED and fresh.password_hash != new_hash:
+            fresh.password_hash = new_hash
+            fields.append('password_hash')
         if not was_active and fresh.is_active():
             _check_cap(note, NotesSettings.load(), exclude=fresh)
         if fields:

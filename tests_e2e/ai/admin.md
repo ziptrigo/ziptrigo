@@ -1027,12 +1027,12 @@ link `LINK_E` and a revoked one.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | `/admin/`, find **Share links** in the Notes group. | A **View** entry, no Add. |
-| 2 | `/admin/notes/sharelink/`. | A list with **Code** (only the first 6 characters and `...`, e.g. `Vq3xK9...`), **Note** (a link to the note's admin page), **Owner** (`qa.user@example.com`), **Mode**, **Now** (`active`, `revoked`, `expired`, or `active (note unavailable)` for a link whose note is in the Trash, locked or taken down), **Label**, **Expires at**, **Last edited at**, **Created at**. No full 22-character code anywhere in the page source. |
+| 2 | `/admin/notes/sharelink/`. | A list with **Code** (only the first 6 characters and `...`, e.g. `Vq3xK9...`), **Note** (a link to the note's admin page), **Owner** (`qa.user@example.com`), **Mode**, **Now** (`active`, `revoked`, `expired`, or `active (note unavailable)` for a link whose note is in the Trash, locked or taken down), **Password** (a tick or a cross; NOTES-46), **Label**, **Expires at**, **Last edited at**, **Created at**. No full 22-character code anywhere in the page source. |
 | 3 | Search for the note's title and for `qa.user@example.com`; filter by **Mode**. | Each narrows the list; searching for a full code (copy it from the owner's panel) finds **nothing** (the code is not searchable). |
 | 4 | Open a link. | Every field read-only, again only `Vq3xK9...`; no Save, no Delete. `/admin/notes/sharelink/add/` and `.../<id>/delete/` are 403. |
 | 5 | `/admin/notes/note/<id>/change/` of `Shared note`. | The note's own page does not list its links' codes either (it shows its versions inline). |
 | 6 | After the visitor edited through `LINK_E` (NOTES-24): the list's **Last edited at** for `LINK_E` is set; `LINK_R`'s is empty. | As described. |
-| 7 | Try to read a code back through the query string: `/admin/notes/sharelink/?code__startswith=<first character of LINK_E's code>` (also `?code__exact=...`, `/admin/notes/notereport/?link__code__startswith=...` and `/admin/notes/note/?links__code__startswith=...`). | Each answers Django's "bad lookup" error (HTTP 400, or a redirect to `?e=1`), never a filtered list: no admin page can be used to narrow a code down a character at a time. A harmless lookup such as `?mode__exact=edit` still filters. |
+| 7 | Try to read a code back through the query string: `/admin/notes/sharelink/?code__startswith=<first character of LINK_E's code>` (also `?code__exact=...`, `/admin/notes/notereport/?link__code__startswith=...` and `/admin/notes/note/?links__code__startswith=...`). | Each answers Django's "bad lookup" error (HTTP 400, or a redirect to `?e=1`), never a filtered list: no admin page can be used to narrow a code down a character at a time. The same for `?password_hash__startswith=pbkdf2`. A harmless lookup such as `?mode__exact=edit` still filters. |
 
 ### ADM-61 Note reports and takedown
 

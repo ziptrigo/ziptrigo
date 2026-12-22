@@ -24,7 +24,7 @@ and the JWT API and `inv notes` CLI over all of it:
   **locks** a note whose renewal the balance can't cover (read-only, nothing deleted), unlocks it when credits arrive
   (oldest first) and warns 7 days ahead; the note page says "Free" or "Renews <date>" (NOTES-16 to NOTES-19);
 - sharing (NOTES-21 to NOTES-26): the owner's **Share** panel (links that are read-only or editable, a label, an expiry,
-  a QR code, revoking), the public pages `/n/<code>` (the note, **Raw**, **Download**, **QR code**, **Duplicate** for a
+  a QR code, a password (NOTES-46), revoking), the public pages `/n/<code>` (the note, **Raw**, **Download**, **QR code**, **Duplicate** for a
   signed-in visitor, the neutral page every dead link shows), editing through an editable link (content only, the
   conflict panel, who is recorded), reporting a note, and an admin's takedown as the owner sees it;
 - search and saved filters (NOTES-27, NOTES-28): `/notes/search/` (glob and regular expressions over titles and
@@ -425,7 +425,7 @@ private window. Record `LINK_R` and `LINK_E` (the addresses) as you go.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Open `Shared note`. | A **Share** button between **Edit** and **History**; no **Shared** pill yet. |
-| 2 | Click **Share**. | A panel **Share this note** opens above the note ("Anyone who has a link can open the note without signing in. 0 of 10 active links used."): two radios **Read-only** (checked; "Anyone with the link can read, copy and download the note.") and **Editable** ("Anyone with this link can change the note's content."), a **Label (optional)** ("Only you see it."), an **Expires on (optional)** date field and **Create link**; "This note has no links yet." below. |
+| 2 | Click **Share**. | A panel **Share this note** opens above the note ("Anyone who has a link can open the note without signing in. 0 of 10 active links used."): two radios **Read-only** (checked; "Anyone with the link can read, copy and download the note.") and **Editable** ("Anyone with this link can change the note's content."), a **Label (optional)** ("Only you see it."), an **Expires on (optional)** date field, a **Require a password** box (unticked; NOTES-46) and **Create link**; "This note has no links yet." below. |
 | 3 | Leave the defaults, label `for Ann`, **Create link**. | The list shows one link: a **Read-only** pill, the label `for Ann`, an address `http://localhost:8765/n/<22 characters>` in mono type, **Copy link**, "Created <date>", and the buttons **QR code**, **Edit**, **Revoke**. A **Shared** pill appears next to the title. Record `LINK_R`. |
 | 4 | Click **Copy link**, paste it into the address bar of Visitor's window. | The button says **Copied** for a moment; the pasted text is `LINK_R` (NOTES-22). |
 | 5 | Click **QR code**. | A dialog **QR code** ("Scan it with a phone to open this note.") with a black-on-white image, also in dark mode, and the address under it; focus is on **Close**; Tab stays on **Close**; Escape or a click outside closes it and focus returns to the button. A phone scan (or a QR reader) opens `LINK_R`. |
@@ -655,7 +655,7 @@ NOTES-26 (take one down).
 |---|---|---|
 | 1 | `GET /api/notes/notes/<N_V>/versions`. | Newest first; each `{id, number, title, editor_kind, editor_name, via_link, created_at, updated_at}` and **no content**. The anonymous one has `editor_kind` `anonymous`, `editor_name` null and `via_link` true; yours `owner`. `GET .../versions/<id>` adds `content`. A version id of another note is a 404. |
 | 2 | `POST .../versions/<oldest id>/restore`. | 200, the note holds that version's title and content with `version` one higher; **History** shows a new version by You and the text it replaced is still there. Restoring the newest version changes nothing. |
-| 3 | `POST /api/notes/notes/<N_V>/links` with `{}`, then `{"mode": "edit", "label": "for Sam", "expires_at": "<a date 10 days ahead>"}`, then `{"expires_at": "<an ISO date-time 3 days ahead, with Z>"}`, then `{"expires_at": "2020-01-01"}`, `{"mode": "admin"}` and `{"label": "<101 characters>"}`. | 201 each for the first three: `{id, url, mode, label, expires_at, revoked_at, active, created_at, last_edited_at}`, `url` = `<site>/n/<22-character code>` that opens the page of NOTES-22; the date means the end of that day in the account's zone (the website's panel shows it), the date-time that instant. Then a 400 `expires_on: Choose a date that has not passed.`, a 422 and a 400 `label: Keep the label to 100 characters or fewer.` An eleventh active link is a 400 `A note can have at most 10 active links.` |
+| 3 | `POST /api/notes/notes/<N_V>/links` with `{}`, then `{"mode": "edit", "label": "for Sam", "expires_at": "<a date 10 days ahead>"}`, then `{"expires_at": "<an ISO date-time 3 days ahead, with Z>"}`, then `{"expires_at": "2020-01-01"}`, `{"mode": "admin"}` and `{"label": "<101 characters>"}`. | 201 each for the first three: `{id, url, mode, label, password_protected, expires_at, revoked_at, active, created_at, last_edited_at}`, `url` = `<site>/n/<22-character code>` that opens the page of NOTES-22; the date means the end of that day in the account's zone (the website's panel shows it), the date-time that instant. Then a 400 `expires_on: Choose a date that has not passed.`, a 422 and a 400 `label: Keep the label to 100 characters or fewer.` An eleventh active link is a 400 `A note can have at most 10 active links.` |
 | 4 | `GET .../links`; `PATCH .../links/<id>` with `{"mode": "edit"}`, `{"label": null, "expires_at": null}`, `{"mode": null}`, `{}`. | Active first. The PATCHes change what is sent (null clears the label and the expiry; the mode cannot be null: 400 `mode: Cannot be null.`; `{}` changes nothing). The website's Share panel agrees. |
 | 5 | `DELETE .../links/<id>` twice, then `PATCH` it, then open its URL as a Visitor. | 204 and 204; the PATCH is a 400 `This link was revoked and can no longer be changed.`; the page is the neutral one of NOTES-23. Revoking works on a locked note too. |
 | 6 | `GET /api/notes/tags`; `POST` `{"name": "Api tag", "color": "#336699", "description": "x"}`; again with `"API TAG"`; `{"name": "t", "color": "red"}`; `PATCH` `{"name": "Api tag 2", "description": null}`; `POST .../tags/reorder`; `DELETE`. | 201 with `note_count` 0; 400 `name: You already have a tag with this name.`; 400 `color: Use a colour like #8fa89e.`; the PATCH renames and clears the description; the reorder answers the list in the new order (ids that aren't yours are ignored); the DELETE is 204 and notes that had it keep their other tags. The Tags page agrees. |
@@ -677,6 +677,7 @@ account's JWT (`qa.other@example.com`, or a second registered account) with the 
 | 3 | The same with `?expected_cost=1`. | 201, a note in the **other** account named exactly like the shared one (the title is kept), the same content, no tags, no links, `charged_credits` 1; the other account's website shows it first in its list. |
 | 4 | Revoke the link, let one expire, trash the note, lock it, take it down (one at a time) and repeat. A made-up code too. | **404** `Not Found` every time, the same body for each reason (a takedown is **not** a 409 here: it never says why), and nothing is created. |
 | 5 | With a balance of 0. | **402** `Insufficient credits`. |
+| 6 | A link with the password `harbor-9` (NOTES-46): with no body, with `{}`, with `{"password": "nope"}`, then with `{"password": "harbor-9"}`. | **403** `This note is protected: send its password as `password`.` twice, **403** `password: Incorrect password.`, then 201. The refusals create nothing and name nothing of the note. |
 
 ### NOTES-33 The `inv notes` CLI: notes
 
@@ -706,7 +707,8 @@ account's JWT (`qa.other@example.com`, or a second registered account) with the 
 |---|---|---|
 | 1 | `inv notes versions local <N_V>`, then `inv notes version-restore local <N_V> <version id>` (answer `n`, then `y`). | A table of versions (number, when, by `You` / `Someone (via a link)`, title, id); the restore asks `Restore version N ("...")? The current text stays in the history.` and then says `Restored version N: "..." is now version M.`; `--yes` skips the question. |
 | 2 | `inv notes share local <N_V>`, then `--edit --label "for Sam" --expires 2026-12-31`, `--expires "2026-12-31 18:00"` and `--expires soon`. | `Made a read-only link: <url>` / `Made an editable link: <url>` with the link id; a date means the end of that day in your time zone, a date-time that moment; `soon` is a usage error (exit 2) before any request. |
-| 3 | `inv notes links local <N_V>`, `inv notes unshare local <N_V> <link id>` (answer `n`, then `y`), `links` again. | A table (mode, state, expires, label, url, id); `n` exits 1 and keeps the link; `y` says `Revoked the link.` and the link is `revoked` in the table; the page is the neutral one for a Visitor. |
+| 2a | `inv notes share local <N_V> --password` and type `harbor-9` at the prompt; then with `NOTES_LINK_PASSWORD=harbor-9` exported. | The prompt hides what is typed; `It asks for the password. Send that separately from the link.`; the password is not printed; the page asks for it (NOTES-46). The exported one is used with no prompt. `links` shows `yes` under **Password**. |
+| 3 | `inv notes links local <N_V>`, `inv notes unshare local <N_V> <link id>` (answer `n`, then `y`), `links` again. | A table (mode, state, password, expires, label, url, id); `n` exits 1 and keeps the link; `y` says `Revoked the link.` and the link is `revoked` in the table; the page is the neutral one for a Visitor. |
 | 4 | `inv notes tags local`, `tag-add local Api --color "#336699" --description x`, `tag-edit local api --name Apis`, `tag-delete local Apis` (answer `n`, then `y`). | The tags table with their note counts; the add and edit print the tag's name and colour; the delete asks `Delete the tag Apis (N notes)?`; an unknown tag: `No tag called "...". Make it with `tag-add`.`; `tag-edit` with no option: `Nothing to change: pass at least one option.` |
 | 5 | `inv notes filters local`, `inv notes filter-run local "api deploys" --limit 5`, `inv notes filter-run local <id>`, `inv notes filter-run local nope`; rename a filter on the website to `Work [/] [bold]x` and run it. | The filters table (name, summary, id); the run prints the filter's notes like `list` (by name ignoring case, or id); an unknown one: `No saved filter called "nope". See `filters`.` The renamed one prints its name as typed (the table's title shows `Work [/] [bold]x`, no markup error). |
 | 6 | Let the token expire or edit `~/.notes_token.local` to garbage and run `inv notes list local`; then trigger a 429 (not possible here: skip) and a 422 (`inv notes list local --limit abc`). | `401: Unauthorized (run `login` again)`; `--limit abc` is rejected by the CLI itself (exit 2). |
@@ -899,6 +901,30 @@ jobs.meter_storage()
 |---|---|---|
 | 1 | As `qa.admin@example.com` set **Export per file** to `0` in `/admin/notes/notessettings/`; as `qa.user` open the dialog and tick the files. | Notes' line says `N files (size), free`; with only Notes ticked "This is free."; the Costs page line says **Download your data: files** `Free` per file. Start: no ledger line, the zip has the images. Put the price back to `3`. |
 | 2 | As a user with fewer credits than the files cost, tick Notes' files and click **Send me a code**. | "You don't have enough credits for the files." with **Top up your credits**; no email, no export, no charge. Unticking the files makes it free again and the code is sent. |
+
+### NOTES-46 A share link with a password
+
+**Purpose:** visitors enter a password before they see anything of the note; the owner sets, replaces and removes it (issue #468).
+**Preconditions:** Context A as `qa.user@example.com`; a note `Harbor plans` with the text `the hidden cove`, a checklist box and an
+image (NOTES-35); Visitor (no session) in a private window.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | **Share**, tick **Require a password**. | A box **Password for this link** opens with an eye button, **Generate** and **Copy**, and "Send it separately from the link. We keep only a hash, so we can't show it to you again; you can set a new one at any time." Untick it: the box is gone. |
+| 2 | Tick it, choose **Editable**, label `crew`, leave the password empty, **Create link**. | A red `Password: Enter a password.` above and `Enter a password.` under the box; the label and mode stay; no link is made. |
+| 3 | **Generate**. | Five English words with hyphens, readable in the box; again: other words. **Copy** says **Copied** and the clipboard has it. Record `PW`. **Create link**. |
+| 4 | The new row. | A gray **Password** pill (a key) next to **Editable**; `PW` is nowhere in the panel or the page source. Record `LINK_P`. |
+| 5 | Visitor: open `LINK_P`. | **Password needed** / "This note is protected. Enter the password you were given to read it."; the tab says `Password needed - ZipTrigo`; neither `Harbor plans` nor `the hidden cove` is in the page source. Focus is in the box. |
+| 6 | Visitor: open `LINK_P/raw`, `/download`, `/edit`, `/unlock`, and `/images/<image id>`. | The first four lead to the password page; the image is the neutral **This note isn't available** page. |
+| 7 | Visitor: **Continue** with `nope`. | "Incorrect password. Check it with the person who sent you the link." under the box, with a red border; reloading the address bar's page (`/unlock`) shows the form again. |
+| 8 | Visitor: the eye button, then `PW`, **Continue**. | The eye shows and hides what is typed; then the note as in NOTES-22, with its image, **Raw**, **Download**, **Edit** and **Duplicate** all working and no further question in this browser. Another private window is asked again. |
+| 9 | Owner: open `/notes/` and the note; then open `LINK_P` itself. | The note opens with no password; the link asks the owner like anyone. |
+| 10 | Visitor: **Edit**, type a line, do not save. Owner: **Edit** the link, **Set a new password**, `harbor-9`, **Save link**. Visitor: **Save**. | Visitor sees "This link needs its password again. Open the link in another tab, enter the password, then save here." and the typed text is still there. After entering `harbor-9` in another tab, **Save** works. |
+| 11 | Owner: **Edit** the link and only change the label (**Keep the current password** is chosen). | Visitor is not asked again. |
+| 12 | A fresh private window: on the password page **Report this note**, **Spam**, **Submit report**. | "Thank you, your report has been submitted.", still with nothing of the note; the admin's report list has it (ADM-61). |
+| 13 | Owner: **Edit**, **Remove the password**, **Save link**. | The pill is gone; the fresh window opens the note with no question. |
+| 14 | Owner: set a password again, then **Revoke** the link. | Visitor gets the neutral page of NOTES-23, never the password form. |
+| 15 | The password page at 375 px wide and in dark mode; the panel's box too. | Nothing overflows; the text is readable. |
 
 ## Out of scope
 

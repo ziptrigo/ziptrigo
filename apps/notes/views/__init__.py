@@ -47,6 +47,7 @@ from .public import (
     shared_page,
     shared_preview,
     shared_raw,
+    shared_unlock,
 )
 from .search import search_list, search_page
 from .settings import settings_images, settings_page
@@ -106,6 +107,7 @@ __all__ = [
     'shared_page',
     'shared_preview',
     'shared_raw',
+    'shared_unlock',
     'tag_delete',
     'tag_edit',
     'tag_reorder',

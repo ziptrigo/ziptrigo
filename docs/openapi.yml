@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.8.0
+  version: 3.9.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -6684,7 +6684,9 @@ paths:
 
         (the end of that day in your time zone) or a date-time, not in the past. At most 10 links per
 
-        note are active at once (400).'
+        note are active at once (400). With a `password` visitors have to enter it before they see
+
+        anything of the note.'
       tags:
       - Notes
       requestBody:
@@ -6721,13 +6723,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteLinkSchema'
-      description: 'Change a link''s `mode`, `label` or `expires_at`; only the fields present are applied, and an
+      description: 'Change a link''s `mode`, `label`, `expires_at` or `password`; only the fields present are
 
-        explicit `null` clears `label` and `expires_at` (`mode` cannot be null: a 400). A revoked link
+        applied, and an explicit `null` clears `label`, `expires_at` and `password` (`mode` cannot be
 
-        cannot be changed (400); the code never changes. A body with nothing in it changes nothing and
+        null: a 400). A revoked link cannot be changed (400); the code never changes. A body with
 
-        spends no budget.'
+        nothing in it changes nothing and spends no budget.'
       tags:
       - Notes
       requestBody:
@@ -7291,9 +7293,24 @@ paths:
 
         for a code that doesn''t work (revoked, expired, unknown, or its note is in the Trash, locked or
 
-        taken down: the same answer for all, also when that changes while the copy is being made).'
+        taken down: the same answer for all, also when that changes while the copy is being made).
+
+
+        A link that asks for a password needs it in the body (`{"password": "..."}`): a 403 without it or
+
+        with a wrong one. Attempts share the website''s limits (a 429 over them). No body is needed
+
+        otherwise.'
       tags:
       - Notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/NoteSharedDuplicateSchema'
+              - type: 'null'
+        required: false
       security:
       - JWTAuth: []
   /api/notes/tags:
@@ -18050,7 +18067,11 @@ components:
 
         means not revoked and not expired; the link *works* only while its note is also out of the
 
-        Trash, not locked and not taken down. A revoked link is never active again.'
+        Trash, not locked and not taken down. A revoked link is never active again.
+
+        `password_protected` says whether visitors have to enter a password first (the password itself is
+
+        never returned: only a hash is kept).'
       properties:
         id:
           format: uuid
@@ -18068,6 +18089,9 @@ components:
         label:
           title: Label
           type: string
+        password_protected:
+          title: Password Protected
+          type: boolean
         expires_at:
           anyOf:
           - format: date-time
@@ -18098,6 +18122,7 @@ components:
       - url
       - mode
       - label
+      - password_protected
       - expires_at
       - revoked_at
       - active
@@ -18129,15 +18154,23 @@ components:
           - type: 'null'
           description: 'A date ("2027-12-31"): the link stops working at the end of that day in the owner''s time zone. Or an ISO 8601 date-time; one without a UTC offset is read in the owner''s time zone. `null` means no expiry. Not in the past.'
           title: Expires At
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'What visitors have to enter before they see anything of the note, at most 128 characters; `null` for none. It guards the link: the note itself is stored as usual. Send it to people separately from the link.'
+          title: Password
       title: NoteLinkCreateSchema
       type: object
     NoteLinkUpdateSchema:
       additionalProperties: false
       description: 'Body for `PATCH /notes/{id}/links/{link_id}`: only the fields present are applied. An
 
-        explicit `null` clears `expires_at` and `label`; `mode` cannot be null (a 400). A revoked link
+        explicit `null` clears `expires_at`, `label` and `password`; `mode` cannot be null (a 400). A
 
-        cannot be changed (a 400); extending an expired one makes it active again.'
+        revoked link cannot be changed (a 400); extending an expired one makes it active again. A new
+
+        `password` (or removing it) locks out everyone who had entered the old one.'
       properties:
         mode:
           anyOf:
@@ -18161,6 +18194,12 @@ components:
           - type: 'null'
           description: 'A date ("2027-12-31"): the link stops working at the end of that day in the owner''s time zone. Or an ISO 8601 date-time; one without a UTC offset is read in the owner''s time zone. `null` means no expiry. Not in the past.'
           title: Expires At
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'What visitors have to enter before they see anything of the note, at most 128 characters; `null` for none. It guards the link: the note itself is stored as usual. Send it to people separately from the link.'
+          title: Password
       title: NoteLinkUpdateSchema
       type: object
     NoteSchema:
@@ -18546,6 +18585,17 @@ components:
           - type: 'null'
           title: Shrink New Images
       title: NoteSettingsUpdateSchema
+      type: object
+    NoteSharedDuplicateSchema:
+      additionalProperties: false
+      description: Body for `POST /shared/{code}/duplicate`, only needed for a link that asks for a password.
+      properties:
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+      title: NoteSharedDuplicateSchema
       type: object
     NoteTagSchema:
       description: 'One of the caller''s tags. `note_count` counts the notes that have it, the Trash not
