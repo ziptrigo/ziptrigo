@@ -26,6 +26,7 @@ def _data(link: ShareLink) -> dict:
         'url': link_service.link_url(link),
         'mode': link.mode,
         'label': link.label,
+        'password_protected': link.is_password_protected,
         'expires_at': link.expires_at,
         'revoked_at': link.revoked_at,
         'active': link.is_active(),
@@ -53,25 +54,34 @@ def create_link(request, note_id: UUID, payload: NoteLinkCreateSchema):
     """Make a share link: `read` (the note, read-only) or `edit` (anyone with the link can also
     change its content; they can never change the title or see who you are). `expires_at` is a date
     (the end of that day in your time zone) or a date-time, not in the past. At most 10 links per
-    note are active at once (400)."""
+    note are active at once (400). With a `password` visitors have to enter it before they see
+    anything of the note."""
     note = owned_note(request, note_id)
     with mapped_errors(fields=API_FIELDS):
         link_service.check_create(
-            note, mode=payload.mode, label=payload.label, expires_on=payload.expires_at
+            note,
+            mode=payload.mode,
+            label=payload.label,
+            expires_on=payload.expires_at,
+            password=payload.password,
         )
         charge(request, 'NOTES_EDIT_USER')
         link = link_service.create_link(
-            note, mode=payload.mode, label=payload.label, expires_on=payload.expires_at
+            note,
+            mode=payload.mode,
+            label=payload.label,
+            expires_on=payload.expires_at,
+            password=payload.password,
         )
     return 201, _data(link)
 
 
 @router.patch('/notes/{note_id}/links/{link_id}', response=NoteLinkSchema)
 def update_link(request, note_id: UUID, link_id: UUID, payload: NoteLinkUpdateSchema):
-    """Change a link's `mode`, `label` or `expires_at`; only the fields present are applied, and an
-    explicit `null` clears `label` and `expires_at` (`mode` cannot be null: a 400). A revoked link
-    cannot be changed (400); the code never changes. A body with nothing in it changes nothing and
-    spends no budget."""
+    """Change a link's `mode`, `label`, `expires_at` or `password`; only the fields present are
+    applied, and an explicit `null` clears `label`, `expires_at` and `password` (`mode` cannot be
+    null: a 400). A revoked link cannot be changed (400); the code never changes. A body with
+    nothing in it changes nothing and spends no budget."""
     note = owned_note(request, note_id)
     link = _owned_link(note, link_id)
     fields = payload.model_dump(exclude_unset=True)
@@ -88,6 +98,8 @@ def update_link(request, note_id: UUID, link_id: UUID, payload: NoteLinkUpdateSc
             changes['clear_expiry'] = True
         else:
             changes['expires_on'] = expires_at
+    if 'password' in fields:
+        changes['password'] = fields['password']
     if changes:
         with mapped_errors(fields=API_FIELDS):
             link_service.check_update(link, **changes)

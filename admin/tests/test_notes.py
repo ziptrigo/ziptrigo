@@ -984,6 +984,15 @@ def test_links_lists_them_with_their_state(api):
     assert 'https://app.example.com/n/abc' in result.output and 'for Sam' in result.output
 
 
+def test_links_says_which_ask_for_a_password(api):
+    protected = {**LINK, 'password_protected': True}
+    api.on('get', f'{NOTE_PATH}/links', FakeResponse(200, [protected]))
+
+    output = invoke('links', 'local', NOTE_ID).output
+
+    assert 'Password' in output and 'yes' in output
+
+
 def test_links_with_none(api):
     api.on('get', f'{NOTE_PATH}/links', FakeResponse(200, []))
 
@@ -1028,6 +1037,28 @@ def test_share_refuses_a_bad_date_before_calling(api):
     result = invoke('share', 'local', NOTE_ID, '--expires', 'soon')
 
     assert result.exit_code == 2 and api.calls == []
+
+
+def test_share_with_a_password_from_the_environment(api, monkeypatch):
+    monkeypatch.setenv('NOTES_LINK_PASSWORD', 'copper-lantern')
+    api.on('post', f'{NOTE_PATH}/links', FakeResponse(201, {**LINK, 'password_protected': True}))
+
+    result = invoke('share', 'local', NOTE_ID, '--password')
+
+    assert result.exit_code == 0
+    assert api.writes()[0]['json'] == {'mode': 'read', 'password': 'copper-lantern'}
+    assert 'copper-lantern' not in result.output
+    assert 'Send that separately from the link.' in flat(result)
+
+
+def test_share_with_a_password_prompts_for_it(api, monkeypatch):
+    monkeypatch.delenv('NOTES_LINK_PASSWORD', raising=False)
+    api.on('post', f'{NOTE_PATH}/links', FakeResponse(201, LINK))
+
+    result = invoke('share', 'local', NOTE_ID, '--password', input='typed one\n')
+
+    assert api.writes()[0]['json']['password'] == 'typed one'
+    assert 'typed one' not in result.output
 
 
 def test_share_a_refusal(api):

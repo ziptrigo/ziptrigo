@@ -58,4 +58,6 @@
 <script defer src="{% static 'notes/js/note_view.js' %}"></script>
 {# Classic, not deferred: it registers the noteEditor Alpine component, which must exist before Alpine starts. #}
 <script src="{% static 'notes/js/editor.js' %}"></script>
+{# Classic for the same reason: the linkPassword component of the share panel's password boxes. #}
+<script src="{% static 'notes/js/link_password.js' %}"></script>
 {% endblock %}

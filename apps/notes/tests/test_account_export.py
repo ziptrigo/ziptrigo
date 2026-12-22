@@ -156,6 +156,7 @@ class TestRecords:
         link = rows[str(stocked['link'].pk)]
         assert link['code'] == stocked['link'].code and link['url'].endswith(f'/n/{link["code"]}')
         assert link['mode'] == 'edit' and link['label'] == 'for Sam' and link['active'] is True
+        assert link['password_protected'] is False
         revoked = rows[str(stocked['revoked'].pk)]
         assert revoked['revoked_at'] is not None and revoked['active'] is False
 

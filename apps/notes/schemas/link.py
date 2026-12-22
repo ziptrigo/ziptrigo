@@ -35,17 +35,32 @@ ExpiresAt = Annotated[
 LinkMode = Literal['read', 'edit']
 
 
+LinkPassword = Annotated[
+    str | None,
+    Field(
+        description=(
+            'What visitors have to enter before they see anything of the note, at most 128 '
+            'characters; `null` for none. It guards the link: the note itself is stored as usual. '
+            'Send it to people separately from the link.'
+        ),
+    ),
+]
+
+
 class NoteLinkSchema(Schema):
     """One share link of a note. `url` is the address to hand out (`<site>/n/<code>`); `mode` is
     `read` (the note, read-only) or `edit` (anyone with the link can also change the note's
     content). `label` is the owner's own reminder of who it is for, never shown publicly. `active`
     means not revoked and not expired; the link *works* only while its note is also out of the
-    Trash, not locked and not taken down. A revoked link is never active again."""
+    Trash, not locked and not taken down. A revoked link is never active again.
+    `password_protected` says whether visitors have to enter a password first (the password itself is
+    never returned: only a hash is kept)."""
 
     id: UUID
     url: str
     mode: LinkMode
     label: str
+    password_protected: bool
     expires_at: datetime | None
     revoked_at: datetime | None
     active: bool
@@ -61,15 +76,26 @@ class NoteLinkCreateSchema(Schema):
     mode: LinkMode = 'read'
     label: str = ''
     expires_at: ExpiresAt = None
+    password: LinkPassword = None
 
 
 class NoteLinkUpdateSchema(Schema):
     """Body for `PATCH /notes/{id}/links/{link_id}`: only the fields present are applied. An
-    explicit `null` clears `expires_at` and `label`; `mode` cannot be null (a 400). A revoked link
-    cannot be changed (a 400); extending an expired one makes it active again."""
+    explicit `null` clears `expires_at`, `label` and `password`; `mode` cannot be null (a 400). A
+    revoked link cannot be changed (a 400); extending an expired one makes it active again. A new
+    `password` (or removing it) locks out everyone who had entered the old one."""
 
     model_config = ConfigDict(extra='forbid')
 
     mode: LinkMode | None = None
     label: str | None = None
     expires_at: ExpiresAt = None
+    password: LinkPassword = None
+
+
+class NoteSharedDuplicateSchema(Schema):
+    """Body for `POST /shared/{code}/duplicate`, only needed for a link that asks for a password."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    password: str | None = None

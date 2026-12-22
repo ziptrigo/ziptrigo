@@ -39,6 +39,13 @@ class LinkUnavailableError(ValidationError):
         super().__init__(self.MESSAGE)
 
 
+class LinkPasswordChangedError(LinkUnavailableError):
+    """The link's password was set, changed or removed between the request being let through and
+    the write running under its locks. Nothing was written; the visitor has to enter the new one."""
+
+    MESSAGE = 'The password of this link was changed.'
+
+
 class ReportUnavailableError(LinkUnavailableError):
     """The note a report was for stopped being shared (its link was revoked or expired, or the note
     was trashed, locked or taken down) between the page being served and the report arriving.

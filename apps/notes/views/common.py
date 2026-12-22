@@ -39,6 +39,7 @@ FIELD_LABELS = {
     'mode': 'Mode',
     'label': 'Label',
     'expires_on': 'Expires on',
+    'password': 'Password',
     'reason': 'Reason',
     'reporter_email': 'Your email',
 }

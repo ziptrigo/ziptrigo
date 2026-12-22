@@ -638,6 +638,14 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # The editor's live preview on an editable link, `POST /n/<code>/preview`: per IP. Over it the
     # view answers 204 and the last preview stays.
     'NOTES_LINK_PREVIEW_IP': (60, 60),
+    # The password of a protected share link (issue #468: `POST /n/<code>/unlock` and the JWT API's
+    # `POST /api/notes/shared/<code>/duplicate`), Short URLs' `SU_PASSWORD_*` split and for the same
+    # reason: `NOTES_PASSWORD_IP` is strict and counts every attempt; `NOTES_PASSWORD_LINK` is a
+    # looser ceiling per link, across every IP, that counts only *wrong* passwords (peeked before
+    # the attempt, hit after it fails), so someone who merely has the link can't lock the real
+    # recipients out.
+    'NOTES_PASSWORD_IP': (15, 10 * 60),
+    'NOTES_PASSWORD_LINK': (30, 10 * 60),
     # Abuse reports on a shared note (`/n/<code>/report`), the same split as Short URLs'
     # `SU_REPORT_*` and for the same reason (see its comment): `NOTES_REPORT_IP` is strict and
     # counts every submission; `NOTES_REPORT_NOTE` is a looser per-note ceiling, peeked before a

@@ -21,6 +21,7 @@ from .accounts import get_account, lock_account
 from .errors import (
     CostChangedError,
     ImageStorageError,
+    LinkPasswordChangedError,
     LinkUnavailableError,
     NoteConflictError,
     ReportUnavailableError,
@@ -103,6 +104,7 @@ __all__ = [
     'links',
     'lists',
     'metering',
+    'passwords',
     'shrinking',
     'storage',
     'reports',
@@ -115,6 +117,7 @@ __all__ = [
     'StorageFrozenError',
     'StorageNotConfiguredError',
     'FilterParams',
+    'LinkPasswordChangedError',
     'LinkUnavailableError',
     'ReportUnavailableError',
     'NoteConflictError',
