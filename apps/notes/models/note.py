@@ -36,6 +36,11 @@ class Note(models.Model):
     saves, not `auto_now`, so archiving, tagging and ordering don't move it. `title_text` and
     `content_text` are the normalised copies search runs over (`save()` keeps them in step).
 
+    An **encrypted** note (`is_encrypted`, issue #468) has no readable text anywhere: `content` and
+    `content_text` are empty (a database constraint), the text is `encrypted_content`, encrypted in
+    the owner's browser, and `wrapped_key` is the key of that text, encrypted with the owner's
+    password. The server can read neither and never receives the password. `services.encryption`.
+
     Billing: a note created in a free slot is `is_free` for good; any other has `paid_through`, the
     date it must be renewed by. `locked_at` is set while a renewal could not be paid.
     """
@@ -71,6 +76,11 @@ class Note(models.Model):
     )
     title = cast(str, models.CharField(max_length=TITLE_MAX))
     content = cast(str, models.TextField(blank=True))
+    is_encrypted = cast(bool, models.BooleanField(default=False, db_default=False))
+    #: What `notes/js/note_crypto.js` returned for the text (`services.envelopes` has the shape).
+    encrypted_content = cast(dict | None, models.JSONField(null=True, blank=True, editable=False))
+    #: The key of the text, encrypted with the owner's password.
+    wrapped_key = cast(dict | None, models.JSONField(null=True, blank=True, editable=False))
     #: `apps.core.markdown.normalize_for_search(title)`.
     title_text = cast(str, models.CharField(max_length=TITLE_MAX, blank=True, editable=False))
     #: `apps.core.markdown.search_text(content, profile='extended')`.
@@ -136,6 +146,22 @@ class Note(models.Model):
                 condition=Q(is_free=False, deleted_at__isnull=True, locked_at__isnull=True),
             ),
         ]
+        constraints = [
+            # Whatever code runs, an encrypted note can't hold readable text, nor lack its key.
+            models.CheckConstraint(
+                name='notes_note_encrypted_only',
+                condition=Q(
+                    is_encrypted=False, encrypted_content__isnull=True, wrapped_key__isnull=True
+                )
+                | Q(
+                    is_encrypted=True,
+                    content='',
+                    content_text='',
+                    encrypted_content__isnull=False,
+                    wrapped_key__isnull=False,
+                ),
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.title
@@ -195,6 +221,8 @@ class NoteVersion(models.Model):
     number = cast(int, models.PositiveIntegerField())
     title = cast(str, models.CharField(max_length=TITLE_MAX))
     content = cast(str, models.TextField(blank=True))
+    #: The text of a version of an encrypted note (same key as the note); `content` is then empty.
+    encrypted_content = cast(dict | None, models.JSONField(null=True, blank=True, editable=False))
     editor = cast(
         'User | None',
         models.ForeignKey(
@@ -225,6 +253,10 @@ class NoteVersion(models.Model):
         ordering = ['-number']
         constraints = [
             models.UniqueConstraint(fields=['note', 'number'], name='notes_version_number'),
+            models.CheckConstraint(
+                name='notes_version_encrypted_only',
+                condition=Q(encrypted_content__isnull=True) | Q(content=''),
+            ),
         ]
 
     def __str__(self) -> str:

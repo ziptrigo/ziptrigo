@@ -29,6 +29,7 @@ NOTE_KEYS = {
     'title',
     'content',
     'content_html',
+    'encrypted',
     'version',
     'tags',
     'archived_at',

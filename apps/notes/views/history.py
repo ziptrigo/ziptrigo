@@ -15,6 +15,7 @@ from apps.accounts.http import AuthenticatedHttpRequest
 from ..models import NoteVersion
 from ..services import images, list_versions, restore_version
 from .common import limited, owned_note, render_page
+from .encrypted import encrypted_version_page
 
 
 def _history_url(note) -> str:
@@ -48,6 +49,8 @@ def history_version(
     version = get_object_or_404(
         NoteVersion.objects.select_related('editor'), pk=version_id, note=note
     )
+    if version.encrypted_content is not None:
+        return encrypted_version_page(request, note, version)
     newest = list_versions(note).first()
     return render_page(
         request,

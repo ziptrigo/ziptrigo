@@ -1,6 +1,6 @@
 {% extends 'notes/layout.html' %}
 {% load billing_ui %}
-{% load datetime_format local_time notes_ui %}
+{% load notes_ui %}
 
 {% block title %}{{ note.title }} - Notes - ZipTrigo{% endblock %}
 
@@ -12,38 +12,7 @@
     {% if note.is_archived %}<span class="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300"><i class="fas fa-box-archive text-[10px]" aria-hidden="true"></i>Archived</span>{% endif %}
     <span id="share-indicator">{% if links_work %}<span class="inline-flex items-center gap-1.5 rounded-full bg-sage-100 dark:bg-gray-700 px-2 py-0.5 text-xs font-medium text-gray-700 dark:text-gray-300"><i class="fas fa-link text-[10px]" aria-hidden="true"></i>Shared</span>{% endif %}</span>
 </div>
-<p class="mb-4 text-xs text-gray-500 dark:text-gray-400">Updated {% local_time note.updated_at %}
-    <span data-renewal class="ml-2">&middot;
-    {% if note.is_free %}Free
-    {% elif note.is_locked %}Renewal unpaid since {{ note.paid_through|fdate }}
-    {% elif renewal_overdue %}Renewal was due {{ note.paid_through|fdate }}
-    {% else %}Renews {{ note.paid_through|fdate }}{% endif %}</span></p>
-
-{% if note.is_trashed %}
-<div role="status" class="mb-4 rounded-xl border border-red-600/40 dark:border-red-400/40 bg-red-50 dark:bg-gray-800 px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
-    <i class="fas fa-trash mr-1 text-red-600 dark:text-red-400" aria-hidden="true"></i>
-    <span class="font-medium text-gray-900 dark:text-gray-100">This note is in the Trash.</span>
-    It is deleted for good in {{ days_left }} day{{ days_left|pluralize }}. Restore it to edit it again.
-</div>
-{% elif note.is_locked %}
-<div role="alert" class="mb-4 flex flex-col gap-3 rounded-xl border border-amber-600/40 dark:border-amber-400/40 bg-amber-50 dark:bg-gray-800 px-4 py-3 sm:flex-row sm:items-center">
-    <i class="fas fa-lock text-amber-600 dark:text-amber-400" aria-hidden="true"></i>
-    <p class="flex-1 text-sm text-gray-700 dark:text-gray-300">
-        <span class="font-medium text-gray-900 dark:text-gray-100">This note is locked until its renewal is paid.</span>
-        You can still read, copy, download and delete it. Nothing was deleted; it unlocks when you add credits.
-    </p>
-    <a href="{% credits_url 'history' %}"
-       class="btn inline-flex items-center justify-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Top up</a>
-</div>
-{% endif %}
-{% if note.is_taken_down %}
-<div role="alert" id="takedown-banner" class="mb-4 rounded-xl border border-red-600/40 dark:border-red-400/40 bg-red-50 dark:bg-gray-800 px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
-    <i class="fas fa-ban mr-1 text-red-600 dark:text-red-400" aria-hidden="true"></i>
-    <span class="font-medium text-gray-900 dark:text-gray-100">This note was taken down.</span>
-    It can no longer be changed, shared or copied, and its links don't work. You can still read, download, trash and delete it.
-    {% if note.takedown_reason %}<p class="mt-2"><span class="font-medium text-gray-900 dark:text-gray-100">Reason:</span> {{ note.takedown_reason|linebreaksbr }}</p>{% endif %}
-</div>
-{% endif %}
+{% include 'notes/partials/note_status.html' %}
 
 <div id="note-msg" class="mb-3 text-sm" aria-live="polite"></div>
 
@@ -95,6 +64,11 @@
     <a href="{% url 'notes:history' note.pk %}"
        class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
         <i class="fas fa-clock-rotate-left mr-2" aria-hidden="true"></i>History</a>
+    {% if can_edit %}
+    <a href="{% url 'notes:encrypt' note.pk %}"
+       class="btn inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
+        <i class="fas fa-key mr-2" aria-hidden="true"></i>Encrypt</a>
+    {% endif %}
     {% if not note.is_taken_down %}
     {% if duplicate_cost %}
     <button type="button" @click="show($el)"

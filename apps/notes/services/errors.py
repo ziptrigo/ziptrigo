@@ -22,11 +22,20 @@ class NoteConflictError(ValidationError):
 
     MESSAGE = 'This note was changed by someone else while you were editing.'
 
-    def __init__(self, *, current_version: int, current_title: str, current_content: str) -> None:
+    def __init__(
+        self,
+        *,
+        current_version: int,
+        current_title: str,
+        current_content: str,
+        current_encrypted: dict | None = None,
+    ) -> None:
         super().__init__(self.MESSAGE)
         self.current_version = current_version
         self.current_title = current_title
         self.current_content = current_content
+        #: The stored text of an encrypted note (`current_content` is then empty).
+        self.current_encrypted = current_encrypted
 
 
 class LinkUnavailableError(ValidationError):
@@ -66,6 +75,14 @@ class NoteLockedError(ValidationError):
 class NoteTakenDownError(ValidationError):
     """A change (or a copy, or a share link) refused because staff took the note down. Final. Its
     own class so the API can answer 409 without comparing message text."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__({NON_FIELD_ERRORS: message})
+
+
+class NoteEncryptedError(ValidationError):
+    """Something an encrypted note can't do: take readable text, be copied, shared or given images.
+    Its own class so the API can answer 409 without comparing message text."""
 
     def __init__(self, message: str) -> None:
         super().__init__({NON_FIELD_ERRORS: message})

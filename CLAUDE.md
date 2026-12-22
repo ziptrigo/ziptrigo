@@ -141,7 +141,8 @@ apps/todo/            To-do (issue #161, foundation #178): tasks and subtasks wi
 apps/notes/           Notes (issue #260, PRs 2 to 6 of 6): Markdown notes with tags, versions
                       and conflict handling, a live-preview editor, free slots, a creation price
                       and yearly renewals with the lock, archive, Trash, manual order, share links
-                      with the public `/n/<code>` pages (read-only or editable), reports and admin
+                      with the public `/n/<code>` pages (read-only or editable), encrypted notes (issue #468,
+                      see "Notes" > "Encryption"), reports and admin
                       takedown, search and saved filters, images in a note (issue #407, see "Notes" >
                       "Images"), the JWT API (`/api/notes/`) and the `admin/notes.py` CLI (see "Notes").
 apps/world_time/      World Time (issue #269): a world clock. Tabs of locations (cities from a GeoNames
@@ -10372,8 +10373,8 @@ the JWT API is `api/` + `schemas/`, mounted at `/api/notes/`).
 
 #### Encryption
 
-Issue #468, encrypted notes, **in progress**: only the browser module exists, no page uses it yet (the plan is the comment on
-the issue: the layout and this module, then encrypted notes for the owner, sharing them, the API). `static/notes/js/note_crypto.js`
+Issue #468, encrypted notes, **in progress** (the plan is the comment on the issue): the owner can make, open, edit and re-password one and
+encrypt a note they have; **sharing one, and the text in the API, the CLI and Android, come later**. `static/notes/js/note_crypto.js`
 (`window.NoteCrypto`, a classic script; its header is the long version) encrypts and decrypts with the browser's WebCrypto; **the server only
 stores what it returns and never receives a password or the text**.
 
@@ -10392,6 +10393,27 @@ stores what it returns and never receives a password or the text**.
   when the `CI` variable is set); `tests_e2e/test_secure_pages.py` runs the vectors in a browser.
 - **What it can't do**: save a weak password (a stolen database can be guessed offline) or protect from a server that sends
   a changed copy of the script.
+- **Stored** (migration `0007_encrypted_notes`): `Note.is_encrypted`, `encrypted_content` and `wrapped_key` (the owner's), `NoteVersion.encrypted_content`.
+  `content` and `content_text` are empty, and **check constraints** hold that whatever code runs. Every version is encrypted with the note's
+  one key, so today's password opens them all and restoring one needs none. The title, tags, dates and rough length are readable.
+- **Services.** `services/envelopes.py` checks the shape of what the browser sends (known keys only, a padded length, the rounds) and is the
+  only thing the server can check. `create_note(encryption=)`, `save_note(encrypted=)` (same versions, conflicts and coalescing),
+  `services/encryption.py`: `encrypt_note` (one transaction: empties the text and search copy, **deletes every version, revokes every link**;
+  refused with images, an upload in progress included, or when the note changed since the page opened) and `change_password` (replaces only `wrapped_key`; not an
+  edit). There is no way back to a readable note. What such a note can't do (readable text, a copy, a share link, an image) is
+  `guards.require_not_encrypted`, `NoteEncryptedError`, decided again under the lock; the API answers 409.
+- **Pages** (`views/encrypted.py`, `templates/notes/encrypted/`, `static/notes/js/encrypted_note.js`), all on the secure layout with the Notes sidebar
+  (`static_page` leaves out its htmx and Alpine parts): `notes:new-encrypted`, `notes:encrypt`, and `notes:note` and `notes:history-version`, which answer
+  their encrypted page for an encrypted note. The script talks JSON to the POST views (the answers are in the module's docstring) and
+  decrypts again what it is about to store before sending it. The note closes on **Close note**, on leaving and on return from the browser's cache.
+  **Never give a `name` to a field that holds a password or the text** (a form sent without the script would carry it), never put
+  either in a request, and show text with `textContent`. A tag is `{% tag_chip_plain %}` there (no `style` attribute).
+- **Generated passwords**: `static/notes/js/passphrase.js`, five of EFF's 7,776 words (about 64 bits); a typed one needs 12 characters. The share links' own
+  generator (`link_password.js`, 256 words) is for passwords the server checks, and must not be used here.
+- **Elsewhere**: a key icon and "Encrypted" (never a padlock: that is an unpaid renewal), search finds titles only, the API and CLI say `encrypted`
+  and send no text, the admin shows neither the text nor the key and refuses lookups on them, "Download your data" has both (`notes.json`).
+- **Tests**: `tests/test_encrypted_notes.py` (after encrypting, no column of any table holds the text), `encryption_support.py`, the Playwright
+  `tests_e2e/test_encrypted_notes.py` (no request carries the text or a password); AI cases NOTES-47 to NOTES-49, ADM-84.
 
 #### Images
 
@@ -12131,7 +12153,7 @@ version, none with an integrity hash), so **these pages load nothing from anothe
   one is added there (a test fails for a template of this layout that isn't). Icons are the Font Awesome files of django-jazzmin,
   a newer version than the CDN's.
 - Tests: `apps/core/tests/test_secure_page.py`; the Playwright `tests_e2e/test_secure_pages.py` on `tests_e2e/secure_page_demo.py` (every request is
-  same-origin, no violation, what is forbidden is refused, the header measures like another page's). No AI case yet: no page of the site uses it.
+  same-origin, no violation, what is forbidden is refused, the header measures like another page's). Its pages: the encrypted notes'.
 
 ### Docker
 

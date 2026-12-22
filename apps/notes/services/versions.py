@@ -10,6 +10,13 @@ from apps.accounts.models import User
 from ..limits import VERSION_COALESCE
 from ..models import EditorKind, Note, NotesSettings, NoteVersion, ShareLink
 
+#: What a save changes: the title and the text, readable or encrypted.
+State = tuple[str, str, dict | None]
+
+
+def state_of(row: Note | NoteVersion) -> State:
+    return row.title, row.content, row.encrypted_content
+
 
 @dataclass(frozen=True)
 class Editor:
@@ -34,7 +41,7 @@ def record(
     editor: Editor,
     *,
     coalesce: bool = True,
-    before: tuple[str, str] | None = None,
+    before: State | None = None,
 ) -> NoteVersion:
     """Record the state `note` is in now (the caller has just saved it, at `note.version`) as a
     version made by `editor`.
@@ -46,7 +53,7 @@ def record(
     beyond `max_versions_per_note` are deleted. `coalesce=False` always inserts (a restore of an earlier
     version, or "Save mine anyway" over someone's newer text, must keep the state it replaced).
 
-    `before` is the `(title, content)` the note held right before this write. A version is
+    `before` is what the note held (`state_of`) right before this write. A version is
     overwritten **only if it still holds exactly that**: then nothing but this editor's own last
     save is lost. If the newest row differs (the note changed some other way) the state it holds
     must survive, so a row is inserted; without `before` nothing is coalesced. Call inside the
@@ -59,7 +66,7 @@ def record(
         coalesce
         and before is not None
         and newest is not None
-        and (newest.title, newest.content) == before
+        and state_of(newest) == before
         and newest.editor_kind == editor.kind
         and newest.editor_id == editor_id
         and newest.link_id == link_id
@@ -67,14 +74,16 @@ def record(
     ):
         newest.title = note.title
         newest.content = note.content
+        newest.encrypted_content = note.encrypted_content
         newest.updated_at = now
-        newest.save(update_fields=['title', 'content', 'updated_at'])
+        newest.save(update_fields=['title', 'content', 'encrypted_content', 'updated_at'])
         return newest
     version = NoteVersion.objects.create(
         note=note,
         number=(newest.number + 1) if newest is not None else 1,
         title=note.title,
         content=note.content,
+        encrypted_content=note.encrypted_content,
         editor=editor.user,
         editor_kind=editor.kind,
         link=editor.link,

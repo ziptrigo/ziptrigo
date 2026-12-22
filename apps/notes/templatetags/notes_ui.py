@@ -105,6 +105,21 @@ def tag_chip(tag: Tag) -> SafeString:
 
 
 @register.simple_tag
+def tag_chip_plain(tag: Tag) -> SafeString:
+    """The tag as a gray chip with a dot of its colour, for the encrypted notes' pages: their policy
+    refuses `style` attributes (`apps.core.secure_page`), and an SVG `fill` is not one."""
+    return format_html(
+        '<span class="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2 py-0.5 text-xs'
+        ' font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"{}>'
+        '<svg class="h-2 w-2" viewBox="0 0 8 8" aria-hidden="true">'
+        '<circle cx="4" cy="4" r="4" fill="{}"/></svg>{}</span>',
+        format_html(' title="{}"', tag.description) if tag.description else '',
+        tag.color,
+        tag.name,
+    )
+
+
+@register.simple_tag
 def version_author(version: NoteVersion) -> str:
     """Who made a version, for the owner's history: `You`, the editor's account name for another
     signed-in user, `Someone` for anyone else (and for an account that has since been deleted),

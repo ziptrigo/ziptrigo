@@ -1,0 +1,47 @@
+{% extends 'notes/encrypted/layout.html' %}
+{% load notes_ui %}
+
+{% block title %}New encrypted note - Notes - ZipTrigo{% endblock %}
+
+{% block encrypted_content %}
+<h1 class="mb-6 text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">New note</h1>
+{% include 'notes/partials/note_kind.html' with kind='encrypted' %}
+<form id="new-form" data-page="new" data-url="{% url 'notes:new-encrypted' %}" autocomplete="off" class="space-y-5" novalidate>
+    {% csrf_token %}
+    <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
+    <div>
+        <label for="new-title" class="mb-1 block text-sm font-medium">Title</label>
+        <input id="new-title" type="text" maxlength="200" autocomplete="off" aria-describedby="new-title-help" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm">
+        <p id="new-title-help" class="mt-1 text-xs text-gray-600 dark:text-gray-400"><i class="fas fa-circle-info mr-1" aria-hidden="true"></i>The title and tags are not encrypted, so you can find the note. Don't put secrets in them.</p>
+    </div>
+    {% if tags %}
+    <fieldset>
+        <legend class="mb-1 block text-sm font-medium">Tags</legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
+            {% for tag in tags %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" data-tag value="{{ tag.pk }}" class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 accent-sage-500">{% tag_chip_plain tag %}</label>{% endfor %}
+        </div>
+    </fieldset>
+    {% endif %}
+    <div>
+        <label for="new-text" class="mb-1 block text-sm font-medium">Content (plain text)</label>
+        <textarea id="new-text" rows="10" maxlength="50000" spellcheck="false" autocomplete="off" translate="no" data-gramm="false" aria-describedby="new-text-help" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-mono"></textarea>
+        <p id="new-text-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Up to 50,000 characters. Encrypted in your browser before it is saved. It has no Markdown or images, and search can't look inside it.</p>
+    </div>
+    <section aria-labelledby="new-password-heading" class="space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
+        <div>
+            <h2 id="new-password-heading" class="text-lg font-semibold">Your password for this note</h2>
+            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">You type it each time you open the note.</p>
+        </div>
+        {% include 'notes/encrypted/_password.html' with input_id='new-password' label='Password' new=True only %}
+        {% include 'notes/encrypted/_saved.html' with saved_id='new-saved' only %}
+    </section>
+    <div id="cost-panel" role="alert" hidden class="rounded-xl border border-amber-600/40 dark:border-amber-400/40 bg-amber-50 dark:bg-gray-800 p-4 text-sm text-gray-800 dark:text-gray-200">
+        <p data-cost-text></p>
+        <button type="submit" data-confirm-cost class="mt-3 btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50"></button>
+    </div>
+    <div class="flex items-center justify-end gap-3">
+        <a href="{% url 'notes:list' %}" class="btn inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-100 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</a>
+        <button type="submit" data-submit data-busy="Encrypting..." disabled class="btn inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-900 bg-brand-primary hover:bg-sage-400 disabled:opacity-50">Encrypt and save</button>
+    </div>
+</form>
+{% endblock %}

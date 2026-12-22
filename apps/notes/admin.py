@@ -46,6 +46,9 @@ from .models import (
 )
 from .services import links, reports, shrinking, take_down_note
 
+#: Never shown, and never reachable by a lookup.
+SECRET_FIELDS = {'code', 'password_hash', 'encrypted_content', 'wrapped_key'}
+
 
 class ReadOnlyModelAdmin(admin.ModelAdmin):
     """No add, change or delete: everything is shown, nothing is edited.
@@ -55,10 +58,11 @@ class ReadOnlyModelAdmin(admin.ModelAdmin):
     narrow a full code down one character at a time, however little the page shows of it; an
     editable link's code is a write capability. Every Notes admin refuses a lookup with a `code`
     part, on the model itself or through a relation (`link__code`, `links__code`,
-    `note__links__code`). The same goes for the hash of a link's password."""
+    `note__links__code`). The same goes for the hash of a link's password and for what an encrypted
+    note stores: with it a weak password could be guessed offline."""
 
     def lookup_allowed(self, lookup: str, value, request: HttpRequest | None = None) -> bool:
-        if {'code', 'password_hash'} & set(lookup.split(LOOKUP_SEP)):
+        if SECRET_FIELDS & set(lookup.split(LOOKUP_SEP)):
             return False
         return super().lookup_allowed(lookup, value, request)
 
@@ -298,6 +302,7 @@ class NoteAdmin(_TakedownPermissionMixin, ReadOnlyModelAdmin):
         'title',
         'user',
         'version',
+        'is_encrypted',
         'free',
         'paid_through',
         'archived',
@@ -309,6 +314,7 @@ class NoteAdmin(_TakedownPermissionMixin, ReadOnlyModelAdmin):
     ]
     list_filter = [
         'is_free',
+        'is_encrypted',
         ArchivedFilter,
         TrashedFilter,
         LockedFilter,

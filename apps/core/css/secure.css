@@ -27,6 +27,13 @@
 @source "../templatetags/core_ui.py";
 /* The encrypted notes' pages. */
 @source "../../notes/templates/notes/encrypted";
+@source "../../notes/templates/notes/partials/note_kind.html";
+@source "../../notes/templates/notes/partials/note_status.html";
+@source "../../notes/templates/notes/partials/search_box.html";
+@source "../../notes/templates/notes/partials/side_bar.html";
+@source "../../notes/templates/notes/partials/sidebar_filters.html";
+/* `{% tag_chip_plain %}`. */
+@source "../../notes/templatetags/notes_ui.py";
 
 /* `darkMode: 'class'`. */
 @custom-variant dark (&:is(.dark *));

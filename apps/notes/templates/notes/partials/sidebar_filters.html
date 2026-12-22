@@ -3,7 +3,7 @@
    fetches them after the page loads (`notes:filter-counts`, which answers out of band into #side-count-<id>); on the
    filters page the list of that page asks for them instead, for the sidebar too. {% endcomment %}
 <nav id="sidebar-filters"{% if oob %} hx-swap-oob="true"{% endif %} aria-label="Saved filters" class="mt-4">
-    {% if sidebar_filters and nav != 'filters' %}<div hidden hx-get="{% url 'notes:filter-counts' %}" hx-trigger="load" hx-swap="none"></div>{% endif %}
+    {% if sidebar_filters and nav != 'filters' and not static_page %}<div hidden hx-get="{% url 'notes:filter-counts' %}" hx-trigger="load" hx-swap="none"></div>{% endif %}
     {% comment %} Not a heading: the nav is named by its aria-label, and this block comes before the page's <h1> in the document. {% endcomment %}
     <p class="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         <a href="{% url 'notes:filters' %}"{% if nav == 'filters' %} aria-current="page"{% endif %}

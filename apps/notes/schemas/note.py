@@ -41,6 +41,10 @@ class NoteListItemSchema(Schema):
     id: UUID
     title: str
     excerpt: str
+    encrypted: bool = Field(
+        description='Its text is encrypted with a password only its owner has: `content` is empty here '
+        'and the note is read on the website. Do not show it as an empty note.'
+    )
     version: int
     tags: list[NoteTagRefSchema]
     archived_at: datetime | None
@@ -91,6 +95,10 @@ class NoteSchema(Schema):
     title: str
     content: str
     content_html: str
+    encrypted: bool = Field(
+        description='Its text is encrypted with a password only its owner has: `content` is empty here '
+        'and the note is read on the website. Do not show it as an empty note.'
+    )
     version: int
     tags: list[NoteTagRefSchema]
     archived_at: datetime | None
