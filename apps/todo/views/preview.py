@@ -37,7 +37,9 @@ def _comment(text: str) -> str:
     return clean_comment_body(text) if text.strip() else ''
 
 
-def _preview(request: AuthenticatedHttpRequest, validate: Callable[[str], str]) -> HttpResponse:
+def _preview(
+    request: AuthenticatedHttpRequest, validate: Callable[[str], str], body_template: str
+) -> HttpResponse:
     # Every request that reaches here spends one hit of `TODO_PREVIEW_USER` (a loose rule, on purpose: a
     # preview is one cheap render and nothing is refused before the charge).
     text = str(request.POST.get(TEXT_PARAM, ''))
@@ -47,7 +49,7 @@ def _preview(request: AuthenticatedHttpRequest, validate: Callable[[str], str]) 
         text=text,
         render=lambda text: render_markdown(text, resolver_for_request(request)),
         validate=validate,
-        body_template='todo/partials/markdown_body.html',
+        body_template=body_template,
     )
 
 
@@ -55,11 +57,11 @@ def _preview(request: AuthenticatedHttpRequest, validate: Callable[[str], str]) 
 @require_POST
 def description_preview(request: AuthenticatedHttpRequest) -> HttpResponse:
     """The preview of a task's description (up to 20,000 characters)."""
-    return _preview(request, clean_description)
+    return _preview(request, clean_description, 'todo/partials/description_preview_body.html')
 
 
 @login_required
 @require_POST
 def comment_preview(request: AuthenticatedHttpRequest) -> HttpResponse:
     """The preview of a comment (up to 10,000 characters)."""
-    return _preview(request, _comment)
+    return _preview(request, _comment, 'todo/partials/markdown_body.html')
