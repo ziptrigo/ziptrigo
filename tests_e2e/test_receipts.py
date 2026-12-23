@@ -2,7 +2,8 @@
 
 The server is `receipts_server` (see `receipts_e2e_settings.py`): the real site with S3 and the AI
 model replaced by in-memory fakes, so this covers the real pages, htmx and the upload script
-without any network. The fake AI answers every receipt with the same data (Staples, 42.10 USD).
+without any network. The fake AI answers every receipt with the same data (Staples, 42.10 USD), so a
+receipt left by another module looks just like the ones made here: this one starts with none.
 """
 
 import base64
@@ -10,10 +11,27 @@ import hashlib
 import re
 import uuid
 
+import pytest
 from PIL import Image, ImageDraw
 from playwright.sync_api import Page, expect
 
 from tests_e2e.conftest import ReceiptsServer
+
+#: The e2e account's receipts, trashed ones included, and the vendors no other product uses.
+CLEANUP = (
+    'import os\n'
+    'from apps.receipts.models import Receipt, Vendor\n'
+    'from apps.vendors import registry\n'
+    "Receipt.objects.filter(user__email=os.environ['E2E_EMAIL']).delete()\n"
+    "for vendor in Vendor.objects.filter(user__email=os.environ['E2E_EMAIL']):\n"
+    '    if registry.is_deletable(vendor.user_id, vendor.pk):\n'
+    '        vendor.delete()\n'
+)
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _no_earlier_receipts(receipts_server: ReceiptsServer):
+    receipts_server.shell(CLEANUP)
 
 
 def _receipt_photo(path) -> str:
