@@ -975,7 +975,7 @@ image (NOTES-35); Visitor (no session) in a private window.
 | 2 | `GET /api/notes/notes`, `GET .../<id>/versions` and one version of it. | The two lists have neither value (the note says `encrypted`); the one version has `encrypted_content`. |
 | 3 | `PATCH` it with a `content`; `POST .../duplicate`; `POST .../links`. | A 409 each, saying the note is encrypted. A `PATCH` of the `title` works. |
 | 4 | `inv notes list <env>`. | The note's **Flags** say `encrypted`. |
-| 5 | `inv notes get <env> <id> > x.md`, typing a wrong password, then again with `PW`. | "Password of this note:" on the terminal, nothing typed shows. "That password does not open this note." and exit code 1; then `x.md` holds exactly the text and nothing else. |
+| 5 | `inv notes get <env> <id> > x.md`, typing a wrong password, then again with `PW`. | "Password of this note:" on the terminal, nothing typed shows. "That password does not open this note." on the terminal, exit code 1 and an empty `x.md`; then `x.md` holds exactly the text, a final newline and nothing else. |
 | 6 | `NOTES_NOTE_PASSWORD=<PW> inv notes download <env> <id> --out y.md; ls -l y.md`. | No question; the text; "The file is not encrypted: delete it when you no longer need it."; `-rw-------`. Delete `x.md` and `y.md`. |
 
 ### NOTES-50 Share an encrypted note by link
