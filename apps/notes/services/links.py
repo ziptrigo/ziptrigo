@@ -247,11 +247,11 @@ def get_available(code: str) -> ShareLink | None:
 # -- Writing -------------------------------------------------------------------------------------
 
 
-def _new_code() -> str:
+def new_code() -> str:
     return secrets.token_urlsafe(CODE_BYTES)
 
 
-def _check_cap(note: Note, config: NotesSettings, *, exclude: ShareLink | None = None) -> None:
+def check_cap(note: Note, config: NotesSettings, *, exclude: ShareLink | None = None) -> None:
     active = active_links(note)
     if exclude is not None:
         active = active.exclude(pk=exclude.pk)
@@ -278,7 +278,7 @@ def check_create(
     _clean_expiry(note, expires_on)
     if password is not None:
         clean_password(password)
-    _check_cap(note, NotesSettings.load())
+    check_cap(note, NotesSettings.load())
 
 
 def check_update(
@@ -309,7 +309,7 @@ def check_update(
         _clean_expiry(note, expires_on)
     if not link.is_active() and (clearing or changing):
         # An expired link made active again counts against the cap (as `update_link` decides).
-        _check_cap(note, NotesSettings.load(), exclude=link)
+        check_cap(note, NotesSettings.load(), exclude=link)
 
 
 def create_link(
@@ -341,13 +341,13 @@ def create_link(
         cleaned_mode = clean_mode(mode)
         cleaned_label = clean_label(label)
         expires_at = _clean_expiry(locked, expires_on)
-        _check_cap(locked, NotesSettings.load())
+        check_cap(locked, NotesSettings.load())
         for _ in range(5):
             try:
                 with transaction.atomic():
                     return ShareLink.objects.create(
                         note=locked,
-                        code=_new_code(),
+                        code=new_code(),
                         mode=cleaned_mode,
                         label=cleaned_label,
                         expires_at=expires_at,
@@ -421,7 +421,7 @@ def update_link(
             fresh.password_hash = new_hash
             fields.append('password_hash')
         if not was_active and fresh.is_active():
-            _check_cap(note, NotesSettings.load(), exclude=fresh)
+            check_cap(note, NotesSettings.load(), exclude=fresh)
         if fields:
             fresh.save(update_fields=fields)
     return fresh
@@ -449,6 +449,7 @@ __all__ = [
     'UNCHANGED',
     'active_condition',
     'active_links',
+    'check_cap',
     'check_create',
     'check_update',
     'clean_label',
@@ -462,6 +463,7 @@ __all__ = [
     'link_path',
     'link_url',
     'list_links',
+    'new_code',
     'qr_data_uri',
     'require_shareable',
     'revoke_link',

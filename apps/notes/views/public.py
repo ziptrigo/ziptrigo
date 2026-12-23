@@ -13,7 +13,8 @@ the public date wording; the visitor may have no account at all.
 
 **A link may ask for a password** (issue #468, `services.passwords`). Until this session has
 entered the current one, nothing of the note is shown by any route, its title included: the page
-is the password form, the other GETs go to it, an image is the neutral 404, and a POST nothing. `POST /n/<code>/unlock` checks it. checks it. Reporting stays open to anyone who has the link.
+is the password form, the other GETs go to it, an image is the neutral 404, and a POST changes
+nothing. `POST /n/<code>/unlock` checks it. Reporting stays open to anyone who has the link.
 
 A link of an **encrypted note** has a page of its own (`views.encrypted_public`); every other route here
 answers it like a link that doesn't work.

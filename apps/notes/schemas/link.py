@@ -56,7 +56,11 @@ class NoteLinkSchema(Schema):
     and not taken down. A revoked link is never active again. The links of an encrypted note are
     made on the website: here they can be listed and revoked, not created or changed (a 409).
     `password_protected` says whether visitors have to enter a password first (the password itself is
-    never returned: only a hash is kept)."""
+    never returned: only a hash is kept).
+
+    The last four are about a link of an **encrypted** note: it stops working once it was opened
+    `max_views` times (`null`: no limit), and with `deletes_note` the last opening also deletes the
+    note for good. `view_count` stays 0 for the links of other notes, whose visits aren't counted."""
 
     id: UUID
     url: str
@@ -68,6 +72,10 @@ class NoteLinkSchema(Schema):
     active: bool
     created_at: datetime
     last_edited_at: datetime | None
+    max_views: int | None
+    view_count: int
+    last_viewed_at: datetime | None
+    deletes_note: bool
 
 
 class NoteLinkCreateSchema(Schema):

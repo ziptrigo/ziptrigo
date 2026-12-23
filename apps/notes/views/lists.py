@@ -43,7 +43,7 @@ from ..services import (
     sort_for,
     trashed_notes,
 )
-from ..services.lists import VIEW_DEFAULT_SORT, excerpt
+from ..services.lists import ENCRYPTED_COLUMNS, VIEW_DEFAULT_SORT, excerpt
 from .common import render_page
 
 VIEWS = ('notes', 'archived', 'trash')
@@ -97,8 +97,9 @@ def sort_links(view: str, sort: str, direction: str, tag: str) -> list[dict]:
 
 def decorate(queryset: QuerySet) -> QuerySet:
     """What a list's rows need loaded: the share flag (one subquery) and the tags (one query for
-    the page). Search applies it to its page of results too."""
-    return links.with_active_link_flag(queryset).prefetch_related('tags')
+    the page). What an encrypted note stores is left in the database. Search applies it to its
+    page of results too."""
+    return links.with_active_link_flag(queryset).prefetch_related('tags').defer(*ENCRYPTED_COLUMNS)
 
 
 def count_images_to_copy(notes: list[Note], user, duplicate_cost: int) -> None:

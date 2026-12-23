@@ -32,6 +32,10 @@ def _data(link: ShareLink) -> dict:
         'active': link.is_active(),
         'created_at': link.created_at,
         'last_edited_at': link.last_edited_at,
+        'max_views': link.max_views,
+        'view_count': link.view_count,
+        'last_viewed_at': link.last_viewed_at,
+        'deletes_note': link.deletes_note,
     }
 
 

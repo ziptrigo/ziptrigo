@@ -77,7 +77,8 @@
 <form data-state="password" id="password-form" hidden autocomplete="off" novalidate class="space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 sm:p-6 shadow-sm">
     <div>
         <h2 class="text-lg font-semibold">Change your password for this note</h2>
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">The text and the share links' own passwords stay the same. A backup made before today still opens with the old password.</p>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">The text and the share links' own passwords stay the same.</p>
+        <p id="password-limits" class="mt-2 text-sm text-gray-600 dark:text-gray-400">A new password does not stop someone who could already open the note, with the old password or through a share link, and who also gets a copy of what we store: they could still read it, including what you write later. If that worries you, copy the text to a new encrypted note and delete this one.</p>
     </div>
     <div data-errors role="alert" hidden class="text-sm text-red-600 dark:text-red-400"></div>
     <input type="text" autocomplete="username" value="Note: {{ note.title }}" readonly tabindex="-1" aria-hidden="true" class="sr-only">

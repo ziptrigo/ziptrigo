@@ -43,6 +43,10 @@ LINK_KEYS = {
     'active',
     'created_at',
     'last_edited_at',
+    'max_views',
+    'view_count',
+    'last_viewed_at',
+    'deletes_note',
 }
 
 

@@ -25,6 +25,10 @@ VIEW_DEFAULT_SORT = {'notes': 'manual', 'archived': 'updated'}
 EXCERPT_SOURCE_CHARS = 1500
 
 
+#: What an encrypted note stores. Up to 200 KB each, and no list shows them.
+ENCRYPTED_COLUMNS = ('encrypted_content', 'wrapped_key')
+
+
 def excerpt(note: Note) -> str:
     """The first characters of the note's text without Markdown marks, on one line."""
     try:

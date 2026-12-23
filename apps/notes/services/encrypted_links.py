@@ -13,6 +13,9 @@ owner's: that is why both are generated from many words. It is also why the key 
 **erased as soon as the link is dead**: revoked and used-up links at once, expired ones by the daily
 `notes.erase_link_keys` job.
 
+A link can delete its note with the last opening (`deletes_note`). Abuse reports go with the note, as
+when its owner deletes it for good: accepted, since the text couldn't be read by staff anyway.
+
 Lock order as everywhere: the owner's `NotesAccount` row, the note, the link.
 """
 
@@ -115,7 +118,7 @@ def check_shareable(note: Note) -> None:
     require_writable(note)
     if not note.is_encrypted:
         raise ValidationError({NON_FIELD_ERRORS: NOT_ENCRYPTED_MESSAGE})
-    links._check_cap(note, NotesSettings.load())
+    links.check_cap(note, NotesSettings.load())
 
 
 def create_link(note: Note, new: NewLink) -> ShareLink:
@@ -133,7 +136,7 @@ def create_link(note: Note, new: NewLink) -> ShareLink:
             expires_at = local_datetime(note.user, day, time(23, 59, 59))
         return ShareLink.objects.create(
             note=locked,
-            code=links._new_code(),
+            code=links.new_code(),
             mode=LinkMode.READ,
             label=new.label,
             wrapped_key=new.key,

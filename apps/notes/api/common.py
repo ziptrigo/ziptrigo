@@ -72,7 +72,7 @@ from ..services import (
     shrinking,
 )
 from ..services.errors import NoteEncryptedError, NoteLockedError, NoteTakenDownError
-from ..services.lists import excerpt
+from ..services.lists import ENCRYPTED_COLUMNS, excerpt
 from ..services.search import PreparedQuery, attach_matches, search_guard
 from ..templatetags.notes_ui import render_text
 
@@ -365,8 +365,8 @@ def note_page(
     each note carries where it matched."""
     with search_guard() if query is not None else nullcontext():
         count = queryset.count()
-        # A list says `encrypted` and no more: each of these can be 200 KB.
-        ordered = decorated(ordered).defer('encrypted_content', 'wrapped_key')
+        # A list says `encrypted` and no more.
+        ordered = decorated(ordered).defer(*ENCRYPTED_COLUMNS)
         rows = list(ordered[offset : offset + limit])
     if query is not None:
         attach_matches(rows, query)

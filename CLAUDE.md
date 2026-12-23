@@ -10394,15 +10394,17 @@ stores what it returns and never receives a password or the text**.
   `tests/crypto_vectors.json` holds fixed vectors; `tests/crypto_reference.py` is the same format written again in Python (tests only), so
   a mistake in one is a disagreement. `tests/test_note_crypto.py` runs the real file in Node (skipped without Node, a failure
   when the `CI` variable is set); `tests_e2e/test_secure_pages.py` runs the vectors in a browser.
-- **What it can't do**: save a weak password (a stolen database can be guessed offline) or protect from a server that sends
-  a changed copy of the script.
+- **What it can't do**: save a weak password (a stolen database can be guessed offline), protect from a server that sends
+  a changed copy of the script, or shut out someone who once had the note's key: **it never changes**, so an old password, or a link that was opened, and
+  a later copy of the database open later text too (the change-password form says so; a new key would mean encrypting every version again and
+  ending every link). Nor is it authenticated which version a text is: that is what lets a version be restored without a password.
 - **Stored** (migration `0007_encrypted_notes`): `Note.is_encrypted`, `encrypted_content` and `wrapped_key` (the owner's), `NoteVersion.encrypted_content`.
   `content` and `content_text` are empty, and **check constraints** hold that whatever code runs. Every version is encrypted with the note's
   one key, so today's password opens them all and restoring one needs none. The title, tags, dates and rough length are readable.
 - **Services.** `services/envelopes.py` checks the shape of what the browser sends (known keys only, a padded length, the rounds) and is the
   only thing the server can check. `create_note(encryption=)`, `save_note(encrypted=)` (same versions, conflicts and coalescing),
   `services/encryption.py`: `encrypt_note` (one transaction: empties the text and search copy, **deletes every version, revokes every link**;
-  refused with images, an upload in progress included, or when the note changed since the page opened) and `change_password` (replaces only `wrapped_key`; not an
+  refused with images, an upload in progress included, or when the note changed since the page opened; the page names the "Download your data" zips that still hold the text, `consequences().exports`) and `change_password` (replaces only `wrapped_key`; not an
   edit). There is no way back to a readable note. What such a note can't do (readable text, a copy, a share link of the ordinary kind, an image) is
   `guards.require_not_encrypted`, `NoteEncryptedError`, decided again under the lock; the API answers 409.
 - **Pages** (`views/encrypted.py`, `templates/notes/encrypted/`, `static/notes/js/encrypted_note.js`), all on the secure layout with the Notes sidebar
@@ -10426,13 +10428,16 @@ stores what it returns and never receives a password or the text**.
     A new way for a link to die has to do it too.
   - Changing the owner's password leaves the links alone; a link opens the note as it is now. Reporting works, on a page of its own in a new tab (leaving would lose
     a note that opens once), and for a day after the last opening (`is_reportable`).
+  - **The share form starts from its defaults each time** (`shareForm.reset()`: `forget()` leaves choices alone), or "Delete the note too" would carry over to the next link.
+  - Accepted: a link that deletes the note takes its pending abuse reports along, as the owner's own delete does; and guesses from several addresses can use up
+    `NOTES_PASSWORD_LINK`, which makes the right password wait too (at most ten minutes).
   - `encrypted_common.js` (`EncryptedPage`) is what the owner's and the visitor's scripts share.
 - **Generated passwords**: `static/notes/js/passphrase.js`, five of EFF's 7,776 words (about 64 bits); a typed one needs 12 characters. The share links' own
   generator (`link_password.js`, 256 words) is for passwords the server checks, and must not be used here.
 - **Elsewhere**: a key icon and "Encrypted" (never a padlock: that is an unpaid renewal), search finds titles only, the admin shows neither the text
   nor the key and refuses lookups on them.
-- **API** (OpenAPI 3.11.0): a note has `encrypted_content` and `wrapped_key` (`null` for a normal one), a version `encrypted_content`; lists say only `encrypted` and leave
-  both in the database (`note_page` defers them: up to 200 KB each). The schemas' docstrings describe the format for other clients. **Reading only**: text is written and shared
+- **API** (OpenAPI 3.12.0): a note has `encrypted_content` and `wrapped_key` (`null` for a normal one), a version `encrypted_content`; lists say only `encrypted` and leave
+  both in the database (`services.lists.ENCRYPTED_COLUMNS`, deferred by the web's lists and search too, and `list_versions` defers the texts: up to 200 KB each). A link has `max_views`, `view_count`, `last_viewed_at` and `deletes_note`. The schemas' docstrings describe the format for other clients. **Reading only**: text is written and shared
   on the website, which decrypts what it is about to store first; a `content`, a copy and a new link are a 409.
 - **CLI**: `admin/note_crypto.py` (`decrypt_note`, reading only, no Django) is a third implementation of the format, checked against the vectors and against a browser. `get` and
   `download` ask for the password with `getpass`, or read `NOTES_NOTE_PASSWORD`, and decrypt on the computer; `download` writes the file for the user alone (0600).

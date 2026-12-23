@@ -35,8 +35,14 @@
  *   - Changing any of this needs a new `v` that reads the old one. `apps/notes/tests/crypto_vectors.json`
  *     holds fixed vectors, checked here and by an independent implementation in Python.
  *
- * What it can't protect against: a weak password (whoever has the stored values can guess offline,
- * without limits) and a server that sends a changed copy of this file.
+ * What it can't protect against:
+ *
+ *   - A weak password: whoever has the stored values can guess offline, without limits.
+ *   - A server that sends a changed copy of this file.
+ *   - Someone who once had the note key (from an old password or a share link) and later gets what is
+ *     stored: the key is the same for the note's whole life.
+ *   - Someone who can write to the database and puts an earlier version of the note back: which version
+ *     a text is isn't authenticated, which is also what lets the owner restore one without a password.
  *
  * Errors: `NoteCrypto.WrongPassword`, `NoteCrypto.Damaged` (what is stored isn't what was written) and
  * `NoteCrypto.Unsupported` (no WebCrypto, as on a page without https; or a newer format).
