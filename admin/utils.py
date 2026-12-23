@@ -452,21 +452,22 @@ def get_logger(name: str | None = 'typer-invoke', level=logging.DEBUG) -> loggin
     _logger.setLevel(level)
     _logger.handlers.clear()
 
-    console = Console(markup=True)
-
-    handler = NoHighlightRichHandler(
-        level=level,
-        console=console,
-        show_time=False,
-        show_level=True,
-        show_path=False,
-        markup=True,
-        rich_tracebacks=False,
-    )
-
-    formatter = logging.Formatter(fmt='%(message)s', datefmt='[%X]')
-    handler.setFormatter(formatter)
-    _logger.addHandler(handler)
+    # Warnings and errors go to stderr, so that `inv notes get ... > note.md` can't put one in the file
+    # and leave the terminal silent.
+    for stderr in (False, True):
+        handler = NoHighlightRichHandler(
+            level=logging.WARNING if stderr else level,
+            console=Console(markup=True, stderr=stderr),
+            show_time=False,
+            show_level=True,
+            show_path=False,
+            markup=True,
+            rich_tracebacks=False,
+        )
+        if not stderr:
+            handler.addFilter(lambda record: record.levelno < logging.WARNING)
+        handler.setFormatter(logging.Formatter(fmt='%(message)s', datefmt='[%X]'))
+        _logger.addHandler(handler)
     _logger.propagate = False
 
     return _logger

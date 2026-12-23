@@ -311,6 +311,7 @@ inv users create local me@example.com [<password>] [--superuser | --staff] [--co
 inv users confirm local me@example.com          # what following the emailed link does, without the email
 ```
 
+Results go to stdout, warnings and errors to stderr (`admin.utils.get_logger`), so `inv notes get ... > note.md` never puts a message in the file.
 Every command accepts `--dry` to print the shell command without running it (the JWT HTTP-client
 CLIs -- `qrcode`, `filetransfer`, `receipts`, `shorturl`, `todo`, `notes`, `worldtime`, `w9`, `vendors` -- run no shell command, so they have no `--dry`). The app names `inv`
 accepts come from `admin/django_app.py`, which discovers them from `apps/*/apps.py`.

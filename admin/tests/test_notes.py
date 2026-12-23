@@ -1542,7 +1542,9 @@ class TestEncryptedNotes:
         monkeypatch.setenv('NOTES_NOTE_PASSWORD', 'something else')
         api.on('get', NOTE_PATH, FakeResponse(200, encrypted_note()))
         result = invoke('get', 'local', NOTE_ID)
-        assert result.exit_code == 1 and 'does not open this note' in flat(result)
+        # On stderr: with `> note.md` the message must not end up in the file.
+        assert result.exit_code == 1 and result.stdout == ''
+        assert 'does not open this note' in ' '.join(result.stderr.split())
         assert VECTORS[0]['text'] not in result.output
 
     def test_download_writes_a_private_file(self, api, tmp_path, monkeypatch):

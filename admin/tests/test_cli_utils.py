@@ -307,6 +307,17 @@ def test_api_error_text_without_hints_leaves_a_401_alone():
     assert utils.api_error_text(_Response(401, {'detail': 'x'}), hints=False) == '401: x'
 
 
+def test_warnings_and_errors_stay_out_of_redirected_output(capsys):
+    utils.logger.info('saved')
+    utils.logger.warning('slow')
+    utils.logger.error('failed')
+
+    captured = capsys.readouterr()
+    assert 'saved' in captured.out and 'saved' not in captured.err
+    for message in ('slow', 'failed'):
+        assert message in captured.err and message not in captured.out
+
+
 def test_raise_for_api_error(capsys):
     utils.raise_for_api_error(_Response(200))
     with pytest.raises(typer.Exit):
