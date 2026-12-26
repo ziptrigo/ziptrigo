@@ -1,0 +1,10 @@
+<div style="font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; color: #2c3432; font-size: 14px; line-height: 1.5; max-width: 600px;">
+  <p style="margin: 0 0 16px;">Sent to you by someone using ZipTrigo.</p>
+  {% if cover_url %}<img src="{{ cover_url }}" alt="" width="600" style="display: block; width: 100%; max-width: 600px; height: auto; margin: 0 0 16px; border: 0; border-radius: 8px;">{% endif %}
+  {% if title %}<p style="margin: 0 0 8px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere;">{{ title }}</p>{% endif %}
+  <p style="margin: 0 0 16px;">You have received a photo album with {{ photos }} photo{{ photos|pluralize }}.</p>
+  {% if message %}<p style="margin: 0 0 16px;">{{ message|linebreaksbr }}</p>{% endif %}
+  <p style="margin: 24px 0 0;"><a href="{{ link }}" style="display: inline-block; padding: 10px 20px; border-radius: 8px; background: #8fa89e; color: #1a1f1d; font-size: 16px; font-weight: 500; text-decoration: none;">View the album</a></p>
+  <p style="margin: 12px 0 0; font-size: 13px;"><a href="{{ link }}" style="color: #3b4a47; overflow-wrap: anywhere;">{{ link }}</a></p>
+  {% if expires_at %}<p style="margin: 20px 0 0; font-size: 13px; color: #5a736a;">This link expires on {{ expires_at }}.</p>{% endif %}
+</div>

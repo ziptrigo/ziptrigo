@@ -22,6 +22,7 @@ from apps.core.tests.account_export.app_support import (  # noqa: F401
 
 from ..models import (
     AbuseReport,
+    AlbumPhoto,
     BlockedSender,
     DownloadEvent,
     RequestInvite,
@@ -34,6 +35,8 @@ from ..models import (
 from .support import new_user
 
 pytestmark = [pytest.mark.django_db]
+
+DOWNLOAD_KEYS = {'transfer_id', 'file_id', 'file_name', 'kind', 'photo_count', 'created_at'}
 
 
 def make_transfer(owner, **fields) -> Transfer:
@@ -76,6 +79,7 @@ def stocked(user):
     first = add_file(sent, 'report.pdf', 1024)
     add_file(sent, 'data.csv', 2000)
     add_file(sent, 'half.bin', 5, uploaded=False)  # an upload in flight
+    AlbumPhoto.objects.create(file=first, info={'camera': 'Pixel'}, has_location=True)
     TransferRecipient.objects.create(
         transfer=sent, email='ann@example.com', last_sent_at=timezone.now()
     )
@@ -246,7 +250,7 @@ class TestTransfers:
         by_transfer = {}
         for row in rows:
             by_transfer.setdefault(row['transfer_id'], []).append(row)
-            assert set(row) == {'transfer_id', 'file_id', 'file_name', 'kind', 'created_at'}
+            assert set(row) == DOWNLOAD_KEYS
         sent = by_transfer[str(stocked['sent'].pk)]
         assert sorted(r['kind'] for r in sent) == ['file', 'zip_or_removed_file']
         file_row = next(r for r in sent if r['kind'] == 'file')
@@ -263,10 +267,7 @@ class TestTransfers:
         assert len(mine) == 2
         removed = next(r for r in mine if r['file_id'] is None)
         assert removed['kind'] == 'zip_or_removed_file' and removed['file_name'] is None
-        assert all(
-            set(row) == {'transfer_id', 'file_id', 'file_name', 'kind', 'created_at'}
-            for row in rows
-        )
+        assert all(set(row) == DOWNLOAD_KEYS for row in rows)
         schema = next(
             r.schema
             for e in registry.get_exporters()
@@ -361,8 +362,8 @@ class TestQueries:
         count()  # the singleton settings row is made on the first read
         few = count()
         for number in range(15):
-            transfer = make_transfer(user, title=f'T{number}')
-            add_file(transfer, f'f{number}.bin')
+            transfer = make_transfer(user, title=f'T{number}', is_album=True)
+            AlbumPhoto.objects.create(file=add_file(transfer, f'f{number}.jpg'))
             TransferRecipient.objects.create(transfer=transfer, email=f'r{number}@example.com')
             DownloadEvent.objects.create(transfer=transfer, file=None)
             request = make_transfer(user, kind=TransferKind.REQUEST, title=f'R{number}')

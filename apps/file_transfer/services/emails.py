@@ -21,6 +21,7 @@ from apps.core.datetime_format import format_utc
 from apps.core.services.email import send_email
 
 from ..models import FileTransferSettings, Transfer, TransferFile, TransferStatus
+from . import album_choices, album_cover
 from .naming import transfer_display_name, transfer_file_label
 
 
@@ -37,21 +38,41 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
         return
 
     names = [f.name for f in transfer.files.filter(uploaded=True)]
-    context = {
+    summary = album_choices.summary(transfer)
+    if summary:
+        # Neither the photos' names nor, as on its page, that there are other files.
+        template = 'album_sent'
+        subject = transfer.title or f'Photo album with {_photos(summary.photos)}'
+        context = {
+            'title': transfer.title,
+            'photos': summary.photos,
+            'cover_url': _cover_url(transfer) if album_cover.is_expected(transfer) else '',
+        }
+    else:
+        template = 'transfer_sent'
+        subject = _recipient_subject(transfer, names)
         # Every file, however many: this is the one email that doesn't cut the list.
-        'files': names,
-        'fallback_name': transfer_display_name(transfer),
+        context = {'files': names, 'fallback_name': transfer_display_name(transfer)}
+    context |= {
         'message': transfer.message,
         'link': transfer.absolute_download_url,
         'expires_at': format_utc(transfer.expires_at) + ' UTC' if transfer.expires_at else '',
     }
     send_email(
         to=recipient_email,
-        subject=_recipient_subject(transfer, names),
-        text_body=render_to_string('file_transfer/emails/transfer_sent.txt', context),
-        html_body=render_to_string('file_transfer/emails/transfer_sent.html', context),
+        subject=subject,
+        text_body=render_to_string(f'file_transfer/emails/{template}.txt', context),
+        html_body=render_to_string(f'file_transfer/emails/{template}.html', context),
         sender_name=transfer.owner.name if transfer.owner else '',
     )
+
+
+def _photos(count: int) -> str:
+    return f'{count} photo{"" if count == 1 else "s"}'
+
+
+def _cover_url(transfer: Transfer) -> str:
+    return f'{settings.BASE_URL}{reverse("t:album-cover", args=[transfer.slug])}'
 
 
 def _recipient_subject(transfer: Transfer, names: list[str]) -> str:
@@ -115,7 +136,7 @@ def send_download_notification(
         return
 
     if photo_count is not None:
-        what = f'{photo_count} photo{"" if photo_count == 1 else "s"}'
+        what = _photos(photo_count)
     elif file_id is None:
         what = '"all files"'
     else:

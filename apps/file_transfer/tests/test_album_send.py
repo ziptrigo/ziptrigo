@@ -518,7 +518,7 @@ class TestSending:
         _other_file(album_draft)
         response = _send(web, album_draft, album='1', album_quality='both')
         assert response.status_code == 422
-        assert 'untick Photo album' in response.content.decode()
+        assert 'send these files without an album' in response.content.decode()
         assert _fresh(album_draft).status == 'draft'
 
     def test_refused_while_switched_off(self, web, album_draft, albums_on):

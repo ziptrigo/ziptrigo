@@ -193,7 +193,7 @@ inv api generate [--bump patch|minor|major]   # docs/openapi.yml; bumps the vers
 inv api generate --check      # exit 1 if docs/openapi.yml is out of date; writes nothing
 inv qrcode links local <qr-id> | share local <qr-id> [--label ... --expires 2026-12-31 --to a@x --to b@y --message ...] | unshare local <qr-id> <link-id> [--yes]   # share links (issue #5)
 inv qrcode login local <email>                  # JWT CLIs over /api/qr/, /api/ft/, /api/receipts/, /api/s/, /api/todo/, /api/notes/, /api/time/
-inv filetransfer send local report.pdf --to a@example.com [--title "Q3 report"]
+inv filetransfer send local report.pdf --to a@example.com [--title "Q3 report"] [--album --low-res-only]   # --album: a photo album (issue #491)
 inv filetransfer request-create local ["Wedding photos"] [--message ... --anyone | --signed-in | --to a@x --to b@y --max-files N --max-gb N --expires 30|none|2026-12-31 --password]   # file requests (issue #306); the password via FILETRANSFER_LINK_PASSWORD or a hidden prompt
 inv filetransfer requests local [--filter active|ended|all] | request-get local <id> | request-edit local <id> [--title ... --to a@x --clear-max-files ...]
 inv filetransfer request-done local <id> | request-reopen local <id> | request-download local <id> --out ./photos [--force] | request-delete local <id> [--yes]
@@ -1720,7 +1720,7 @@ one place the name is made safe (it is free text): control and format characters
 **not used at all when it holds an `@`**, `via ZipTrigo` always added; `from_header` encodes a
 non-ASCII one (RFC 2047). No usable name (an anonymous sender, a blank name) is the plain sender.
 
-- **With it:** a transfer's recipient email, a file request invite, a shared QR code, W-9s shared with
+- **With it:** a transfer's recipient email (a photo album's too), a file request invite, a shared QR code, W-9s shared with
   accounting, a W-9 request to a vendor, the "use my apps" invitation. A new email of this kind passes it.
 - **Without it:** everything an account gets about itself, sign-in and verification codes (the W-9 share's
   code too) and security notices.
@@ -2243,7 +2243,7 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     listed: the dashboard lists none of the first two, and shows the last in its Ended tab, which the export leaves out as never sent), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
     invitees, and the uploaded files with `uploader_name` and `uploader_email` as the dashboard row shows them, **never `uploader_ip` or the
     browser token**) and `downloads` (the download log of every transfer and request, **all of it**, not the 20 the row shows: `transfer_id`,
-    `file_id`, `file_name`, `kind` (`file`, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed (`SET_NULL`), which the row can't tell apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
+    `file_id`, `file_name`, `kind` (`file`, `photos_zip` for some of an album's photos, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed (`SET_NULL`), which the row can't tell apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
     the dialog never lists this app under "Also download files", and the README's held-back list says the files are deleted when a transfer ends
     and to use the dashboard while it is available. Held back: abuse reports and reporters, the sender block list (staff only), IPs, password
     hashes, storage keys and checksums, the anonymous-sending bookkeeping (draft token, sender IP, cookie id, manage token). **The account
@@ -3887,8 +3887,8 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
   `apps/core/tests/test_sniff.py`, `tests_e2e/test_file_preview.py` (hint, keys, Markdown, downsized sample, "Preparing preview...", PDF pages,
   View full + one download in the database, the no-CORS fallback), AI cases FT-64, FT-65, FT-67 to FT-69 and ADM-64 (step 7).
 
-**Photo albums** (issue #491; **PR 4 of 5: downloads**, `FileTransferSettings.albums_enabled` is **off** until PR 5: the email, the API and the
-Privacy Policy don't know albums yet). A send (signed in only; never anonymous, never a file request) can be a photo album: `services.album` (its docstring is the
+**Photo albums** (issue #491; `FileTransferSettings.albums_enabled`, **off by default**: staff switch it on in the admin, and albums already sent
+keep working when it is off). A send (signed in only; never anonymous, never a file request) can be a photo album: `services.album` (its docstring is the
 long version), `services/album_render.py`, `models/album_photo.py`, migration `0014`.
 - *Data.* `Transfer.is_album` (set on the **draft** with `album.set_album`, refused while the setting is off, once sent, anonymous or a
   request), `album_quality` (`both` | `low`), `album_sort` (`taken` | `name` | `manual`), `cover_file`, `derived_bytes`;
@@ -3973,9 +3973,17 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   the original counts as a download **when it is fetched**, so the phone is asked first whether it takes such a file, only one is fetched at a time and the
   last one is kept. A share sheet needs a recent tap, so a slow photo shows "Ready: save to Photos".
 - *Alpine calls a value that is a function* (`x-show="job.again"` ran it): write `!!job.again`.
-- *Still to come:* the email cover, API and CLI, data export, Costs wording, Privacy Policy and website, then switching it on, in PR 5.
+- *Email* (`services/album_cover.py`, `emails/album_sent.{txt,html}`): recipients get the cover, the title, the number of photos and "View the album"; no file is
+  named, in the subject either (`Photo album with N photos` without a title). The picture is `/t/<slug>/cover.jpg`, a JPEG (some mail apps show no WebP) made from
+  the cover's low-res copy **when it is asked for**, since a send doesn't wait for the photos; the first ready photo stands in for a cover still being
+  prepared. It is cached for 5 minutes by photo, after the checks. **An album with a password has no cover, whoever asks.** `FT_ALBUM_COVER_IP`.
+- *API* (OpenAPI 3.13.0): `POST /transfers/{id}/send` takes `album`, `album_quality`, `album_sort` (`taken` | `name`: an order by hand is only made on the
+  website) and `cover_file_id`, applied through the send page's services in one transaction with the send, so a refusal leaves the draft as it was; `album` left
+  out keeps what the draft is. A transfer reads back `album` (null for any other). CLI: `send --album [--low-res-only]`.
+- *Data export*: a transfer's `album`, each file's `photo` (what was read from it) and `photos_zip` downloads with their `photo_count`. The Costs page mentions
+  the copies only while albums are on.
 - Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`), `test_album_send.py`, `test_album_page.py`,
-  `test_album_downloads.py`, the Playwright `tests_e2e/test_photo_album_{send,view,downloads}.py`; AI cases ADM-86, FT-77, FT-79 and FT-80.
+  `test_album_downloads.py`, `test_album_finish.py` (email, API, export, costs), the Playwright `tests_e2e/test_photo_album_{send,view,downloads}.py`; AI cases ADM-86, FT-77, FT-79, FT-80 and MAIL-42.
 
 **Recipients are optional** (issue #310) for the logged-in send flow: the web form (`Recipients (optional)`, not `required`), `SendOptions.recipients`
 (default empty; `validate_send_options` no longer refuses an empty list), `POST /api/ft/transfers/{id}/send` (`recipients` defaults to `[]`,
@@ -4024,7 +4032,7 @@ password gate **File request**, never "Untitled request". **Emails**: bodies nam
 first file's name (`<name> and N more files`), so for a send with a title the subject is the sender's free text; both bodies
 therefore start "Sent to you by someone using ZipTrigo." (so the subject can't read as a notice from the service), don't repeat
 the title and list every uploaded file (no `MAX_LISTED_FILES` cut; bullets in monospace in the HTML, the font set once on the
-list to keep a long one small). **The other
+list to keep a long one small). A photo album has an email of its own, which does show the title and names no file ("Photo albums" > *Email*). **The other
 emails of a send keep naming the first file in their subjects** (`transfer_file_label`), never the title, **except the
 expiry reminder** (`send_expires_soon_notification`, sends and requests; it only goes to the owner, who typed the title): its
 subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is about to expire` without one (no file name either), and

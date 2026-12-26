@@ -10,6 +10,8 @@ from apps.core import account_export_schema as s
 from apps.core.account_export_values import iso
 
 from ..models import (
+    AlbumQuality,
+    AlbumSort,
     DownloadEvent,
     FileTransferSettings,
     RequestInvite,
@@ -33,6 +35,8 @@ _ABANDONED = Q(status=TransferStatus.DELETED, completed_at__isnull=True)
 #: `DownloadEvent.kind`: a download with a file, or one with none (see `DOWNLOAD_SCHEMA`).
 DOWNLOAD_FILE = 'file'
 DOWNLOAD_ZIP_OR_REMOVED = 'zip_or_removed_file'
+#: A zip of some of a photo album's photos (`DownloadEvent.photo_count`).
+DOWNLOAD_PHOTOS = 'photos_zip'
 
 
 def _choices(enum) -> list[str]:
@@ -69,12 +73,41 @@ def _name_of(transfer: Transfer, files: list[TransferFile]) -> str:
     return files[0].name if files else 'Untitled transfer'
 
 
+def _album(transfer: Transfer) -> dict | None:
+    if not transfer.is_album:
+        return None
+    return {
+        'quality': transfer.album_quality,
+        'sort': transfer.album_sort,
+        'cover_file_id': str(transfer.cover_file_id) if transfer.cover_file_id else None,
+        'copies_bytes': transfer.derived_bytes,
+    }
+
+
+def _photo(file: TransferFile) -> dict | None:
+    """What was read from a photo of an album; `None` for any other file."""
+    photo = getattr(file, 'album_photo', None)
+    if photo is None:
+        return None
+    return {
+        'width': photo.width,
+        'height': photo.height,
+        'taken_at': photo.taken_at or None,
+        'has_location': photo.has_location,
+        **{name: photo.info.get(name) for name in _PHOTO_INFO},
+    }
+
+
 def _transfers(context: registry.ExportContext) -> Iterator[registry.Record]:
     queryset = _owned(context.user, TransferKind.SEND).prefetch_related(
         Prefetch(
             'files',
-            queryset=TransferFile.objects.filter(uploaded=True).only(
-                'id', 'transfer', 'name', 'size', 'created_at', 'uploaded_at'
+            queryset=TransferFile.objects.filter(uploaded=True)
+            .select_related('album_photo')
+            .only(
+                *('id', 'transfer', 'name', 'size', 'created_at', 'uploaded_at'),
+                *(f'album_photo__{name}' for name in ('width', 'height', 'taken_at', 'info')),
+                'album_photo__has_location',
             ),
         ),
         Prefetch(
@@ -105,9 +138,11 @@ def _transfers(context: registry.ExportContext) -> Iterator[registry.Record]:
                     'name': file.name,
                     'size': file.size,
                     'uploaded_at': iso(file.uploaded_at),
+                    'photo': _photo(file),
                 }
                 for file in files
             ],
+            'album': _album(transfer),
             'expires_at': iso(transfer.expires_at),
             'max_downloads': transfer.max_downloads,
             'downloads_remaining': (
@@ -238,7 +273,7 @@ def _downloads(context: registry.ExportContext) -> Iterator[registry.Record]:
         .exclude(Q(transfer__status=TransferStatus.DELETED, transfer__completed_at__isnull=True))
         .select_related('file')
         # Never the `ip` column: nothing here reads it.
-        .only('transfer', 'created_at', 'file', 'file__name')
+        .only('transfer', 'created_at', 'photo_count', 'file', 'file__name')
         .order_by('created_at', 'pk')
     )
     for event in queryset.iterator(chunk_size=1000):
@@ -248,7 +283,12 @@ def _downloads(context: registry.ExportContext) -> Iterator[registry.Record]:
             'file_name': event.file.name if event.file_id and event.file else None,
             # The log keeps a null file for "Download all" and also for a file removed since
             # (`SET_NULL`), and the row can't tell them apart: say only what is known.
-            'kind': DOWNLOAD_FILE if event.file_id else DOWNLOAD_ZIP_OR_REMOVED,
+            'kind': DOWNLOAD_FILE
+            if event.file_id
+            else DOWNLOAD_PHOTOS
+            if event.photo_count
+            else DOWNLOAD_ZIP_OR_REMOVED,
+            'photo_count': event.photo_count,
             'created_at': iso(event.created_at),
         }
 
@@ -262,6 +302,49 @@ _FLAGS = {
 }
 
 _RECIPIENT = s.obj({'id': s.uuid(), 'email': s.string(), 'last_sent_at': s.datetime(nullable=True)})
+
+#: What is kept of a photo's camera details (`AlbumPhoto.info`), all optional.
+_PHOTO_INFO = {
+    'camera': s.string(nullable=True),
+    'lens': s.string(nullable=True),
+    'exposure_time': s.string(nullable=True, description='In seconds, such as 1/500.'),
+    'f_number': s.number(nullable=True),
+    'iso': s.integer(nullable=True),
+    'focal_length': s.number(nullable=True, description='In millimetres.'),
+    'focal_length_35mm': s.integer(nullable=True),
+}
+
+_PHOTO = s.obj(
+    {
+        'width': s.integer(description='In pixels; 0 when the photo could not be read.'),
+        'height': s.integer(),
+        'taken_at': s.string(
+            nullable=True, description="By the camera's own clock, which has no time zone."
+        ),
+        'has_location': s.boolean(
+            description='Whether the file says where it was taken. The place is not kept.'
+        ),
+        **_PHOTO_INFO,
+    },
+    nullable=True,
+    description='What was read from a photo of an album; null for any other file.',
+)
+
+_ALBUM = s.obj(
+    {
+        'quality': s.string(
+            enum=_choices(AlbumQuality), description='What recipients can download.'
+        ),
+        'sort': s.string(enum=_choices(AlbumSort)),
+        'cover_file_id': s.uuid(nullable=True, description='Null: the first photo.'),
+        'copies_bytes': s.integer(
+            description="The size of the photos' thumbnails and low-res copies, billed with "
+            'size_bytes; 0 once the transfer ended.'
+        ),
+    },
+    nullable=True,
+    description='Null unless it was sent as a photo album.',
+)
 
 TRANSFER_SCHEMA = s.obj(
     {
@@ -278,10 +361,12 @@ TRANSFER_SCHEMA = s.obj(
                     'name': s.string(),
                     'size': s.integer(),
                     'uploaded_at': s.datetime(nullable=True),
+                    'photo': _PHOTO,
                 }
             ),
             description='The files it holds. Only their details: the files are not exported.',
         ),
+        'album': _ALBUM,
         'expires_at': s.datetime(nullable=True),
         'max_downloads': s.integer(nullable=True),
         'downloads_remaining': s.integer(nullable=True),
@@ -357,16 +442,20 @@ DOWNLOAD_SCHEMA = s.obj(
         'transfer_id': s.uuid(
             description='A transfer or a request (transfers.json, requests.json).'
         ),
-        'file_id': s.uuid(nullable=True, description='Null when kind is zip_or_removed_file.'),
+        'file_id': s.uuid(nullable=True, description='Null unless kind is file.'),
         'file_name': s.string(
             nullable=True,
-            description='The name of the file; null when kind is zip_or_removed_file.',
+            description='The name of the file; null unless kind is file.',
         ),
         'kind': s.string(
-            enum=[DOWNLOAD_FILE, DOWNLOAD_ZIP_OR_REMOVED],
-            description='"file": one file was downloaded. "zip_or_removed_file": the log has no '
+            enum=[DOWNLOAD_FILE, DOWNLOAD_PHOTOS, DOWNLOAD_ZIP_OR_REMOVED],
+            description='"file": one file was downloaded. "photos_zip": a zip of photos chosen from '
+            'an album. "zip_or_removed_file": the log has no '
             'file for it, which is either "Download all" (every file as one zip) or a file the '
             'owner removed from a request afterwards: the log cannot tell them apart.',
+        ),
+        'photo_count': s.integer(
+            nullable=True, description='How many photos, when kind is photos_zip.'
         ),
         'created_at': s.datetime(),
     }

@@ -83,8 +83,8 @@ APPS: tuple[WebApp, ...] = (
                 text='Share an upload link with anyone, only signed-in people or specific addresses, with limits on size and count.',
             ),
             Feature(
-                title='Download all as a zip',
-                text='One click packs every file of a transfer into a single zip.',
+                title='Photo albums',
+                text='Send photos as an album: recipients browse them full screen, pick the ones they want and download them in low or high res.',
             ),
             Feature(
                 title='A log of every download',
@@ -114,6 +114,13 @@ APPS: tuple[WebApp, ...] = (
                 width=680,
                 height=644,
                 caption='What the recipient sees: previews, one-click downloads and a single zip of everything.',
+            ),
+            Screenshot(
+                src='web/screenshots/file-transfer/album.webp',
+                alt='A photo album titled A week in the Algarve, with a large cover, 18 photos in a grid, and buttons to select photos and download them all.',
+                width=1280,
+                height=860,
+                caption='A photo album: browse full screen, pick photos and download them in low or high res.',
             ),
         ),
     ),

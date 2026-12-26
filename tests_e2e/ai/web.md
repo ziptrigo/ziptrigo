@@ -59,7 +59,7 @@ Eight apps, in this order, each with a page `/apps/<slug>`:
 |---|---|---|
 | 1 | Open `/apps/<slug>`. | HTTP 200. Tab title `<App name> · ZipTrigo`. A `← All apps` link, the app's icon and name as H1, a bold tagline, an introduction, **Create a free account** and **Open <App name>**, and on the right a card `Good for` with three items. |
 | 2 | Look at `What it does`. | A grid of feature cards (4 to 6), each with a title and a sentence. |
-| 3 | Look at `See it in action`. | Two screenshots, each in a card with a caption below, centred, none wider than the page; they load when scrolled to (lazy) and keep their space (the page doesn't jump). |
+| 3 | Look at `See it in action`. | Two screenshots (three for File Transfer), each in a card with a caption below, centred, none wider than the page; they load when scrolled to (lazy) and keep their space (the page doesn't jump). |
 | 4 | Look at `What it costs`. | A `Free` list and, except for **QR Codes** and **World Time**, a `Uses credits` list next to it; on those two the free list takes the full card. The line `Prices are shown before anything is charged...`. No credit amounts as numbers. |
 | 5 | Look at `More in the same account`. | Four app cards: the four apps that follow this one in the table, wrapping round (W-9 Tracker shows File Transfer, Notes, To-do, Receipts). |
 | 6 | Click **All apps**. | `/#apps` on the home page. Click **Open <App name>**: the app's address from the table (a visitor is sent to the login page with `next`). |

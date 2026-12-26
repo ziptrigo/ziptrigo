@@ -35,10 +35,12 @@ from .storage import S3Storage, get_storage
 
 NOT_TICKED_MESSAGE = 'Tick Photo album first.'
 NOT_A_PHOTO_MESSAGE = 'Choose a photo of this album.'
-OFF_SEND_MESSAGE = 'Photo albums are not available. Reload the page to send without one.'
+OFF_SEND_MESSAGE = (
+    'Photo albums are not available. Send this without one (on the website, reload the page first).'
+)
 CHANGED_MESSAGE = 'The photo album choices changed in another tab. Reload the page and try again.'
 NO_PHOTOS_MESSAGE = (
-    'There are no photos in this album. Add some, or untick Photo album to send these files.'
+    'There are no photos in this album. Add some, or send these files without an album.'
 )
 NOTHING_TO_LIMIT_MESSAGE = (
     'This album is low res only. Nothing in it counts as a download, so there is nothing to limit.'

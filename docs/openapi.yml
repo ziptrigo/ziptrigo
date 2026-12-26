@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.12.0
+  version: 3.13.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -11302,6 +11302,53 @@ components:
       - last_sent_at
       title: RecipientSchema
       type: object
+    TransferAlbumSchema:
+      description: 'A transfer sent as a photo album (issue #491): recipients browse its photos instead of a list
+
+        of files.'
+      properties:
+        quality:
+          description: 'What recipients can download: `both` (low res and the originals) or `low`. In a `low` one nothing counts as a download, and files that are not photos can''t be had.'
+          enum:
+          - both
+          - low
+          title: Quality
+          type: string
+        sort:
+          description: 'The order of the photos: date taken, file name, or one the sender arranged on the website.'
+          enum:
+          - taken
+          - name
+          - manual
+          title: Sort
+          type: string
+        cover_file_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          description: 'The photo chosen as the cover; null: the first.'
+          title: Cover File Id
+        photos:
+          title: Photos
+          type: integer
+        other_files:
+          description: 'Files that are not photos. The album does not show them: recipients get them only in the zip of all the originals, so not at all when `quality` is `low`.'
+          title: Other Files
+          type: integer
+        copies_bytes:
+          description: The size of the photos' thumbnails and low-res copies so far, billed with `size_bytes`.
+          title: Copies Bytes
+          type: integer
+      required:
+      - quality
+      - sort
+      - cover_file_id
+      - photos
+      - other_files
+      - copies_bytes
+      title: TransferAlbumSchema
+      type: object
     TransferFileSchema:
       description: 'One file on a transfer -- enough for a client (the CLI''s `send --draft-id` resume, or
 
@@ -11406,6 +11453,11 @@ components:
             type: string
           - type: 'null'
           title: Created At
+        album:
+          anyOf:
+          - $ref: '#/components/schemas/TransferAlbumSchema'
+          - type: 'null'
+          description: Null unless it is a photo album.
       required:
       - id
       - status
@@ -11424,6 +11476,7 @@ components:
       - credits_charged
       - download_url
       - created_at
+      - album
       title: TransferSchema
       type: object
     TransferListSchema:
@@ -11514,7 +11567,25 @@ components:
 
         `title` is optional (issue #318): up to 100 characters, shown on the download page and in the
 
-        dashboard (`display_name` is the title, else the first file''s name). Never in an email subject.'
+        dashboard (`display_name` is the title, else the first file''s name). It is the subject of the
+
+        recipients'' email.
+
+
+        `album: true` sends it as a photo album, which needs at least one photo (JPEG, PNG, WebP, GIF
+
+        or HEIC); the other `album_*` fields and `cover_file_id` go with it. The photos are prepared
+
+        after sending, so the album may show some a little later. In an album with
+
+        `album_quality: "low"` nothing counts as a download, so `max_downloads` is not kept, and
+
+        recipients can''t get the files that are not photos.
+
+
+        An album field left out or null keeps what the draft has: what was chosen on the website, else
+
+        the default.'
       properties:
         recipients:
           default: []
@@ -11555,6 +11626,37 @@ components:
           default: true
           title: Notify On Download
           type: boolean
+        album:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: 'Whether to send it as a photo album. Left out: as the draft is, which is not an album unless that was chosen on the website.'
+          title: Album
+        album_quality:
+          anyOf:
+          - enum:
+            - both
+            - low
+            type: string
+          - type: 'null'
+          description: 'What recipients can download: `both` (low res and the originals; the default) or `low`.'
+          title: Album Quality
+        album_sort:
+          anyOf:
+          - enum:
+            - taken
+            - name
+            type: string
+          - type: 'null'
+          description: 'The order of the photos: date taken (the default) or file name.'
+          title: Album Sort
+        cover_file_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          description: The photo to use as the cover. The default is the first one.
+          title: Cover File Id
       title: FinalizeTransferSchema
       type: object
     AddRecipientsSchema:

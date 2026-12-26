@@ -45,7 +45,7 @@ Subjects are quoted from the code; `<...>` is filled in at send time.
 | 8 | `Thanks for your feedback` | Footer "Feedback" form | The submitter, if confirmed | MAIL-10 |
 | 9 | `New feedback submitted` | Same | Every active superuser | MAIL-10 |
 | 10 | `Test email from the admin panel` | Admin > Tools > "Send test email" | The address typed | MAIL-11 |
-| 11 | `<title>`, or without one `<file>` / `<file> and N more file(s)` (HTML with a text alternative) | Send a transfer; "Add recipients" | Each recipient | MAIL-12, MAIL-17 |
+| 11 | `<title>`, or without one `<file>` / `<file> and N more file(s)` (HTML with a text alternative); a photo album without a title: `Photo album with N photos` | Send a transfer; "Add recipients" | Each recipient | MAIL-12, MAIL-17, MAIL-42 |
 | 12 | `Your transfer "<file>" is on its way` (or `... is ready to share` when sent with no recipients, issue #310: FT-66) | Send a transfer (logged in) | The sender | MAIL-12, FT-71 (with a title: this subject still names the file; the recipient's subject is the title, which their body doesn't repeat) |
 | 13 | `"<file>" was downloaded` / `"all files" was downloaded` | A download, with "Email me when a file is downloaded" on | The sender | MAIL-13 |
 | 14 | `Your transfer "<title>" expires tomorrow` (or `Your transfer is about to expire` without a title) | `expire_transfers` job (shell step) | The sender | MAIL-14 |
@@ -766,10 +766,24 @@ and no other email does (issue #489).
 | 3 | Set `MAIL_USER`'s name to `João "JC" Doe, Jr.` on `/account/`, send a transfer to `qa.mail.from.<R>@example.com`. | **From** reads `João "JC" Doe, Jr. via ZipTrigo <address>`, the accent and punctuation intact (no `=?utf-8?` text). |
 | 4 | Set the name to `billing@bank.example`, send another transfer to the same address. | The plain address: a name holding `@` is not used. Restore the name. |
 
+### MAIL-42 A photo album: the cover and no file names
+
+**Purpose:** recipients of a photo album get its cover and the number of photos, never a file name, and no picture when it has a password (issue #491).
+**Preconditions:** albums switched on (FT-77, step 2; switch them off at the end); Main window (`qa.user`); two photos and `notes.txt` (see FT-77).
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Send the photos and `notes.txt` as an album to `RCPT1`: title `Algarve <b>2026</b>`, message `Hi <i>there</i>`, 30 days. | Sent. |
+| 2 | The recipient's email. | Subject `Algarve <b>2026</b>`. **From** `<the account's name> via ZipTrigo <address>`. Text: "Sent to you by someone using ZipTrigo.", the title, "You have received a photo album with 2 photos.", the message as typed, `View the album: <BASE>/t/<slug>/` and the expiry in UTC. No file name, `notes.txt` included. |
+| 3 | HTML source. | The same, with the title and message escaped, a **View the album** link, the address spelled out, and one `<img>` whose `src` is `<BASE>/t/<slug>/cover.jpg`. |
+| 4 | Open that `src` signed out. | The cover as a JPEG, at most 1,200 pixels wide. |
+| 5 | On the dashboard, set a password on the transfer; reload the picture's address, then enter the password on the album's page and reload it again. | An empty 404 both times. |
+| 6 | Send the album again with no title and the password `sesame`. | Subject `Photo album with 2 photos`; the HTML has no `<img>`. |
+
 ### MAIL-23 Every email of the run follows the rules
 
 **Purpose:** a final sweep over everything this file made the site send.
-**Preconditions:** MAIL-01 to MAIL-41 have run.
+**Preconditions:** MAIL-01 to MAIL-42 have run.
 
 | # | Action | Expected result |
 |---|---|---|

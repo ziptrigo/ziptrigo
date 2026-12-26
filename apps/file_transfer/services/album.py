@@ -93,7 +93,7 @@ PRIORITY = -10
 
 CONTENT_TYPE = 'image/webp'
 #: The most a copy may weigh: a sanity bound on the child's untrusted answer.
-_MAX_LOW_BYTES = 20 * 1024 * 1024
+MAX_LOW_BYTES = 20 * 1024 * 1024
 _MAX_THUMB_BYTES = 5 * 1024 * 1024
 
 #: The statuses of a transfer whose copies are still made: its draft, and while it can be used.
@@ -571,7 +571,7 @@ def _checked(result: dict) -> RenderedPhoto:
     bounded, the copies must be WebP and the text goes through the child's own cleaning again."""
     width, height = result['width'], result['height']
     valid = width > 0 and height > 0 and width * height <= album_render.MAX_IMAGE_PIXELS
-    for key, limit in (('low', _MAX_LOW_BYTES), ('thumb', _MAX_THUMB_BYTES)):
+    for key, limit in (('low', MAX_LOW_BYTES), ('thumb', _MAX_THUMB_BYTES)):
         body = result[key]
         valid = valid and len(body) <= limit and body[:4] == b'RIFF' and body[8:12] == b'WEBP'
     if not valid:

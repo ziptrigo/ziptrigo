@@ -1,0 +1,12 @@
+{% autoescape off %}Sent to you by someone using ZipTrigo.
+
+{% if title %}{{ title }}
+
+{% endif %}You have received a photo album with {{ photos }} photo{{ photos|pluralize }}.
+
+{% if message %}{{ message }}
+
+{% endif %}View the album: {{ link }}
+{% if expires_at %}
+This link expires on {{ expires_at }}.
+{% endif %}{% endautoescape %}
