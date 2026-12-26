@@ -1,7 +1,8 @@
 /**
  * The photo album page (issue #491, `album.html`): the grid, its order, and the photos still being
  * prepared, which are asked for again (`album/`, JSON) less and less often until they are done. The
- * full-screen viewer is `album_viewer.js`; both make up the one Alpine component `photoAlbum`.
+ * full-screen viewer is `album_viewer.js` and downloading `album_downloads.js`; together they make up the
+ * one Alpine component `photoAlbum`.
  *
  * File names and camera texts come from strangers: the template only binds them as text and
  * attributes, and an image's address is built from the photo's id.
@@ -27,6 +28,9 @@ document.addEventListener('alpine:init', function () {
             photos: data.photos,
             cover: data.cover,
             notice: '',
+            originals: data.originals,
+            otherFiles: data.other_files,
+            everythingBytes: data.everything_bytes,
 
             init() {
                 // Not the page's address: a wrong password is answered at another one.
@@ -45,6 +49,7 @@ document.addEventListener('alpine:init', function () {
                     this.photos.filter((p) => p.lost).forEach((p) => this.thumbAgain(p));
                 });
                 this.poll();
+                this.startDownloads(base, this.$root.dataset.csrf);
                 this.startViewer(base, this.$root.dataset.photo);
             },
 
@@ -123,6 +128,6 @@ document.addEventListener('alpine:init', function () {
                 this.poll();
             },
         };
-        return Object.assign(page, window.albumViewer());
+        return Object.assign(page, window.albumViewer(), window.albumDownloads());
     });
 });

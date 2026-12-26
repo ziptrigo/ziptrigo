@@ -15,7 +15,13 @@ pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
 # Literal on purpose: this pins the wire value, so changing the constant in the middleware fails here.
 VALUE = 'noindex, nofollow'
-CONVERTERS = {'slug': 'nope', 'file_id': uuid.UUID(int=1), 'token': 'x', 'page': 1}
+CONVERTERS = {
+    'slug': 'nope',
+    'file_id': uuid.UUID(int=1),
+    'zip_id': uuid.UUID(int=2),
+    'token': 'x',
+    'page': 1,
+}
 
 
 def _route_args(pattern):

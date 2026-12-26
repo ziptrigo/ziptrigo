@@ -47,7 +47,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
 - **photo albums** on the send page: the suggestion, the warnings, order, cover, what recipients can download, sending and the
   dashboard row (issue #491: FT-77; switched off by default);
 - **many files at once**: three upload at a time and Send asks about unfinished ones (FT-78);
-- **the photo album page**: the grid, full screen, photo info, slideshow, photo links and the password (FT-79);
+- **the photo album page**: the grid, full screen, photo info, slideshow, photo links and the password (FT-79), selecting and downloading (FT-80);
 - access control (logged out, another user's transfer), phone width and dark mode.
 
 Out of scope here (see the end of the file): rate limits, the admin moderation tools (takedown,
@@ -1507,8 +1507,8 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 
 ### FT-79 The photo album page
 
-**Purpose:** recipients browse an album's photos, full screen too, and see nothing before the password (issue #491). The page has no
-downloads yet.
+**Purpose:** recipients browse an album's photos, full screen too, and see nothing before the password (issue #491). Downloading is
+FT-80.
 **Preconditions:** albums switched on (FT-77, step 2; switch them off at the end). Session B sends an album titled `Algarve` with four photos of
 different shapes, one of them from a phone or camera, plus `notes.txt`; and a second one with the password `sesame` and **no title**. A signed-out
 window for the recipient; a real phone, or DevTools' phone mode, for step 8.
@@ -1526,6 +1526,25 @@ window for the recipient; a real phone, or DevTools' phone mode, for step 8.
 | 9 | Open the second link; view the page's source. | "Photo album", "This photo album is password protected. Enter the password to see the photos." No photo, no file name, no number of photos, in the page or its source. |
 | 10 | Add `?photo=<a file id from the album>` to that link (from Session B's own view of it), enter a wrong password, then `sesame`. | "Incorrect password.", then the album opens on that photo. |
 | 11 | Session B: click **View page** on the dashboard row of the second album. | The banner "This is the page your recipients see.", no password asked, no **Report this transfer**. |
+
+### FT-80 Downloading from a photo album
+
+**Purpose:** recipients take one photo, some or all, in low or high res; only high res counts, and "low res only" is kept to (issue #491).
+**Preconditions:** albums switched on; Session B (`qa.user`) sends an album titled `Algarve` with four photos and `notes.txt`, max downloads 3, "notify me"
+ticked, and a second one with **Low res only**. A signed-out window; a real phone for step 8.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Signed out: open the first link, tick the first photo's box, then Shift-click the third's. | Three selected; a bar at the bottom: "3 selected", **Clear**, **Low res** and **High res** with their sizes. With photos selected, clicking a photo selects it instead of opening it. |
+| 2 | Click **Low res**, then **Download** in the bar. | "Preparing 3 photos..." then "Your zip is ready: 3 photos, ...". `algarve-low-res.zip` holds three `.webp` files, uncompressed. The bar goes. |
+| 3 | Select two photos, **High res**, **Download**. | `algarve-high-res.zip` with the two original files. |
+| 4 | Click **Download all**. | A menu: **Low res** with its size, and **High res** with "The original files. Includes 1 other file.". High res gives a zip with the four photos and `Other files/notes.txt`. |
+| 5 | Open a photo and click the download button, **Low res**. | The photo as `.webp`, with no zip. |
+| 6 | Session B: `/transfer/`, **Manage** on the row; `/__e2e__/mail/?to=qa.user@example.com`. | Downloads: 2 of 3. The log lists "2 photos (zip)" and "All files (zip)"; nothing for low res. Two emails: "2 photos were downloaded" and ""all files" was downloaded". |
+| 7 | Signed out: download one photo in high res, then reload. | It downloads; the page is then "no longer available", as the limit is reached. |
+| 8 | On the phone, open a photo of the second album (its link), the download button, **Save to Photos**. | The share sheet opens with the photo, at once or after "Ready: save to Photos", and Photos takes it. |
+| 9 | Second link on a computer. | "The sender shares these photos in low res only."; **Download all** with one size, no **High res** anywhere and no word of other files. |
+| 10 | For the second album, open `/t/<slug>/zip/` and `/t/<slug>/files/<a photo's id>/`, signed out and as Session B. | "No longer available" each time: no original, for the sender neither. |
 
 ## Out of scope
 

@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from ..models import (
     ENDED_STATUSES,
+    AlbumZip,
     PreviewStatus,
     Transfer,
     TransferFile,
@@ -42,7 +43,7 @@ def delete_transfer_files(transfer: Transfer, *, storage: S3Storage | None = Non
 
     A photo album's copies (`services.album`, `transfers/<id>/album/...`) go the same way: their
     rows are reset and `derived_bytes` is 0, under the transfer's row lock, so a build finishing now
-    records nothing.
+    records nothing. The zips made of its photos (`services.album_zip`) are forgotten too.
     """
     storage = storage or get_storage()
     storage.delete_prefix(transfer_prefix(transfer.id))
@@ -53,6 +54,7 @@ def delete_transfer_files(transfer: Transfer, *, storage: S3Storage | None = Non
     with transaction.atomic():
         album.lock_transfer(transfer.pk)
         album.reset_photos(transfer.pk)
+        AlbumZip.objects.filter(transfer=transfer).delete()
         Transfer.objects.filter(pk=transfer.pk).update(
             files_deleted_at=now, zip_status=ZipStatus.NONE, zip_key='', derived_bytes=0
         )

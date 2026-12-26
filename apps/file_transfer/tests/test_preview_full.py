@@ -94,7 +94,7 @@ class TestViewFullCountsAsADownload:
         with django_capture_on_commit_callbacks(execute=True):
             client.get(_full(draft_transfer, file))
 
-        assert queued == [(str(draft_transfer.id), str(file.id))]
+        assert queued == [(str(draft_transfer.id), str(file.id), None)]
 
     def test_a_pdf_is_served_inline_as_a_pdf(self, client, draft_transfer, fake_storage):
         file = _add(draft_transfer, fake_storage, 'doc.pdf', PDF)

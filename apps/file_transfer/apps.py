@@ -133,6 +133,18 @@ class FileTransferConfig(AppConfig):
         )
         register_job(
             JobSpec(
+                name='file_transfer.purge_album_zips',
+                func=jobs.purge_album_zips,
+                description=(
+                    "Removes the zips of a photo album's photos that nobody has used for 24 "
+                    'hours; they are made again when someone asks for the same photos.'
+                ),
+                interval=timedelta(hours=1),
+                lease=timedelta(minutes=30),
+            )
+        )
+        register_job(
+            JobSpec(
                 name='file_transfer.send_request_notices',
                 func=jobs.send_request_notices,
                 description=(

@@ -25,7 +25,7 @@ from apps.core.services.qr_image import render_png
 from .. import services
 from ..forms import AbuseReportForm, DownloadPasswordForm
 from ..models import PreviewStatus, Transfer, TransferFile, ZipStatus
-from ..services import album_page, preview, renditions
+from ..services import album, album_choices, album_page, preview, renditions
 from ..services.request_access import Access, check_access, is_owner
 from ..services.storage import get_storage
 from ..services.zip import ensure_zip_build_started
@@ -288,6 +288,12 @@ def download_file(request: PublicHttpRequest, slug: str, file_id: str) -> HttpRe
         return transfer
 
     file = get_object_or_404(TransferFile, id=file_id, transfer=transfer, uploaded=True)
+    if transfer.is_album and not (
+        album_choices.allows_originals(transfer) and album.is_photo(file)
+    ):
+        # No originals from a low-res-only album (issue #491), and a file the page doesn't show
+        # comes only with the zip of everything.
+        return _unavailable(request)
     owner = owner_viewing(request, transfer)
     if not owner and services.consume_counted(request.session, transfer.id, file.id):
         # "View full" already counted this file in this session (the browser had no copy to save,
@@ -510,6 +516,8 @@ def zip_status(request: PublicHttpRequest, slug: str) -> HttpResponse:
     transfer = _password_gated_transfer(request, slug)
     if isinstance(transfer, HttpResponse):
         return transfer
+    if not album_choices.allows_originals(transfer):
+        return _unavailable(request)
 
     if transfer.zip_status in (ZipStatus.NONE, ZipStatus.FAILED):
         ensure_zip_build_started(transfer)
@@ -543,6 +551,8 @@ def download_zip(request: PublicHttpRequest, slug: str) -> HttpResponse:
     transfer = _password_gated_transfer(request, slug)
     if isinstance(transfer, HttpResponse):
         return transfer
+    if not album_choices.allows_originals(transfer):
+        return _unavailable(request)
 
     if transfer.zip_status != ZipStatus.READY:
         return redirect(reverse('t:download', args=[slug]))

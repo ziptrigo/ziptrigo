@@ -12,7 +12,8 @@ from django.utils import timezone
 
 from apps.core.services.storage import INLINE_CONTENT_TYPES
 
-from ..models import DownloadEvent, Transfer, TransferFile, TransferStatus, ZipStatus
+from ..models import AlbumZip, DownloadEvent, Transfer, TransferFile, TransferStatus, ZipStatus
+from . import album_choices, album_zip
 from .emails import send_download_notification
 from .lifecycle import end_transfer
 from .password import verify_password
@@ -166,6 +167,7 @@ def record_download(
     storage: S3Storage | None = None,
     inline: bool = False,
     count: bool = True,
+    photos_zip: AlbumZip | None = None,
 ) -> str:
     """Record a download of `file` and return a short-lived presigned URL for it (`inline`: one
     that shows the file, see `download_url`, for "View full" -- which counts exactly as this).
@@ -179,6 +181,10 @@ def record_download(
     `count=False` (issue #437: the sender looking at their own recipients' page) makes every check
     below, under the same lock, but creates no `DownloadEvent`, queues no notification and never
     ends the transfer: nothing is used up and nobody is told. It still hands back the URL.
+
+    `photos_zip` (with `file=None`) is a zip of some of an album's originals (issue #491), counted as
+    one download whatever is in it. **No original of a low-res-only album is ever handed out**, to
+    its sender neither.
 
     Locks the transfer row for the duration of the check-count-record sequence, so N concurrent
     requests against a transfer with one download remaining can't all slip through before any of
@@ -194,14 +200,22 @@ def record_download(
             raise ValidationError('This transfer is no longer available.')
         if file is not None and file.transfer_id != locked_transfer.id:
             raise ValidationError('File does not belong to this transfer.')
-        if file is None and locked_transfer.zip_status != ZipStatus.READY:
+        if not album_choices.allows_originals(locked_transfer):
+            raise ValidationError(album_zip.NO_ORIGINALS_MESSAGE)
+        if photos_zip is not None:
+            if photos_zip.transfer_id != locked_transfer.id or not album_zip.touch(photos_zip):
+                raise ValidationError(album_zip.GONE_MESSAGE)
+        elif file is None and locked_transfer.zip_status != ZipStatus.READY:
             raise ValidationError('The zip is not ready yet.')
 
         if count:
-            DownloadEvent.objects.create(transfer=locked_transfer, file=file, ip=ip)
+            photo_count = len(photos_zip.file_ids) if photos_zip else None
+            DownloadEvent.objects.create(
+                transfer=locked_transfer, file=file, ip=ip, photo_count=photo_count
+            )
             transaction.on_commit(
                 lambda: send_download_notification.enqueue(
-                    str(locked_transfer.id), str(file.id) if file else None
+                    str(locked_transfer.id), str(file.id) if file else None, photo_count
                 )
             )
 
@@ -216,6 +230,11 @@ def record_download(
             end_transfer(locked_transfer, TransferStatus.EXPIRED, delete_files=False)
 
     storage = storage or get_storage()
+    if photos_zip is not None:
+        return album_zip.download_url(photos_zip, storage=storage)
     if file is None:
-        return storage.presigned_get_url(locked_transfer.zip_key, 'all.zip')
+        name = (
+            album_zip.file_name(locked_transfer, 'high') if locked_transfer.is_album else 'all.zip'
+        )
+        return storage.presigned_get_url(locked_transfer.zip_key, name)
     return download_url(file, inline=inline, storage=storage)

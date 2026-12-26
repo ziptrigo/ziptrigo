@@ -27,6 +27,7 @@ from .models import (
     AbuseReport,
     AbuseReportStatus,
     AlbumPhoto,
+    AlbumZip,
     BlockedSender,
     DownloadEvent,
     FileTransferSettings,
@@ -526,11 +527,36 @@ class AlbumPhotoAdmin(admin.ModelAdmin):
         return False
 
 
+class AlbumZipAdmin(admin.ModelAdmin):
+    """Read-only, for support (issue #491): the zips made of an album's photos. Never the object
+    key; `services.album_zip` is the only writer."""
+
+    list_display = ['id', 'transfer', 'quality', 'photos', 'status', 'size_bytes', 'last_used_at']
+    list_filter = ['quality', 'status']
+    search_fields = ['transfer__id', 'transfer__slug']
+    list_select_related = ['transfer']
+    fields = [*list_display, 'build_started_at', 'created_at']
+    readonly_fields = fields
+
+    @admin.display(description='Photos')
+    def photos(self, obj: AlbumZip) -> int:
+        return len(obj.file_ids)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj=None) -> bool:
+        return False
+
+
 class DownloadEventAdmin(admin.ModelAdmin):
-    list_display = ['id', 'transfer', 'file', 'ip', 'created_at']
+    list_display = ['id', 'transfer', 'file', 'photo_count', 'ip', 'created_at']
     list_filter = ['created_at']
     search_fields = ['transfer__id', 'transfer__slug']
-    readonly_fields = ['transfer', 'file', 'ip', 'created_at']
+    readonly_fields = ['transfer', 'file', 'photo_count', 'ip', 'created_at']
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -658,6 +684,7 @@ class BlockedSenderAdmin(admin.ModelAdmin):
 
 custom_admin_site.register(Transfer, TransferAdmin)
 custom_admin_site.register(AlbumPhoto, AlbumPhotoAdmin)
+custom_admin_site.register(AlbumZip, AlbumZipAdmin)
 custom_admin_site.register(DownloadEvent, DownloadEventAdmin)
 custom_admin_site.register(FileTransferSettings, FileTransferSettingsAdmin)
 custom_admin_site.register(AbuseReport, AbuseReportAdmin)

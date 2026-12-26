@@ -21,6 +21,7 @@ from .models import (
     TransferStatus,
 )
 from .services.album import resume as resume_albums
+from .services.album_zip import purge_unused as purge_unused_album_zips
 from .services.emails import send_expires_soon_notification
 from .services.lifecycle import end_transfer, finish_deferred_deletion
 from .services.metering import (
@@ -233,6 +234,12 @@ def purge_previews() -> None:
     `renditions.PREVIEW_CACHE_DAYS` days and reset them, so the next click builds them again. A
     file that fails is logged and skipped inside `purge_unused`."""
     purge_unused_previews()
+
+
+def purge_album_zips() -> None:
+    """Hourly: remove the zips of album photos nobody used for a day (issue #491). One that fails is
+    logged and skipped inside `purge_unused`."""
+    purge_unused_album_zips()
 
 
 def resume_album_photos() -> None:

@@ -31,6 +31,14 @@ class DownloadEvent(models.Model):
         help_text='Null means the zip (phase 2).',
     )
     file_id: UUID | None
+    photo_count = cast(
+        int | None,
+        models.PositiveIntegerField(
+            null=True,
+            blank=True,
+            help_text='How many photos were in a zip of some of an album; null for anything else.',
+        ),
+    )
     ip = models.GenericIPAddressField(null=True, blank=True)
     created_at = cast(datetime | None, models.DateTimeField(auto_now_add=True))
 

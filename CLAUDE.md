@@ -3870,8 +3870,8 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
   `apps/core/tests/test_sniff.py`, `tests_e2e/test_file_preview.py` (hint, keys, Markdown, downsized sample, "Preparing preview...", PDF pages,
   View full + one download in the database, the no-CORS fallback), AI cases FT-64, FT-65, FT-67 to FT-69 and ADM-64 (step 7).
 
-**Photo albums** (issue #491; **PR 3 of 5: the album page**, `FileTransferSettings.albums_enabled` is **off**: recipients can look at the
-photos but the page has no downloads yet, and "low res only" is not enforced). A send (signed in only; never anonymous, never a file request) can be a photo album: `services.album` (its docstring is the
+**Photo albums** (issue #491; **PR 4 of 5: downloads**, `FileTransferSettings.albums_enabled` is **off** until PR 5: the email, the API and the
+Privacy Policy don't know albums yet). A send (signed in only; never anonymous, never a file request) can be a photo album: `services.album` (its docstring is the
 long version), `services/album_render.py`, `models/album_photo.py`, migration `0014`.
 - *Data.* `Transfer.is_album` (set on the **draft** with `album.set_album`, refused while the setting is off, once sent, anonymous or a
   request), `album_quality` (`both` | `low`), `album_sort` (`taken` | `name` | `manual`), `cover_file`, `derived_bytes`;
@@ -3924,7 +3924,7 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   send now" shows only once every file is uploaded, and the location notice says when photos are still being checked.
   (`resumable_upload.js`'s hooks are `beforeSubmit`, `onChange`, `onWaiting` and `removeFiles`, unused by the anonymous and request pages.)
 - *Dashboard and sent page:* `{{ transfer|album_summary }}` (photos, other files, what recipients can download, both sizes), counted from
-  the prefetched files. `allows_originals(transfer)` says whether a transfer's originals may be had; only max downloads asks it so far.
+  the prefetched files. `allows_originals(transfer)` says whether a transfer's originals may be had.
 - *Album page* (PR 3; `services/album_page.py`, `views/album_page.py`, `album.html`, `partials/album_viewer.html`, `album.css`, `album.js` and
   `album_viewer.js`, which make one Alpine component, `photoAlbum`). `/t/<slug>/` renders `album.html` for an album: cover, title, message, a grid
   that keeps each photo's proportions, the visitor's own order. `album/` (JSON, asked again while photos are prepared) and `album/<file>/thumb|low/`
@@ -3939,11 +3939,26 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   (swipe, pinch, double tap), so its stage has `touch-action: none`; a zoomed photo moves as far as its own drawn edges.
 - *Unlocking* a transfer or album already unlocked in this session (another tab) goes to the page without checking what was typed. The page's scripts
   take its address from `data-base`: a wrong password is answered at `/t/<slug>/unlock/`.
-- *Still to come:* downloads, zips (`AlbumZip`, its purge job,
-  `DownloadEvent.photo_count`), counting and low-res only in PR 4; the email cover, API and CLI, data export, Costs wording, Privacy Policy and
-  website, then switching it on, in PR 5.
-- Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`), `test_album_send.py`, `test_album_page.py`, the Playwright
-  `tests_e2e/test_photo_album_send.py` and `test_photo_album_view.py`; AI cases ADM-86, FT-77 and FT-79.
+- *Downloads* (PR 4; `services/album_zip.py`, `views/album_downloads.py`, `album_downloads.js`, `models/album_zip.py`, migration `0017`). One photo
+  downloads directly: low res `album/<file>/low/download/` (a WebP under the original's name), high res the ordinary `t:download-file`. "Everything in
+  high res" is the ordinary `all.zip`, whose files that aren't photos go under `Other files/`; the page says how many. Any other zip is an
+  **`AlbumZip`**, asked for with `POST album/zip/` and reused for the same photos: at most 10 an album (a new one removes the one unused for longest), none
+  kept a day after its last use (`file_transfer.purge_album_zips`, hourly), **none removed within 15 minutes of use**, as its address must keep
+  working. Each build writes its own object under `transfers/<id>/album-zips/`; ending the transfer forgets them all. Not billed. `FT_ALBUM_ZIP_IP`.
+  Builds are on the `default` queue **below the emails' priority**; the lease runs from when a build starts, and one still in the queue is never taken over.
+  Photos still being prepared are left out of a low-res zip, and the page says so apart from those that never get a copy.
+- *What counts*: high res only, one per action, when it is taken (`record_download(photos_zip=)`, `DownloadEvent.photo_count`; the log and the email say
+  "12 photos"). Low res is free and silent.
+- ***Low res only* is enforced on the server**: `allows_originals` is asked by `record_download` itself, `download_file`, `zip_status`, `download_zip` and the
+  album's own routes, the sender included. A test walks every `/t/` route: **a new route that can hand out an original has to ask too.** A file the
+  album doesn't show is a 404 at `download_file`; it only comes with everything.
+- *Save to Photos*: phones only (`navigator.canShare`, a coarse pointer). The low-res copy is shared as a JPEG, since not every photo library takes WebP;
+  the original counts as a download **when it is fetched**, so the phone is asked first whether it takes such a file, only one is fetched at a time and the
+  last one is kept. A share sheet needs a recent tap, so a slow photo shows "Ready: save to Photos".
+- *Alpine calls a value that is a function* (`x-show="job.again"` ran it): write `!!job.again`.
+- *Still to come:* the email cover, API and CLI, data export, Costs wording, Privacy Policy and website, then switching it on, in PR 5.
+- Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`), `test_album_send.py`, `test_album_page.py`,
+  `test_album_downloads.py`, the Playwright `tests_e2e/test_photo_album_{send,view,downloads}.py`; AI cases ADM-86, FT-77, FT-79 and FT-80.
 
 **Recipients are optional** (issue #310) for the logged-in send flow: the web form (`Recipients (optional)`, not `required`), `SendOptions.recipients`
 (default empty; `validate_send_options` no longer refuses an empty list), `POST /api/ft/transfers/{id}/send` (`recipients` defaults to `[]`,
@@ -11996,7 +12011,7 @@ succeeded and failed alike, in batches; ready/running rows never) and `core.clea
 `SessionStore.clear_expired()`; nothing else purges `django_session`). A third daily one,
 `core.purge_old_notifications` (90 days, see "Notifications"), does the same for in-app notifications.
 
-`file_transfer`'s seven jobs (`apps/file_transfer/jobs.py`; `send_request_notices` is under "File requests", `purge_previews`, daily, under "File previews" and `resume_album_photos`, every 5 minutes, under "Photo albums"): `meter_transfers` (daily -- charges at
+`file_transfer`'s eight jobs (`apps/file_transfer/jobs.py`; `send_request_notices` is under "File requests", `purge_previews`, daily, under "File previews" and `resume_album_photos`, every 5 minutes, and `purge_album_zips`, hourly, under "Photo albums"): `meter_transfers` (daily -- charges at
 the shared `BillingSettings` storage price, suspends, re-enables as a fallback -- only transfers
 already suspended when the run started, never one it suspended itself --, deletes files past the
 suspension grace period),

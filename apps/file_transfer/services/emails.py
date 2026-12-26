@@ -97,10 +97,13 @@ def send_sender_copy(transfer_id: str) -> None:
 
 
 @task
-def send_download_notification(transfer_id: str, file_id: str | None) -> None:
+def send_download_notification(
+    transfer_id: str, file_id: str | None, photo_count: int | None = None
+) -> None:
     """ "File downloaded" -- to the sender, on each download, if `notify_on_download`.
 
-    `file_id=None` means the zip ("download all", spec section 5)."""
+    `file_id=None` means the zip ("download all", spec section 5), or with `photo_count` a zip of
+    that many photos of an album (issue #491)."""
     try:
         transfer = Transfer.objects.select_related('owner').get(id=transfer_id)
     except Transfer.DoesNotExist:
@@ -108,21 +111,23 @@ def send_download_notification(transfer_id: str, file_id: str | None) -> None:
     if not transfer.notify_on_download or not transfer.owner or not transfer.owner.email:
         return
 
-    if file_id is None:
-        file_name = 'all files'
+    if photo_count is not None:
+        what = f'{photo_count} photo{"" if photo_count == 1 else "s"}'
+    elif file_id is None:
+        what = '"all files"'
     else:
         try:
             file = TransferFile.objects.get(id=file_id)
-            file_name = file.name
+            what = f'"{file.name}"'
         except TransferFile.DoesNotExist:
-            file_name = 'a file'
+            what = '"a file"'
 
     name = transfer_display_name(transfer)
     send_email(
         to=transfer.owner.email,
-        subject=f'"{file_name}" was downloaded',
+        subject=f'{what} {"were" if (photo_count or 0) > 1 else "was"} downloaded',
         text_body=(
-            f'Someone just downloaded "{file_name}" from your transfer "{name}".\n\n'
+            f'Someone just downloaded {what} from your transfer "{name}".\n\n'
             f'Manage this transfer: {dashboard_url()}'
         ),
     )

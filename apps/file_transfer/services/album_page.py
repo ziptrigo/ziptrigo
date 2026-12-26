@@ -57,10 +57,14 @@ def _photo_json(photo: AlbumPhoto) -> dict:
     return {
         'id': str(photo.file_id),
         'name': str(photo.file.name),
+        'type': photo.file.photo_type,  # ty: ignore[missing-attribute]
         'state': album_choices.tile_state(photo),
         'width': photo.width,
         'height': photo.height,
         'size': filesizeformat(photo.file.size),  # ty: ignore[missing-attribute]
+        # What each download weighs, for the sums the page shows.
+        'high_bytes': photo.file.size,  # ty: ignore[missing-attribute]
+        'low_bytes': photo.low_bytes,
         'taken': _taken(photo),
         'camera': photo.info.get('camera', ''),
         'lens': photo.info.get('lens', ''),
@@ -76,6 +80,8 @@ def state(transfer: Transfer) -> dict:
     if cover and album_choices.tile_state(cover) == 'none':
         # The sender's choice can't be shown: the first photo that can stands in for it.
         cover = next((p for p in photos if album_choices.tile_state(p) != 'none'), None)
+    originals = album_choices.allows_originals(transfer)
+    others = transfer.files.filter(uploaded=True).count() - len(photos)
     return {
         'photos': [_photo_json(photo) for photo in photos],
         'orders': {
@@ -85,4 +91,8 @@ def state(transfer: Transfer) -> dict:
             for sort in (AlbumSort.TAKEN, AlbumSort.NAME)
         },
         'cover': str(cover.file_id) if cover else None,
+        'originals': originals,
+        # Said beside "Download all" in high res: they are in that zip, but not on the page.
+        'other_files': others if originals else 0,
+        'everything_bytes': transfer.size_bytes if originals else 0,
     }
