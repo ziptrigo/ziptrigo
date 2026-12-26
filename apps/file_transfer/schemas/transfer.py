@@ -75,7 +75,8 @@ class TransferAlbumSchema(Schema):
     of files."""
 
     quality: Literal['both', 'low'] = Field(
-        description='What recipients can download: `both` (low res and the originals) or `low`.'
+        description='What recipients can download: `both` (low res and the originals) or `low`. '
+        "In a `low` one nothing counts as a download, and files that are not photos can't be had."
     )
     sort: Literal['taken', 'name', 'manual'] = Field(
         description='The order of the photos: date taken, file name, or one the sender arranged '
@@ -86,8 +87,8 @@ class TransferAlbumSchema(Schema):
     )
     photos: int
     other_files: int = Field(
-        description='Files that are not photos. The album does not show them; they are only in '
-        'the zip of all the originals.'
+        description='Files that are not photos. The album does not show them: recipients get them '
+        'only in the zip of all the originals, so not at all when `quality` is `low`.'
     )
     copies_bytes: int = Field(
         description="The size of the photos' thumbnails and low-res copies so far, billed with "
@@ -172,7 +173,11 @@ class FinalizeTransferSchema(Schema):
     `album: true` sends it as a photo album, which needs at least one photo (JPEG, PNG, WebP, GIF
     or HEIC); the other `album_*` fields and `cover_file_id` go with it. The photos are prepared
     after sending, so the album may show some a little later. In an album with
-    `album_quality: "low"` nothing counts as a download, so `max_downloads` is not kept."""
+    `album_quality: "low"` nothing counts as a download, so `max_downloads` is not kept, and
+    recipients can't get the files that are not photos.
+
+    An album field left out or null keeps what the draft has: what was chosen on the website, else
+    the default."""
 
     recipients: list[str] = []
     title: str = ''
@@ -189,14 +194,14 @@ class FinalizeTransferSchema(Schema):
     )
     album_quality: Literal['both', 'low'] | None = Field(
         None,
-        description='What recipients can download: `both` (the default: low res and the '
-        'originals) or `low`.',
+        description='What recipients can download: `both` (low res and the originals; the '
+        'default) or `low`.',
     )
     album_sort: Literal['taken', 'name'] | None = Field(
         None, description='The order of the photos: date taken (the default) or file name.'
     )
     cover_file_id: UUID | None = Field(
-        None, description='The photo to use as the cover. Left out: the first one.'
+        None, description='The photo to use as the cover. The default is the first one.'
     )
 
 

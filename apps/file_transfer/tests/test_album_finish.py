@@ -11,6 +11,7 @@ from django.utils import timezone
 from PIL import Image
 
 from apps.accounts.tokens import CustomAccessToken
+from apps.billing.services import get_balance, spend_credits
 from apps.core import account_export as registry
 
 from .. import services
@@ -22,7 +23,7 @@ from ..models import (
     TransferFile,
     TransferStatus,
 )
-from ..services import album, album_choices
+from ..services import album, album_choices, album_cover, blocklist
 from ..services.costs import cost_section
 from ..services.emails import send_transfer_notification
 from ..services.password import hash_password
@@ -144,7 +145,13 @@ class TestCover:
         assert _cover(client, sent).status_code == 404
 
     @pytest.mark.parametrize(
-        'fields', [{'status': TransferStatus.DISABLED}, {'is_album': False}], ids=str
+        'fields',
+        [
+            *({'status': s} for s in TransferStatus.values if s != TransferStatus.ACTIVE),
+            {'held_for_review_at': timezone.now()},
+            {'is_album': False},
+        ],
+        ids=str,
     )
     def test_only_of_an_album_that_is_available(self, client, sent, fake_storage, fields):
         _photo(sent, fake_storage, 'a.jpg')
@@ -158,6 +165,20 @@ class TestCover:
             fake_storage.objects[key] = data
             assert _cover(client, sent).status_code == 404
         del fake_storage.objects[key]
+        assert _cover(client, sent).status_code == 404
+
+    def test_is_made_once_and_kept_only_for_who_may_see_it(
+        self, client, sent, fake_storage, monkeypatch
+    ):
+        _photo(sent, fake_storage, 'a.jpg')
+        made = []
+        make = album_cover._jpeg
+        monkeypatch.setattr(album_cover, '_jpeg', lambda data: made.append(1) or make(data))
+        assert _cover(client, sent).content == _cover(client, sent).content
+        assert len(made) == 1
+        _set(sent, password_hash=hash_password('sesame'))
+        assert _cover(client, sent).status_code == 404
+        _set(sent, password_hash='', status=TransferStatus.DISABLED)
         assert _cover(client, sent).status_code == 404
 
     def test_has_its_own_limit(self, client, sent, fake_storage, settings, ratelimit_clock):
@@ -183,8 +204,10 @@ class TestEmail:
         assert 'Algarve &lt;b&gt;2026&lt;/b&gt;' in html and 'Hi &amp; &lt;i&gt;' in html
         assert 'View the album' in html and sent.absolute_download_url in html
         assert 'Algarve <b>2026</b>' in text and sent.absolute_download_url in text
+        said = 'Sent to you by someone using ZipTrigo.'
+        assert text.startswith(said)
+        assert html.index(said) < html.index('<img') < html.index('Algarve')
         for body in (html, text):
-            assert body.lstrip().find('Sent to you by someone using ZipTrigo.') >= 0
             assert 'a photo album with 2 photos.' in body
             assert 'secret-name' not in body and 'notes.txt' not in body
 
@@ -293,6 +316,33 @@ class TestApi:
         draft.refresh_from_db()
         assert draft.status == TransferStatus.DRAFT and not draft.is_album
         assert not AlbumPhoto.objects.exists()
+
+    def test_photos_and_emails_are_queued_once_it_is_sent(
+        self, api, draft, sent_emails, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        built = []
+        monkeypatch.setattr(album, 'run_build', built.append)
+        body = {'album': True, 'recipients': ['ann@example.com']}
+        with django_capture_on_commit_callbacks(execute=True):
+            assert api.send(draft, **body, cover_file_id=str(uuid4())).status_code == 400
+        assert not built and not sent_emails
+        with django_capture_on_commit_callbacks(execute=True):
+            assert api.send(draft, **body).status_code == 200
+        photos = {str(file.pk) for file in draft.files.exclude(name='notes.txt')}
+        assert set(built) == photos and len(built) == 2
+        assert sent_emails[0]['subject'] == 'Photo album with 2 photos'
+
+    @pytest.mark.parametrize('status', [402, 403])
+    def test_no_credits_or_a_blocked_sender_undo_the_choices(
+        self, api, draft, funded_user, monkeypatch, status
+    ):
+        if status == 402:
+            spend_credits(funded_user, get_balance(funded_user), source='test')
+        else:
+            monkeypatch.setattr(blocklist, 'is_blocked', lambda **kwargs: True)
+        assert api.send(draft, album=True).status_code == status
+        draft.refresh_from_db()
+        assert not draft.is_album and not AlbumPhoto.objects.exists()
 
     def test_manual_is_not_an_order_to_ask_for(self, api, draft):
         assert api.send(draft, album=True, album_sort='manual').status_code == 422

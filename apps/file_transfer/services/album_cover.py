@@ -11,6 +11,7 @@ app can't enter one.
 import io
 import logging
 
+from django.core.cache import cache
 from PIL import Image
 
 from ..models import Transfer
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 #: Twice the width the email shows it at, for sharp screens.
 MAX_WIDTH_PX = 1200
 QUALITY = 80
+#: One email goes to many people, who open it at about the same time.
+CACHE_SECONDS = 300
 
 
 def is_expected(transfer: Transfer) -> bool:
@@ -44,14 +47,20 @@ def render(transfer: Transfer, *, storage: S3Storage | None = None) -> bytes | N
         return None
     chosen = album_choices.cover_photo(transfer, photos)
     cover = next((photo for photo in ready if photo == chosen), ready[0])
+    # A copy never changes, and who may see it was decided above and by the caller.
+    key = f'ft-album-cover:{cover.file_id}'
+    if (made := cache.get(key)) is not None:
+        return made
     try:
         data = (storage or get_storage()).get_object_bytes(
             album.low_key(transfer.pk, cover.file_id), max_bytes=album.MAX_LOW_BYTES
         )
-        return _jpeg(data)
+        made = _jpeg(data)
     except Exception:
         logger.exception('Could not make the cover of album %s', transfer.pk)
         return None
+    cache.set(key, made, CACHE_SECONDS)
+    return made
 
 
 def _jpeg(data: bytes) -> bytes:

@@ -317,6 +317,18 @@ def _upload_file(
     logger.info(f'{name}: upload complete')
 
 
+def _album_text(album: dict) -> str:
+    """What recipients of a photo album get, its files that aren't photos included."""
+    photos, others = album['photos'], album['other_files']
+    low_only = album['quality'] == 'low'
+    text = f'{photos} photo{"" if photos == 1 else "s"}, '
+    text += 'low res only.' if low_only else 'low and high res.'
+    if others:
+        text += f' {others} other file{" is" if others == 1 else "s are"} not shown: recipients '
+        text += "can't get them." if low_only else 'get them with all the originals.'
+    return text
+
+
 @app.command(name='send')
 def filetransfer_send(
     environment: EnvironmentAnnotation,
@@ -373,6 +385,13 @@ def filetransfer_send(
     if low_res_only and not album:
         logger.error('--low-res-only goes with --album.')
         raise typer.Exit(2)
+    if low_res_only and max_downloads is not None:
+        logger.error('Low res downloads are not counted: leave out --max-downloads.')
+        raise typer.Exit(2)
+    # Without --low-res-only, a draft started on the website keeps what was chosen there.
+    album_options: dict = {'album': True} if album else {}
+    if low_res_only:
+        album_options['album_quality'] = 'low'
 
     select_environment(environment)
     headers = get_headers(CLI)
@@ -418,9 +437,7 @@ def filetransfer_send(
                 'max_downloads': max_downloads,
                 'password': password,
             }
-            | (
-                {'album': True, 'album_quality': 'low' if low_res_only else 'both'} if album else {}
-            ),
+            | album_options,
             headers=headers,
         )
         _raise_for_api_error(response)
@@ -434,6 +451,8 @@ def filetransfer_send(
 
     result = response.json()
     logger.info('Sent!' if to else 'Ready! Nobody was emailed: share the link yourself.')
+    if shown_as := result.get('album'):
+        logger.info(f'Photo album: {_album_text(shown_as)}')
     logger.info(f'Link: {result["download_url"]}')
 
 
@@ -516,10 +535,7 @@ def filetransfer_show(environment: EnvironmentAnnotation, transfer_id: str):
         console.print(f'[cyan]Title:[/cyan] {escape(transfer["title"])}')
     console.print(f'[cyan]Status:[/cyan] {transfer["status"]}')
     if shown_as := transfer.get('album'):
-        sizes = 'low res only' if shown_as['quality'] == 'low' else 'low and high res'
-        console.print(f'[cyan]Photo album:[/cyan] {shown_as["photos"]} photos, {sizes}')
-        if shown_as['other_files']:
-            console.print(f'  {shown_as["other_files"]} other files, not shown in the album')
+        console.print(f'[cyan]Photo album:[/cyan] {_album_text(shown_as)}')
     console.print('[cyan]Recipients:[/cyan]')
     if transfer['recipients']:
         for recipient in transfer['recipients']:

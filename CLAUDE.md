@@ -3959,7 +3959,7 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
 - *Email* (`services/album_cover.py`, `emails/album_sent.{txt,html}`): recipients get the cover, the title, the number of photos and "View the album"; no file is
   named, in the subject either (`Photo album with N photos` without a title). The picture is `/t/<slug>/cover.jpg`, a JPEG (some mail apps show no WebP) made from
   the cover's low-res copy **when it is asked for**, since a send doesn't wait for the photos; the first ready photo stands in for a cover still being
-  prepared. **An album with a password has no cover, whoever asks.** `FT_ALBUM_COVER_IP`.
+  prepared. It is cached for 5 minutes by photo, after the checks. **An album with a password has no cover, whoever asks.** `FT_ALBUM_COVER_IP`.
 - *API* (OpenAPI 3.13.0): `POST /transfers/{id}/send` takes `album`, `album_quality`, `album_sort` (`taken` | `name`: an order by hand is only made on the
   website) and `cover_file_id`, applied through the send page's services in one transaction with the send, so a refusal leaves the draft as it was; `album` left
   out keeps what the draft is. A transfer reads back `album` (null for any other). CLI: `send --album [--low-res-only]`.
@@ -4015,7 +4015,7 @@ password gate **File request**, never "Untitled request". **Emails**: bodies nam
 first file's name (`<name> and N more files`), so for a send with a title the subject is the sender's free text; both bodies
 therefore start "Sent to you by someone using ZipTrigo." (so the subject can't read as a notice from the service), don't repeat
 the title and list every uploaded file (no `MAX_LISTED_FILES` cut; bullets in monospace in the HTML, the font set once on the
-list to keep a long one small). **The other
+list to keep a long one small). A photo album has an email of its own, which does show the title and names no file ("Photo albums" > *Email*). **The other
 emails of a send keep naming the first file in their subjects** (`transfer_file_label`), never the title, **except the
 expiry reminder** (`send_expires_soon_notification`, sends and requests; it only goes to the owner, who typed the title): its
 subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is about to expire` without one (no file name either), and

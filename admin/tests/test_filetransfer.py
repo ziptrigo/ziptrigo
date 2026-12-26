@@ -725,8 +725,10 @@ def test_send_title_is_sent_and_blank_by_default(token_file, tmp_path, monkeypat
     assert bodies[0]['title'] == '' and bodies[1]['title'] == 'Q3 report [bold]'
 
 
-def test_send_as_a_photo_album(token_file, tmp_path, monkeypatch):
+def test_send_as_a_photo_album(token_file, tmp_path, monkeypatch, caplog):
     """Issue #491: `--album` and `--low-res-only`; without them nothing is said of an album."""
+    import logging
+
     token_file.write_text('tok')
     path = tmp_path / 'a.bin'
     path.write_bytes(b'x' * 10)
@@ -743,19 +745,38 @@ def test_send_as_a_photo_album(token_file, tmp_path, monkeypatch):
             return FakeResponse(200, {'ok': True})
         if url.endswith('/send'):
             bodies.append(json)
-            return FakeResponse(200, {'download_url': 'https://app.test/t/abc/'})
+            assert json is not None
+            album = {'photos': 1, 'other_files': 2, 'quality': json.get('album_quality', 'both')}
+            return FakeResponse(
+                200,
+                {
+                    'download_url': 'https://app.test/t/abc/',
+                    'album': album if json.get('album') else None,
+                },
+            )
         raise AssertionError(f'unexpected POST {url}')
 
     monkeypatch.setattr('requests.post', fake_post)
     monkeypatch.setattr('requests.put', lambda *a, **k: FakeResponse(200, headers={'ETag': 'e'}))
 
     def send(*options):
-        return runner.invoke(filetransfer.app, ['send', 'local', str(path), *options]).exit_code
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            result = runner.invoke(filetransfer.app, ['send', 'local', str(path), *options])
+        return result.exit_code, caplog.text + result.output
 
-    assert send('--low-res-only') == 2 and not bodies
-    assert [send(), send('--album'), send('--album', '--low-res-only')] == [0, 0, 0]
+    assert send('--low-res-only')[0] == 2
+    assert send('--album', '--low-res-only', '--max-downloads', '3')[0] == 2
+    assert not bodies
+    code, said = send()
+    assert code == 0 and 'Photo album' not in said
+    code, said = send('--album')
+    assert code == 0 and '1 photo, low and high res.' in said and 'all the originals' in said
+    code, said = send('--album', '--low-res-only')
+    assert code == 0 and '1 photo, low res only.' in said and "can't get them" in said
     assert 'album' not in bodies[0]
-    assert (bodies[1]['album'], bodies[1]['album_quality']) == (True, 'both')
+    # Left to the draft: a choice made on the website isn't undone.
+    assert bodies[1]['album'] is True and 'album_quality' not in bodies[1]
     assert (bodies[2]['album'], bodies[2]['album_quality']) == (True, 'low')
 
 
