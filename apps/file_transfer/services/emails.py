@@ -34,29 +34,36 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
     except Transfer.DoesNotExist:
         return
 
-    name = transfer_display_name(transfer)
     names = [f.name for f in transfer.files.filter(uploaded=True)]
-    # The sender's optional title (issue #318) leads the body, never the subject.
-    body_lines = [f'Title: {transfer.title}', ''] if transfer.title else []
-    body_lines += [_received_line(names, name), '']
-    if transfer.message:
-        body_lines += [transfer.message, '']
-    body_lines.append(f'Download: {transfer.absolute_download_url}')
-    if transfer.expires_at:
-        body_lines.append(f'This link expires on {format_utc(transfer.expires_at)} UTC.')
-
-    # The same list as the body: `name` is the first file of any state, which may be one still
-    # uploading and so not part of the transfer.
-    first = names[0] if names else transfer_file_label(transfer)
-    others = len(names) - 1
-    subject_name = (
-        f'{first} and {others} more file{"s" if others != 1 else ""}' if others > 0 else first
-    )
+    context = {
+        'title': transfer.title,
+        # Every file, however many: this is the one email that doesn't cut the list.
+        'files': names,
+        'fallback_name': transfer_display_name(transfer),
+        'message': transfer.message,
+        'link': transfer.absolute_download_url,
+        'expires_at': format_utc(transfer.expires_at) + ' UTC' if transfer.expires_at else '',
+    }
     send_email(
         to=recipient_email,
-        subject=f'{subject_name} {"were" if others > 0 else "was"} sent to you via ZipTrigo',
-        text_body='\n'.join(body_lines),
+        subject=_recipient_subject(transfer, names),
+        text_body=render_to_string('file_transfer/emails/transfer_sent.txt', context),
+        html_body=render_to_string('file_transfer/emails/transfer_sent.html', context),
     )
+
+
+def _recipient_subject(transfer: Transfer, names: list[str]) -> str:
+    """The sender's title, else the file's name (and how many more there are). The only email of a
+    send with the title, free text the sender typed, in its subject."""
+    if transfer.title:
+        return transfer.title
+    # `names` holds the uploaded files; `file_label` could name one that is still uploading.
+    if not names:
+        return transfer_file_label(transfer)
+    others = len(names) - 1
+    if not others:
+        return names[0]
+    return f'{names[0]} and {others} more file{"s" if others != 1 else ""}'
 
 
 #: How many file names an email lists before it says how many more there are.
@@ -69,15 +76,6 @@ def _file_lines(names: list[str]) -> list[str]:
     if len(names) > MAX_LISTED_FILES:
         lines.append(f'- and {len(names) - MAX_LISTED_FILES} more')
     return lines
-
-
-def _received_line(names: list[str], fallback: str) -> str:
-    """ "You have received ...", naming every file (issue #152: it used to name only the first)."""
-    if not names:
-        return f'You have received files: {fallback}.'
-    if len(names) == 1:
-        return f'You have received a file: {names[0]}.'
-    return '\n'.join([f'You have received {len(names)} files:', *_file_lines(names)])
 
 
 @task

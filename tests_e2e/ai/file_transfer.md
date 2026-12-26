@@ -350,8 +350,8 @@ read: check it on a real click, where the browser saves the file under that name
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | Exactly **one** email (the duplicate `QA.RECIPIENT1@...` line was merged). Subject: `qa-report.txt and 1 more file were sent to you via ZipTrigo` (the first file and a count of the others; a single-file transfer reads `<name> was sent to you via ZipTrigo`). |
-| 2 | Read its body. | "You have received 2 files:" followed by the lines "- qa-report.txt" and "- qa-notes.txt" (every uploaded file is named, up to 20, then "- and N more"; one file reads "You have received a file: <name>."), a blank line, "Hello from QA." / "Second line.", then "Download: http://localhost:8765/t/<SLUG_A>/" and "This link expires on Mon D, YYYY, h:mm AM/PM UTC." exactly 30 days from the send, in UTC. No HTML body. |
+| 1 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | Exactly **one** email (the duplicate `QA.RECIPIENT1@...` line was merged). Subject: `qa-report.txt and 1 more file` (no title: the first file and a count of the others; a single-file transfer reads just `<name>`). |
+| 2 | Read its body. | "You have received 2 files:" followed by the lines "- qa-report.txt" and "- qa-notes.txt" (every uploaded file is named, however many; one file reads "You have received a file: <name>."), a blank line, "Hello from QA." / "Second line.", then "Download: http://localhost:8765/t/<SLUG_A>/", a blank line and "This link expires on Mon D, YYYY, h:mm AM/PM UTC." exactly 30 days from the send, in UTC. The HTML body lists both names as bullets in a monospace font, shows the "Download:" line larger than the rest and leaves a gap before the expiry line. |
 | 3 | Open `/__e2e__/mail/?to=qa.recipient2@example.com`. | One email with the same subject, file list and download link. |
 | 4 | Open `/__e2e__/mail/?to=qa.user@example.com`. | Newest email subject: `Your transfer "qa-report.txt" is on its way`. Body: `Your transfer "qa-report.txt" was sent to: qa.recipient1@example.com, qa.recipient2@example.com.`, then "Download link: http://localhost:8765/t/<SLUG_A>/" and "Manage this transfer: http://localhost:8765/transfer/". |
 | 5 | Click the download link in the recipient email. | The public download page for `qa-report.txt` opens (it is fine that the main window is logged in; downloads are tested in FT-20). Don't click Download here. |
@@ -367,7 +367,7 @@ read: check it on a real click, where the browser saves the file under that name
 | 1 | Go to `/transfer/send/` and add `qa-limit.txt` (500 bytes). | Row "qa-limit.txt (500 bytes)" reaches the green check. |
 | 2 | Recipients `qa.recipient1@example.com`; Expiry "Set a date"; click the date button, click **Next month**, then click day `15`. | The date button now shows the 15th of next month (in the browser's date format) and the calendar closes. |
 | 3 | Max downloads `1`; Password `Open-Sesame-42`; uncheck nothing. Click **Send**. | The sent page opens. Record the slug as `SLUG_B`. |
-| 4 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | The newest email's subject is `qa-limit.txt was sent to you via ZipTrigo`, and its body says "This link expires on <date> <time> UTC." where that is the end of the 15th of next month in the account's zone, in UTC (see "Times": `<Mon 15>, <year>, 11:59 PM UTC` for a UTC account). There is no message paragraph (none was entered), and nothing in the email mentions the password. |
+| 4 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | The newest email's subject is `qa-limit.txt`, and its body says "This link expires on <date> <time> UTC." where that is the end of the 15th of next month in the account's zone, in UTC (see "Times": `<Mon 15>, <year>, 11:59 PM UTC` for a UTC account). There is no message paragraph (none was entered), and nothing in the email mentions the password. |
 
 ### FT-10 Paused upload: resume after a reload, and send transfer C
 
@@ -455,7 +455,7 @@ offers to resume the unfinished draft.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | In row A's Manage panel click **Resend** next to `qa.recipient1@example.com`. | Row A re-renders (the panel closes) with a red message at its top: "This recipient was emailed recently; you can resend in N minutes." with N between 1 and 10. |
-| 2 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | Still no second `qa-report.txt and 1 more file were sent to you via ZipTrigo` email (one for A; the other one in the mailbox is B's `qa-limit.txt was sent to you via ZipTrigo`). |
+| 2 | Open `/__e2e__/mail/?to=qa.recipient1@example.com`. | Still no second `qa-report.txt and 1 more file` email (one for A; the other one in the mailbox is B's `qa-limit.txt`). |
 
 ### FT-17 Add recipients
 
@@ -700,7 +700,7 @@ and an early resend are refused.
 | 4 | Back on the confirm page click **Resend code** right away. | A red message in the box: "Please wait Ns before requesting another code." (N up to 60). The mailbox still has only one confirmation email. |
 | 5 | Enter a wrong 6-digit code (e.g. `000000`, or `111111` if that is the real one) and click **Confirm**. | Under the input: "That code is not right. 4 attempts left." Still on the confirm page. |
 | 6 | Enter the real code and click **Confirm**. | Navigates to `/transfer/sent/anon/<uuid>/`: heading **Your transfer is on its way**, "We emailed the recipients and sent you a copy, with a link to manage this transfer. Here's the download link too:", the link `http://localhost:8765/t/<slug>/` with **Copy** (the label turns into **Copied** for two seconds after a click), and "Create an account and this transfer -- and any others sent from qa.anon.sender@example.com -- will show up in your dashboard next time you log in." (**Create an account** -> `/account/register/`). Record the slug as `ANON_SLUG_1`. |
-| 7 | Mailbox `?to=qa.anon.recipient@example.com`. | One email `qa-anon.txt was sent to you via ZipTrigo` with "This link expires on ..." about 5 days ahead. |
+| 7 | Mailbox `?to=qa.anon.recipient@example.com`. | One email `qa-anon.txt` with "This link expires on ..." about 5 days ahead. |
 | 8 | Mailbox `?to=qa.anon.sender@example.com`. | Newest email `Your transfer "qa-anon.txt" is on its way`: sent to `qa.anon.recipient@example.com`, the download link, and "Manage this transfer (disable it, or see how many times it was downloaded) -- keep this link, it's the only way to manage this transfer: http://localhost:8765/t/<ANON_SLUG_1>/manage/<token>/". Record that URL as `ANON_MANAGE_URL`. |
 | 9 | Visitor window: open `/transfer/send/anon/` again. | Redirected to the same `/transfer/sent/anon/<uuid>/` page (this session's transfer is active; a new anonymous send isn't offered until it is disabled or ends -- note this as a UX observation). |
 | 10 | Main window (logged in, a different session): open the visitor's `/transfer/sent/anon/<uuid>/` URL. | 404 -- only the sending (or confirming) browser may see this page. |
@@ -733,7 +733,7 @@ browser session, and a bad token is refused.
 | 4 | Click **Confirm this transfer**. | The page shows a red box "This confirmation link is invalid or has expired." and no button. Mailbox `?to=qa.anon.recipient2@example.com` is still empty. |
 | 5 | Main window: open the real link. | The same **Confirm your transfer** page with the button. Mailbox `?to=qa.anon.recipient2@example.com` is still empty (opening the link alone confirms nothing). |
 | 6 | Click **Confirm this transfer**. | Redirected to `/transfer/sent/anon/<uuid>/` ("Your transfer is on its way") in the main window. |
-| 7 | Mailbox `?to=qa.anon.recipient2@example.com`. | One email `qa-anon-link.txt was sent to you via ZipTrigo`. |
+| 7 | Mailbox `?to=qa.anon.recipient2@example.com`. | One email `qa-anon-link.txt`. |
 | 8 | Visitor window: reload `/transfer/send/anon/`. | Redirected to the same anonymous sent page (the confirm-code page is gone). |
 | 9 | Main window: open the real confirmation link again. | Redirected straight to the sent page (already confirmed); no second confirmation, no second recipient email. |
 
@@ -795,7 +795,7 @@ draft). The browser must be able to hold a 70 MiB file in memory (mark BLOCKED o
 | 3 | Run "The large file" snippet again (same name, size, content and `lastModified`). | No second row. Network: `POST .../files/<id>/resume/` 200 with `restarted: false`, `part_count: 2` and `uploaded_parts` holding exactly part 1 (`size` 67108864, an `etag`, a non-empty `checksum_sha256`); the row starts at 50%; exactly **one** `PUT`, to `...partNumber=2...` (6,291,456 bytes), 200; then `POST .../complete/` 200 whose body lists both parts with their ETags and checksums. The row ends with the green check; **Send** is enabled. No console or CORS errors. |
 | 4 | Add three files in one run of the add snippet: `qa-dup.txt` (10 bytes), `qa-dup.txt` (20 bytes) and `relatório café.txt` (`'Olá\n'`), see Test data. | Three more rows, all reaching the green check: "qa-dup.txt (10 bytes)", "qa-dup.txt (20 bytes)" (two files of the same name are allowed) and "relatório café.txt (5 bytes)", the name shown with its accents. |
 | 5 | Recipients `qa.recipient3@example.com`; Expiry "No expiration"; **uncheck** "Email me when a file is downloaded"; **Send**. | The sent page. Record the slug as `SLUG_BIG`. |
-| 6 | Mailbox `?to=qa.recipient3@example.com`. | Newest: `qa-big.bin and 3 more files were sent to you via ZipTrigo`; body "You have received 4 files:" with "- qa-big.bin", "- qa-dup.txt", "- qa-dup.txt", "- relatório café.txt" (`qa-big.bin` first, the other three in the order the server received them; accents intact), then "Download: http://localhost:8765/t/<SLUG_BIG>/" and **no** "This link expires" line. |
+| 6 | Mailbox `?to=qa.recipient3@example.com`. | Newest: `qa-big.bin and 3 more files`; body "You have received 4 files:" with "- qa-big.bin", "- qa-dup.txt", "- qa-dup.txt", "- relatório café.txt" (`qa-big.bin` first, the other three in the order the server received them; accents intact), then "Download: http://localhost:8765/t/<SLUG_BIG>/" and **no** "This link expires" line. |
 
 ### FT-40 Download the large transfer: bytes, names, and a zip of several parts
 
@@ -936,7 +936,7 @@ active anonymous transfer and would be redirected to its sent page).
 | 5 | Main window: open `LINK1` and click **Confirm this transfer**. | "This confirmation link is invalid or has expired." and no button. Mailbox `?to=qa.anon.recipient3@example.com` stays empty (wait a minute). |
 | 6 | Visitor: enter four more wrong codes (e.g. `000001` to `000004`, none of them `CODE2`), one at a time. | The first three answer "That code is not right. 3 attempts left.", "That code is not right. 2 attempts left." and "That code is not right. 1 attempt left." The fourth (the fifth wrong code in all) answers "Too many wrong codes. Use "Resend code" to get a new one." under the input. An empty error (a red border with no text) is a FAIL. |
 | 7 | Enter `CODE2`. | Refused the same way: after five wrong guesses even the right code no longer confirms. |
-| 8 | Wait 60 seconds after step 3, click **Resend code**; enter the new code (`CODE3`) from the newest email. | Navigates to the anonymous sent page. Mailbox `?to=qa.anon.recipient3@example.com`: one `qa-anon-3.txt was sent to you via ZipTrigo`, expiring about 15 days ahead. |
+| 8 | Wait 60 seconds after step 3, click **Resend code**; enter the new code (`CODE3`) from the newest email. | Navigates to the anonymous sent page. Mailbox `?to=qa.anon.recipient3@example.com`: one `qa-anon-3.txt`, expiring about 15 days ahead. |
 
 ### FT-48 The anonymous limits come from the admin
 
@@ -1267,7 +1267,7 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 2 | `/__e2e__/mail/` (reload until it arrives). | Exactly one email, to `qa.user@example.com`, subject `Your transfer "solo.txt" is ready to share`; text "Your transfer "solo.txt" is ready. Nobody was emailed: share the link below." with `Download link: <BASE>/t/<slug>/` and the manage link. No email to anyone else. |
 | 3 | Open the link in the Visitor window and download the file. | It works like any transfer; the sender gets the "was downloaded" email if notify was checked. |
 | 4 | Open `/transfer/`, **Manage** on the new row. | The Recipients list reads "No recipients: nobody was emailed. Share the link yourself, or add recipients below to email it." |
-| 5 | Add `qa.late@example.com` with **Add**. | The recipient is listed with **Resend**, and an email "solo.txt was sent to you via ZipTrigo" arrives for it. |
+| 5 | Add `qa.late@example.com` with **Add**. | The recipient is listed with **Resend**, and an email "solo.txt" arrives for it. |
 | 6 | Anonymous sending (`/transfer/send/anon/`, if enabled in FT-31). | Its Recipients field is still required ("Add at least one recipient."): unchanged. |
 
 ### FT-67 Downsized previews, "View full" and the download count
@@ -1368,7 +1368,7 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 1 | `/transfer/send/`, upload `titled.txt`. Title `Q3 <b>report</b>`, Recipients `qa.title@example.com`, **Send**. | The sent page shows "Q3 <b>report</b>" as plain text above the heading (no bold) and "Your transfer is on its way". |
 | 2 | `/transfer/` > Sent. | The row is named **Q3 <b>report</b>** (not `titled.txt`), with "1 file". |
 | 3 | Open the transfer's download link in the Visitor window. | The page heading is **Q3 <b>report</b>** (escaped text), the browser title "Q3 <b>report</b> - ZipTrigo", and the file `titled.txt` is listed below. |
-| 4 | `/__e2e__/mail/?to=qa.title@example.com` and `?to=qa.user@example.com`. | Recipient: subject `titled.txt was sent to you via ZipTrigo` (no title), body starting `Title: Q3 <b>report</b>`, a blank line, then "You have received a file: titled.txt." The sender's copy: subject `Your transfer "titled.txt" is on its way`, body `Your transfer "Q3 <b>report</b>" was sent to: ...`. |
+| 4 | `/__e2e__/mail/?to=qa.title@example.com` and `?to=qa.user@example.com`. | Recipient: subject `Q3 <b>report</b>` (the title, as typed), body starting `Title: Q3 <b>report</b>`, a blank line, then "You have received a file: titled.txt." The sender's copy: subject `Your transfer "titled.txt" is on its way`, body `Your transfer "Q3 <b>report</b>" was sent to: ...`. |
 | 5 | New send with `plain.txt` and **no** title. | The row is named `plain.txt`; the download page heading is `plain.txt`; no `Title:` line in the recipient email; the sent page has no title line. |
 | 6 | New send: Title of 101 characters (remove the `maxlength` first, as FT-54 step 6), **Send**. | Red box "Title: Ensure this value has at most 100 characters (it has 101)."; nothing is sent, the file stays listed. |
 | 7 | `/transfer/request/new/`: leave **Title (optional)** empty, **Create the request**. | The created page says "Share this link with the people you want files from." (no title after the colon). The Requests tab names the row **Untitled request**; its Manage > Settings **Title** box is empty and not required. |

@@ -39,7 +39,7 @@ class TestRecipientEmail:
             'You have received 3 files:\n- a.txt\n- b.txt\n- c.txt\n'
         )
         assert 'paused.bin' not in kwargs['text_body']
-        assert kwargs['subject'] == 'a.txt and 2 more files were sent to you via ZipTrigo'
+        assert kwargs['subject'] == 'a.txt and 2 more files'
 
     def test_subject_skips_a_file_still_uploading(self, user):
         transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
@@ -47,9 +47,7 @@ class TestRecipientEmail:
         _file(transfer, 'a.txt')
         _file(transfer, 'b.txt')
 
-        assert _sent(transfer).call_args.kwargs['subject'] == (
-            'a.txt and 1 more file were sent to you via ZipTrigo'
-        )
+        assert _sent(transfer).call_args.kwargs['subject'] == ('a.txt and 1 more file')
 
     def test_one_file(self, user):
         transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
@@ -58,17 +56,54 @@ class TestRecipientEmail:
         kwargs = _sent(transfer).call_args.kwargs
 
         assert kwargs['text_body'].startswith('You have received a file: only.pdf.')
-        assert kwargs['subject'] == 'only.pdf was sent to you via ZipTrigo'
+        assert kwargs['subject'] == 'only.pdf'
 
-    def test_long_lists_are_cut(self, user):
+    def test_long_lists_are_not_cut(self, user):
         transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
         for i in range(emails.MAX_LISTED_FILES + 3):
             _file(transfer, f'f{i:02}.txt')
 
-        body = _sent(transfer).call_args.kwargs['text_body']
+        kwargs = _sent(transfer).call_args.kwargs
 
-        assert '- and 3 more' in body
-        assert f'f{emails.MAX_LISTED_FILES:02}.txt' not in body
+        last = f'f{emails.MAX_LISTED_FILES + 2:02}.txt'
+        assert f'- {last}\n' in kwargs['text_body']
+        assert f'{last}</li>' in kwargs['html_body']
+        assert 'more' not in kwargs['text_body']
+
+    def test_the_title_is_the_subject(self, user):
+        transfer = Transfer.objects.create(
+            owner=user, status=TransferStatus.ACTIVE, title='Q3 report'
+        )
+        for name in ('a.txt', 'b.txt'):
+            _file(transfer, name)
+
+        kwargs = _sent(transfer).call_args.kwargs
+
+        assert kwargs['subject'] == 'Q3 report'
+        assert kwargs['text_body'].startswith('Title: Q3 report\n\nYou have received 2 files:\n')
+        assert 'Title: Q3 report</p>' in kwargs['html_body']
+
+    def test_html_lists_several_files_as_bullets_in_monospace(self, user):
+        transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
+        for name in ('a.txt', 'b.txt'):
+            _file(transfer, name)
+
+        html = _sent(transfer).call_args.kwargs['html_body']
+
+        assert html.count('<li style="margin: 0 0 4px; font-family: ui-monospace') == 2
+        assert f'href="{transfer.absolute_download_url}"' in html
+
+    def test_the_expiry_line_is_set_apart_from_the_download_line(self, user):
+        transfer = Transfer.objects.create(
+            owner=user,
+            status=TransferStatus.ACTIVE,
+            expires_at=timezone.now() + timezone.timedelta(days=3),
+        )
+        _file(transfer, 'a.txt')
+
+        text = _sent(transfer).call_args.kwargs['text_body']
+
+        assert f'Download: {transfer.absolute_download_url}\n\nThis link expires on ' in text
 
 
 class TestDashboardRow:
@@ -126,14 +161,15 @@ class TestManagePage:
 
 
 class TestEmailsEscapeWhatTheSenderTyped:
-    """File transfer emails are text-only, so SES gets an HTML part built from the text: what the
-    sender typed (the message, file names) must arrive as text, not as markup."""
+    """What the sender typed (the title, the message, file names) must arrive as text in the HTML
+    part, not as markup."""
 
     def test_recipient_email_html_part_escapes_the_message_and_file_name(self, user, settings):
         settings.EMAIL_BACKENDS = 'ses'
         transfer = Transfer.objects.create(
             owner=user,
             status=TransferStatus.ACTIVE,
+            title='<b>Urgent</b>',
             message='<a href="https://evil.example">Click to verify</a>',
         )
         _file(transfer, '<img src=x onerror=alert(1)>.pdf')
@@ -142,8 +178,10 @@ class TestEmailsEscapeWhatTheSenderTyped:
             emails.send_transfer_notification.call(str(transfer.id), 'to@example.com')
 
         html = client_factory.return_value.send_email.call_args.kwargs['Message']['Body']['Html']
-        assert '<a href' not in html['Data']
+        assert '<a href="https://evil.example' not in html['Data']
         assert '<img' not in html['Data']
+        assert '<b>' not in html['Data']
+        assert '&lt;b&gt;Urgent&lt;/b&gt;' in html['Data']
         assert (
             '&lt;a href=&quot;https://evil.example&quot;&gt;Click to verify&lt;/a&gt;'
             in (html['Data'])
