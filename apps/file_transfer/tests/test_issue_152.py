@@ -1,5 +1,6 @@
 """Findings of the E2E browser run (issue #152): emails, the dashboard row, the manage page."""
 
+import re
 from unittest import mock
 
 import pytest
@@ -11,6 +12,8 @@ from ..models import Transfer, TransferFile, TransferRecipient, TransferStatus
 from ..services import emails
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
+
+SENDER_LINE = 'Sent to you by someone using ZipTrigo.'
 
 
 def _file(transfer: Transfer, name: str, *, uploaded: bool = True) -> TransferFile:
@@ -36,7 +39,7 @@ class TestRecipientEmail:
         kwargs = _sent(transfer).call_args.kwargs
 
         assert kwargs['text_body'].startswith(
-            'You have received 3 files:\n- a.txt\n- b.txt\n- c.txt\n'
+            f'{SENDER_LINE}\n\nYou have received 3 files:\n- a.txt\n- b.txt\n- c.txt\n'
         )
         assert 'paused.bin' not in kwargs['text_body']
         assert kwargs['subject'] == 'a.txt and 2 more files'
@@ -55,7 +58,9 @@ class TestRecipientEmail:
 
         kwargs = _sent(transfer).call_args.kwargs
 
-        assert kwargs['text_body'].startswith('You have received a file: only.pdf.')
+        assert kwargs['text_body'].startswith(
+            f'{SENDER_LINE}\n\nYou have received a file: only.pdf.\n'
+        )
         assert kwargs['subject'] == 'only.pdf'
 
     def test_long_lists_are_not_cut(self, user):
@@ -80,8 +85,9 @@ class TestRecipientEmail:
         kwargs = _sent(transfer).call_args.kwargs
 
         assert kwargs['subject'] == 'Q3 report'
-        assert kwargs['text_body'].startswith('Title: Q3 report\n\nYou have received 2 files:\n')
-        assert 'Title: Q3 report</p>' in kwargs['html_body']
+        # The title is not repeated in the bodies.
+        assert 'Q3 report' not in kwargs['text_body']
+        assert 'Q3 report' not in kwargs['html_body']
 
     def test_html_lists_several_files_as_bullets_in_monospace(self, user):
         transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
@@ -90,8 +96,53 @@ class TestRecipientEmail:
 
         html = _sent(transfer).call_args.kwargs['html_body']
 
-        assert html.count('<li style="margin: 0 0 4px; font-family: ui-monospace') == 2
+        # The font is set once, on the list, not on every bullet.
+        assert re.search(r'<ul style="[^"]*font-family: ui-monospace', html)
+        assert html.count('<li>') == 2
         assert f'href="{transfer.absolute_download_url}"' in html
+
+    def test_html_shows_a_single_file_name_in_monospace(self, user):
+        transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
+        _file(transfer, 'only.pdf')
+
+        html = _sent(transfer).call_args.kwargs['html_body']
+
+        span = r'<span style="font-family: ui-monospace[^"]*">only\.pdf</span>'
+        assert re.search(f'You have received a file: {span}', html)
+        assert '<ul' not in html
+
+    def test_the_html_says_a_person_sent_it_before_anything_the_sender_typed(self, user):
+        transfer = Transfer.objects.create(
+            owner=user, status=TransferStatus.ACTIVE, message='Your account is locked'
+        )
+        _file(transfer, 'a.txt')
+
+        html = _sent(transfer).call_args.kwargs['html_body']
+
+        assert html.index(SENDER_LINE) < html.index('a.txt') < html.index('Your account is locked')
+
+    def test_html_keeps_the_messages_line_breaks(self, user):
+        transfer = Transfer.objects.create(
+            owner=user, status=TransferStatus.ACTIVE, message='Hello\nsecond line\n\nBye'
+        )
+        _file(transfer, 'a.txt')
+
+        kwargs = _sent(transfer).call_args.kwargs
+
+        assert 'Hello<br>second line<br><br>Bye</p>' in kwargs['html_body']
+        assert 'Hello\nsecond line\n\nBye\n\nDownload: ' in kwargs['text_body']
+
+    def test_text_layout_with_no_message_and_no_expiry(self, user):
+        transfer = Transfer.objects.create(owner=user, status=TransferStatus.ACTIVE)
+        _file(transfer, 'a.txt')
+
+        text = _sent(transfer).call_args.kwargs['text_body']
+
+        assert text == (
+            f'{SENDER_LINE}\n\n'
+            'You have received a file: a.txt.\n\n'
+            f'Download: {transfer.absolute_download_url}\n'
+        )
 
     def test_the_expiry_line_is_set_apart_from_the_download_line(self, user):
         transfer = Transfer.objects.create(
@@ -161,8 +212,8 @@ class TestManagePage:
 
 
 class TestEmailsEscapeWhatTheSenderTyped:
-    """What the sender typed (the title, the message, file names) must arrive as text in the HTML
-    part, not as markup."""
+    """What the sender typed (the message, file names) must arrive as text in the HTML part, not as
+    markup, and the title is not in it at all."""
 
     def test_recipient_email_html_part_escapes_the_message_and_file_name(self, user, settings):
         settings.EMAIL_BACKENDS = 'ses'
@@ -181,7 +232,8 @@ class TestEmailsEscapeWhatTheSenderTyped:
         assert '<a href="https://evil.example' not in html['Data']
         assert '<img' not in html['Data']
         assert '<b>' not in html['Data']
-        assert '&lt;b&gt;Urgent&lt;/b&gt;' in html['Data']
+        # The title is only the subject.
+        assert 'Urgent' not in html['Data']
         assert (
             '&lt;a href=&quot;https://evil.example&quot;&gt;Click to verify&lt;/a&gt;'
             in (html['Data'])

@@ -36,7 +36,6 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
 
     names = [f.name for f in transfer.files.filter(uploaded=True)]
     context = {
-        'title': transfer.title,
         # Every file, however many: this is the one email that doesn't cut the list.
         'files': names,
         'fallback_name': transfer_display_name(transfer),
@@ -53,8 +52,10 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
 
 
 def _recipient_subject(transfer: Transfer, names: list[str]) -> str:
-    """The sender's title, else the file's name (and how many more there are). The only email of a
-    send with the title, free text the sender typed, in its subject."""
+    """The sender's title, else the file's name (and how many more there are).
+
+    A title is free text the sender typed, so both bodies start by saying that a person sent the
+    email: the subject alone must not read as a notice from ZipTrigo."""
     if transfer.title:
         return transfer.title
     # `names` holds the uploaded files; `file_label` could name one that is still uploading.
@@ -64,18 +65,6 @@ def _recipient_subject(transfer: Transfer, names: list[str]) -> str:
     if not others:
         return names[0]
     return f'{names[0]} and {others} more file{"s" if others != 1 else ""}'
-
-
-#: How many file names an email lists before it says how many more there are.
-MAX_LISTED_FILES = 20
-
-
-def _file_lines(names: list[str]) -> list[str]:
-    """One "- name" line per file, then how many were left out past `MAX_LISTED_FILES`."""
-    lines = [f'- {n}' for n in names[:MAX_LISTED_FILES]]
-    if len(names) > MAX_LISTED_FILES:
-        lines.append(f'- and {len(names) - MAX_LISTED_FILES} more')
-    return lines
 
 
 @task
@@ -137,6 +126,18 @@ def send_download_notification(transfer_id: str, file_id: str | None) -> None:
             f'Manage this transfer: {dashboard_url()}'
         ),
     )
+
+
+#: How many file names the expiry reminder lists before it says how many more there are.
+MAX_LISTED_FILES = 20
+
+
+def _file_lines(names: list[str]) -> list[str]:
+    """One "- name" line per file, then how many were left out past `MAX_LISTED_FILES`."""
+    lines = [f'- {n}' for n in names[:MAX_LISTED_FILES]]
+    if len(names) > MAX_LISTED_FILES:
+        lines.append(f'- and {len(names) - MAX_LISTED_FILES} more')
+    return lines
 
 
 @task

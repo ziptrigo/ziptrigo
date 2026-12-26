@@ -3907,8 +3907,10 @@ the send and anonymous send forms (`SendOptionsForm.title`, first on the logged-
 password gate **File request**, never "Untitled request". **Emails**: bodies name the transfer by `display_name`
 (`services.naming.transfer_display_name`). **The recipient's email** (`send_transfer_notification`,
 `file_transfer/emails/transfer_sent.{txt,html}`: HTML with the text as the alternative) has the title as its subject, else the
-first file's name (`<name> and N more files`), so for a send with a title the subject is the sender's free text; its body starts
-with `Title: <title>` and lists every uploaded file (no `MAX_LISTED_FILES` cut; bullets in monospace in the HTML). **The other
+first file's name (`<name> and N more files`), so for a send with a title the subject is the sender's free text; both bodies
+therefore start "Sent to you by someone using ZipTrigo." (so the subject can't read as a notice from the service), don't repeat
+the title and list every uploaded file (no `MAX_LISTED_FILES` cut; bullets in monospace in the HTML, the font set once on the
+list to keep a long one small). **The other
 emails of a send keep naming the first file in their subjects** (`transfer_file_label`), never the title, **except the
 expiry reminder** (`send_expires_soon_notification`, sends and requests; it only goes to the owner, who typed the title): its
 subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is about to expire` without one (no file name either), and

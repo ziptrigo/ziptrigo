@@ -1,9 +1,9 @@
 <div style="font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; color: #2c3432; font-size: 14px; line-height: 1.5;">
-  {% if title %}<p style="margin: 0 0 16px;">Title: {{ title }}</p>{% endif %}
+  <p style="margin: 0 0 16px;">Sent to you by someone using ZipTrigo.</p>
   {% if files|length == 1 %}<p style="margin: 0 0 16px;">You have received a file: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere;">{{ files.0 }}</span></p>
   {% elif files %}<p style="margin: 0 0 8px;">You have received {{ files|length }} files:</p>
-  <ul style="margin: 0 0 16px; padding-left: 22px;">
-    {% for name in files %}<li style="margin: 0 0 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere;">{{ name }}</li>
+  <ul style="margin: 0 0 16px; padding-left: 22px; line-height: 1.8; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere;">
+    {% for name in files %}<li>{{ name }}</li>
     {% endfor %}</ul>
   {% else %}<p style="margin: 0 0 16px;">You have received files: {{ fallback_name }}.</p>{% endif %}
   {% if message %}<p style="margin: 0 0 16px;">{{ message|linebreaksbr }}</p>{% endif %}

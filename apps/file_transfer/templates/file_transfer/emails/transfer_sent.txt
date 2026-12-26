@@ -1,6 +1,6 @@
-{% autoescape off %}{% if title %}Title: {{ title }}
+{% autoescape off %}Sent to you by someone using ZipTrigo.
 
-{% endif %}{% if files|length == 1 %}You have received a file: {{ files.0 }}.
+{% if files|length == 1 %}You have received a file: {{ files.0 }}.
 {% elif files %}You have received {{ files|length }} files:
 {% for name in files %}- {{ name }}
 {% endfor %}{% else %}You have received files: {{ fallback_name }}.
