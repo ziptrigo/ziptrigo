@@ -13,7 +13,9 @@ from django.db.models import QuerySet
 from django.tasks import task
 from django.urls import reverse
 from django.utils import timezone
+from django_tasks_db.models import DBTaskResult
 
+from apps.accounts.tokens import CustomAccessToken
 from apps.billing.services import get_balance
 from apps.core.scheduler import get_job
 
@@ -26,7 +28,7 @@ from ..models import (
     TransferKind,
     TransferStatus,
 )
-from ..services import album, renditions
+from ..services import album, renditions, send
 from ..services.costs import cost_section
 from ..services.lifecycle import delete_transfer_files, end_transfer
 from ..services.metering import daily_cost, meter_transfer
@@ -65,6 +67,14 @@ def queued(monkeypatch):
         album, 'build_album_photo', SimpleNamespace(enqueue=lambda file_id: calls.append(file_id))
     )
     return calls
+
+
+@pytest.fixture
+def database_queue(settings):
+    """Tasks become rows of the real queue, run by nothing."""
+    settings.TASKS = {
+        'default': settings.TASKS['default'] | {'BACKEND': 'django_tasks_db.DatabaseBackend'}
+    }
 
 
 @pytest.fixture
@@ -387,7 +397,7 @@ class TestBuild:
         monkeypatch.setattr(fake_storage, 'put_object', real)
         album.run_build(file.pk)
         assert _photo(file).status == AlbumPhotoStatus.FAILED
-        _set(file, started_at=timezone.now() - album.RETRY_COOLDOWN - timedelta(seconds=1))
+        _set(file, started_at=timezone.now() - album.RETRY_DELAYS[0] - timedelta(seconds=1))
         album.run_build(file.pk)
         assert (_photo(file).status, _photo(file).attempts) == (AlbumPhotoStatus.READY, 2)
         assert _fresh(album_draft).derived_bytes == _stored_size(fake_storage)
@@ -403,7 +413,7 @@ class TestBuild:
         album.run_build(file.pk)
         assert (_photo(file).status, _photo(file).attempts) == (AlbumPhotoStatus.READY, 2)
 
-    def test_three_attempts_in_all(self, album_draft, fake_storage, queued, monkeypatch):
+    def test_four_attempts_in_all(self, album_draft, fake_storage, queued, monkeypatch):
         file = _add(album_draft, fake_storage)
         calls = []
 
@@ -412,11 +422,58 @@ class TestBuild:
             raise renditions.RenditionFailed('killed')
 
         monkeypatch.setattr(album, 'render_photo', boom)
-        for _ in range(5):
-            _set(file, started_at=_ago(hours=1))
+        for _ in range(8):
+            _set(file, started_at=_ago(hours=3))
             album.run_build(file.pk)
-        assert len(calls) == album.MAX_ATTEMPTS == 3
+        assert len(calls) == album.MAX_ATTEMPTS == 4
         assert _photo(file).status == AlbumPhotoStatus.FAILED
+
+    def test_each_retry_waits_longer(self, album_draft, fake_storage, queued, monkeypatch):
+        """A couple of hours of trouble doesn't fail a photo for good."""
+        file = _add(album_draft, fake_storage)
+        real = album.render_photo
+
+        def down(data):
+            raise renditions.RenditionFailed('down')
+
+        monkeypatch.setattr(album, 'render_photo', down)
+        album.run_build(file.pk)
+        for attempts, minutes in enumerate((5, 30, 120), start=1):
+            assert (_photo(file).status, _photo(file).attempts) == ('failed', attempts)
+            _set(file, started_at=_ago(minutes=minutes - 1))
+            album.run_build(file.pk)
+            assert _photo(file).attempts == attempts, 'retried too soon'
+            _set(file, started_at=_ago(minutes=minutes + 1))
+            if minutes == 120:
+                monkeypatch.setattr(album, 'render_photo', real)
+            album.run_build(file.pk)
+        assert (_photo(file).status, _photo(file).attempts) == ('ready', 4)
+
+    def test_ticking_the_box_again_gives_a_failed_photo_its_attempts_back(
+        self, album_draft, fake_storage, queued, run_queue
+    ):
+        file = _add(album_draft, fake_storage)
+        _set(
+            file,
+            status=AlbumPhotoStatus.FAILED,
+            attempts=album.MAX_ATTEMPTS,
+            started_at=timezone.now(),
+            queued_at=None,
+        )
+        queued.clear()
+
+        # Asking for what is already so changes nothing.
+        with run_queue():
+            services.set_album(album_draft, True)
+        assert (_photo(file).status, queued) == (AlbumPhotoStatus.FAILED, [])
+
+        with run_queue():
+            services.set_album(album_draft, False)
+            services.set_album(album_draft, True)
+        assert (_photo(file).status, _photo(file).attempts) == (AlbumPhotoStatus.PENDING, 0)
+        assert queued == [str(file.pk)]
+        album.run_build(file.pk)
+        assert _photo(file).status == AlbumPhotoStatus.READY
 
     def test_a_suspended_or_disabled_album_is_still_processed(
         self, album_draft, fake_storage, queued
@@ -514,7 +571,10 @@ class TestLostRaces:
 
         assert not _copies(fake_storage)
         assert _fresh(album_draft).derived_bytes == 0
-        assert all(p.status == AlbumPhotoStatus.PENDING for p in AlbumPhoto.objects.all())
+        # Aborting a draft takes the rows; any other end leaves them `deleted`.
+        assert [p.status for p in AlbumPhoto.objects.all()] == (
+            [] if how == 'abort_draft' else [AlbumPhotoStatus.DELETED]
+        )
 
     def test_the_transfer_ending_after_the_copies_were_written(
         self, album_draft, fake_storage, queued, monkeypatch
@@ -533,8 +593,23 @@ class TestLostRaces:
         album.run_build(file.pk)
 
         assert not _copies(fake_storage)
-        assert _photo(file).status == AlbumPhotoStatus.PENDING
+        assert _photo(file).status == AlbumPhotoStatus.DELETED
         assert _fresh(album_draft).derived_bytes == 0
+
+    def test_a_build_that_fails_after_the_end_is_deleted_too(
+        self, album_draft, fake_storage, queued, monkeypatch
+    ):
+        file = self._building(album_draft, fake_storage)
+        _send(album_draft)
+
+        def end_then_fail(data):
+            # Ended, its files not deleted yet: nothing else will settle this row.
+            end_transfer(_fresh(album_draft), TransferStatus.EXPIRED, delete_files=False)
+            raise renditions.RenditionFailed('killed')
+
+        monkeypatch.setattr(album, 'render_photo', end_then_fail)
+        album.run_build(file.pk)
+        assert _photo(file).status == AlbumPhotoStatus.DELETED
 
 
 class TestLockOrder:
@@ -619,6 +694,73 @@ class TestSending:
         jobs.resume_album_photos()
         assert not AlbumPhoto.objects.filter(file_id=late.pk).exists()
 
+    def test_a_photo_that_finishes_just_before_the_send_takes_the_lock_is_in_the_album(
+        self, album_draft, fake_storage, run_queue, monkeypatch
+    ):
+        with run_queue():
+            _add(album_draft, fake_storage)
+        content = images.jpeg(400, 300)
+        late = services.add_file(album_draft, 'late.jpg', len(content), storage=fake_storage)
+        fake_storage.seed_object(late.storage_key, len(content), content)
+
+        # The upload's own queueing is still waiting for the lock the send takes: it gets there
+        # after the send, and finds the transfer sent.
+        waiting: list[TransferFile] = []
+        photo_uploaded = album.photo_uploaded
+        monkeypatch.setattr(album, 'photo_uploaded', waiting.append)
+        real_balance = send.get_balance
+
+        def complete_then_balance(owner):
+            # The send has the lock and has not listed the files yet.
+            services.complete_file_upload(late, [], storage=fake_storage)
+            return real_balance(owner)
+
+        monkeypatch.setattr(send, 'get_balance', complete_then_balance)
+        with run_queue():
+            sent = _send(album_draft)
+            for file in waiting:
+                photo_uploaded(file)
+        with run_queue():
+            jobs.resume_album_photos()
+
+        assert sent.size_bytes == sum(f.size for f in sent.files.all())
+        assert AlbumPhoto.objects.count() == 2
+        assert _photo(late).status == AlbumPhotoStatus.READY
+
+    def test_sending_adds_and_queues_a_photo_that_has_no_row_yet(
+        self, album_draft, fake_storage, queued, run_queue
+    ):
+        file = _add(album_draft, fake_storage)
+        AlbumPhoto.objects.all().delete()
+        queued.clear()
+        with run_queue():
+            _send(album_draft)
+        assert queued == [str(file.pk)]
+        assert _photo(file).status == AlbumPhotoStatus.PENDING
+
+
+class TestReusedDraft:
+    def test_it_starts_as_no_album(self, album_draft):
+        Transfer.objects.filter(pk=album_draft.pk).update(album_quality='low', album_sort='name')
+        reused = services.get_or_create_draft(album_draft.owner)
+        assert reused.pk == album_draft.pk
+        for transfer in (reused, _fresh(album_draft)):
+            assert (transfer.is_album, transfer.album_quality, transfer.album_sort) == (
+                False,
+                'both',
+                'taken',
+            )
+
+    def test_an_api_client_never_gets_an_album_it_did_not_ask_for(
+        self, album_draft, client, fake_storage
+    ):
+        response = client.post(
+            '/api/ft/transfers/',
+            headers={'Authorization': f'Bearer {CustomAccessToken.for_user(album_draft.owner)}'},
+        )
+        assert response.json()['id'] == str(album_draft.pk)
+        assert _fresh(album_draft).is_album is False
+
 
 class TestDeleting:
     def _two(self, album_draft, fake_storage, run_queue):
@@ -656,10 +798,33 @@ class TestDeleting:
                 delete_transfer_files(_fresh(album_draft), storage=fake_storage)
             # The record keeps what was read from the photo, without its copies.
             photo = _photo(first)
-            assert (photo.status, photo.thumb_bytes, photo.low_bytes) == ('pending', 0, 0)
+            assert (photo.status, photo.thumb_bytes, photo.low_bytes) == ('deleted', 0, 0)
             assert (photo.width, photo.height) == (64, 48)
         assert not _copies(fake_storage)
         assert _fresh(album_draft).derived_bytes == 0
+
+    def test_a_deleted_photo_is_never_built_queued_or_counted_again(
+        self, album_draft, fake_storage, run_queue, queued, monkeypatch
+    ):
+        file = _add(album_draft, fake_storage)
+        _set(file, status=AlbumPhotoStatus.FAILED, attempts=1, queued_at=None)
+        delete_transfer_files(_fresh(album_draft), storage=fake_storage)
+        assert _photo(file).status == AlbumPhotoStatus.DELETED
+        queued.clear()
+
+        monkeypatch.setattr(album, 'render_photo', lambda data: pytest.fail('built'))
+        album.run_build(file.pk)
+        later = timezone.now() + timedelta(days=1)
+        with run_queue():
+            album.resume(now=later)
+        assert not AlbumPhoto.objects.filter(album._due(later)).exists()
+        assert queued == []
+        unfinished = next(
+            index
+            for index in getattr(AlbumPhoto, '_meta').indexes
+            if index.name == 'ft_album_photo_unfinished'
+        )
+        assert not AlbumPhoto.objects.filter(unfinished.condition).exists()
 
     def test_a_verdict_survives_the_end(self, album_draft, fake_storage, run_queue):
         with run_queue():
@@ -738,27 +903,93 @@ class TestResume:
         resume()
         assert len(queued) == 1
 
-    def test_a_photo_waiting_its_turn_is_left_alone(self, photo, queued, resume):
-        _set(photo, queued_at=_ago(minutes=59))
+    def test_a_photo_queued_a_moment_ago_is_left_alone(self, photo, queued, resume):
+        _set(photo, queued_at=_ago(minutes=4))
         resume()
         assert queued == []
 
-    def test_a_long_backlog_collects_no_duplicates(
-        self, photo, album_draft, fake_storage, queued, resume
+    def test_a_task_still_waiting_is_never_doubled(
+        self, album_draft, fake_storage, database_queue, resume, run_queue
     ):
-        other = _add(album_draft, fake_storage, 'b.jpg')
-        _set(photo, queued_at=_ago(hours=5))
-        # The worker is getting through them: another was claimed a moment ago.
-        _set(other, status=AlbumPhotoStatus.READY, started_at=_ago(minutes=1), queued_at=None)
-        resume()
-        assert queued == []
+        """Behind hours of receipts, with nothing claimed for as long."""
+        with run_queue():
+            file = _add(album_draft, fake_storage)
+        assert DBTaskResult.objects.count() == 1
+        for _ in range(3):
+            _set(file, queued_at=_ago(hours=5))
+            resume()
+        assert DBTaskResult.objects.count() == 1
 
-    def test_a_lost_task_is_queued_again_once_the_queue_is_quiet(self, photo, queued, resume):
-        _set(photo, queued_at=_ago(hours=2))
+    @pytest.mark.parametrize('lost', ['gone', 'its worker died'])
+    def test_a_lost_task_is_queued_again_while_others_are_being_built(
+        self, album_draft, fake_storage, database_queue, resume, run_queue, lost
+    ):
+        with run_queue():
+            file = _add(album_draft, fake_storage, 'a.jpg')
+            other = _add(album_draft, fake_storage, 'b.jpg')
+        rows = [r for r in DBTaskResult.objects.all() if r.args_kwargs['args'] == [str(file.pk)]]
+        [row] = rows
+        if lost == 'gone':
+            row.delete()
+        else:
+            DBTaskResult.objects.filter(pk=row.pk).update(status='RUNNING')
+        _set(file, queued_at=_ago(minutes=6))
+        _set(other, status=AlbumPhotoStatus.READY, started_at=_ago(minutes=1), queued_at=None)
+
         resume()
-        assert queued == [str(photo.pk)]
+
+        ready = DBTaskResult.objects.filter(status='READY')
+        assert [r.args_kwargs['args'] for r in ready if r.pk != row.pk].count([str(file.pk)]) == 1
+
+    @pytest.mark.parametrize(
+        ('attempts', 'minutes', 'due'),
+        [
+            (1, 4, False),
+            (1, 6, True),
+            (2, 29, False),
+            (2, 31, True),
+            (3, 119, False),
+            (3, 121, True),
+        ],
+    )
+    def test_a_failed_photo_waits_longer_each_time(
+        self, photo, queued, resume, attempts, minutes, due
+    ):
+        _set(
+            photo,
+            status=AlbumPhotoStatus.FAILED,
+            attempts=attempts,
+            queued_at=None,
+            started_at=_ago(minutes=minutes),
+        )
         resume()
-        assert len(queued) == 1
+        assert queued == ([str(photo.pk)] if due else [])
+
+    @pytest.mark.parametrize('attempts', range(6))
+    @pytest.mark.parametrize('status', AlbumPhotoStatus.values)
+    def test_the_job_and_the_claim_agree_on_when(self, photo, status, attempts):
+        now = timezone.now()
+        edges = [*album.RETRY_DELAYS, album.BUILD_LEASE]
+        ages = [None, timedelta(0)] + [
+            edge + timedelta(seconds=step) for edge in edges for step in (-1, 0, 1)
+        ]
+        for age in ages:
+            _set(
+                photo,
+                status=status,
+                attempts=attempts,
+                queued_at=None,
+                started_at=None if age is None else now - age,
+            )
+            claimable = album._claimable(_photo(photo), now)
+            due = AlbumPhoto.objects.filter(album._due(now), file_id=photo.pk).exists()
+            # A row whose attempts are spent is never built; the job settles one that isn't
+            # already `failed`.
+            spent = attempts >= album.MAX_ATTEMPTS and (
+                status == 'pending'
+                or (status == 'building' and (age is None or age >= album.BUILD_LEASE))
+            )
+            assert due == (claimable or spent), age
 
     def test_a_failed_photo_after_its_cooldown(self, photo, queued, resume):
         _set(
@@ -774,11 +1005,11 @@ class TestResume:
         resume()
         assert queued == [str(photo.pk)]
 
-    def test_a_photo_that_failed_three_times_is_left(self, photo, queued, resume):
+    def test_a_photo_that_failed_every_time_is_left(self, photo, queued, resume):
         _set(
             photo,
             status=AlbumPhotoStatus.FAILED,
-            attempts=3,
+            attempts=album.MAX_ATTEMPTS,
             queued_at=None,
             started_at=_ago(days=1),
         )
@@ -801,7 +1032,12 @@ class TestResume:
 
     def test_a_stuck_build_with_no_attempts_left_fails(self, photo, queued, resume, fake_storage):
         fake_storage.put_object(album.thumb_key(photo.transfer_id, photo.pk), b'half')
-        _set(photo, status=AlbumPhotoStatus.BUILDING, attempts=3, started_at=_ago(minutes=11))
+        _set(
+            photo,
+            status=AlbumPhotoStatus.BUILDING,
+            attempts=album.MAX_ATTEMPTS,
+            started_at=_ago(minutes=11),
+        )
         resume()
         assert queued == []
         assert _photo(photo).status == AlbumPhotoStatus.FAILED
@@ -858,16 +1094,8 @@ class TestQueue:
         assert _a_receipt.priority == 0
         assert 'photos' in settings.TASKS['default']['QUEUES']
 
-    @pytest.fixture
-    def database_queue(self, settings):
-        settings.TASKS = {
-            'default': settings.TASKS['default'] | {'BACKEND': 'django_tasks_db.DatabaseBackend'}
-        }
-
     @pytest.mark.django_db(transaction=True)
     def test_the_receipts_worker_takes_everything_else_first(self, database_queue, monkeypatch):
-        from django_tasks_db.models import DBTaskResult
-
         first = album.build_album_photo.enqueue('00000000-0000-0000-0000-000000000001')
         second = album.build_album_photo.enqueue('00000000-0000-0000-0000-000000000002')
         later = _a_receipt.enqueue()

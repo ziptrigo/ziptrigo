@@ -11,17 +11,20 @@ the decoding, in the sandboxed child `renditions.run_sandboxed` starts; ordinary
 **When they are made.** A row is added, and its build queued, when a photo's upload completes on an
 album draft (`photo_uploaded`) and when the box is ticked (`set_album`). Unticking stops the waiting
 ones (a build refuses a transfer that is not an album) and keeps what is made; sending without the
-box deletes it (`drop_album`). Once sent, the photos are the ones uploaded by then.
+box deletes it (`drop_album`). **The send fixes the photos** (`add_for_sending`): under the lock it
+holds, the files it counts in `size_bytes` get their rows, and no row is added afterwards.
 
 **The queue.** `build_album_photo` is on the `photos` queue at priority `PRIORITY` (below 0): the
 `receipts` queue's worker serves both, so a receipt, a W-9 or an image shrink waiting there always
 goes first, and waits for at most the one photo being made. One task is one photo.
 
 **State** (`AlbumPhotoStatus`): `pending` -> `building` -> `ready` | `unavailable` (a verdict about
-the file, kept) | `failed` (nothing says the file is at fault: tried again, `MAX_ATTEMPTS` builds
-in all). A claim is one build: it adds to `attempts`, which then also names it, so a build that
-outlived its `BUILD_LEASE` can't write over the one that replaced it. `resume`
-(`file_transfer.resume_album_photos`) finds what was lost or got stuck.
+the file, kept) | `failed` (nothing says the file is at fault: tried again after each of
+`RETRY_DELAYS`, `MAX_ATTEMPTS` builds in all; ticking the box again on a draft starts over). Ending
+the transfer makes every row but an `unavailable` one `deleted`, for good. A claim is one build: it
+adds to `attempts`, which then also names it, so a build that outlived its `BUILD_LEASE` can't write
+over the one that replaced it. `resume` (`file_transfer.resume_album_photos`) finds what was lost or
+got stuck: a photo is queued again only when the queue holds no task for it.
 
 **Locking.** Every write to an `AlbumPhoto` row or to `Transfer.derived_bytes` is made while holding
 the transfer's row lock (`lock_transfer`), and rows are locked in one order: **`Transfer`, then
@@ -45,8 +48,9 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Max, Q, QuerySet, Sum
-from django.tasks import task
+from django.tasks import TaskResultStatus, task
 from django.utils import timezone
+from django_tasks_db.models import DBTaskResult
 
 from apps.core.services.queue import enqueue_after_commit
 from apps.core.services.storage import ObjectTooLargeError
@@ -54,6 +58,8 @@ from apps.core.services.storage import ObjectTooLargeError
 from ..models import (
     AlbumPhoto,
     AlbumPhotoStatus,
+    AlbumQuality,
+    AlbumSort,
     FileTransferSettings,
     Transfer,
     TransferFile,
@@ -70,17 +76,16 @@ MAX_SOURCE_BYTES = 50 * 1024 * 1024
 #: The image types (`sniff_image_type`) an album shows.
 PHOTO_TYPES = frozenset({'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'})
 
+#: How long after the start of a failed build the next one may start: after the first, the second
+#: and the third. Long enough in all to outlast an S3 or memory problem of a couple of hours.
+RETRY_DELAYS = (timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2))
 #: Builds of one photo in all, the first included.
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 #: How long a build may sit `building` before another may claim it (a worker that died).
 BUILD_LEASE = timedelta(minutes=10)
-#: How long after a failed build the next one may start.
-RETRY_COOLDOWN = timedelta(minutes=5)
-#: How long a queued photo may go unclaimed before the recovery job queues it again -- and only
-#: once no photo has been claimed for `QUEUE_QUIET_AFTER`, so a long backlog (or receipts ahead of
-#: it) never collects duplicate tasks.
-REQUEUE_AFTER = timedelta(hours=1)
-QUEUE_QUIET_AFTER = timedelta(minutes=15)
+#: A photo queued this recently is taken to be on its way, whatever the queue shows: the task is
+#: only inserted once the transaction that queued it has committed.
+REQUEUE_GRACE = timedelta(minutes=5)
 
 #: The queue of `build_album_photo`, and its priority there (lower than the default 0).
 QUEUE_NAME = 'photos'
@@ -168,6 +173,11 @@ def makes_copies(transfer: Transfer) -> bool:
     )
 
 
+def _ended(transfer: Transfer) -> bool:
+    """Whether the transfer is over (or its files are gone), so nothing is built for it again."""
+    return transfer.status not in _LIVE_STATUSES or transfer.files_deleted_at is not None
+
+
 def refresh_derived_bytes(transfer_id: object) -> int:
     """Set `derived_bytes` to the size of the ready copies, and return it."""
     total = (
@@ -190,19 +200,12 @@ def forget_photo(transfer_id: object, file_id: object) -> bool:
 
 
 def reset_photos(transfer_id: object) -> None:
-    """The transfer's objects are gone: no row has copies any more. What was read from the photos
-    stays with the transfer's record, and so does a verdict (`unavailable`). The caller sets
-    `derived_bytes` to 0 in the same transaction."""
+    """The transfer's objects are gone: no row has copies any more, and none will again
+    (`deleted`). What was read from the photos stays with the transfer's record, and so does a
+    verdict (`unavailable`). The caller sets `derived_bytes` to 0 in the same transaction."""
     AlbumPhoto.objects.filter(file__transfer_id=transfer_id).exclude(
         status=AlbumPhotoStatus.UNAVAILABLE
-    ).update(
-        status=AlbumPhotoStatus.PENDING,
-        thumb_bytes=0,
-        low_bytes=0,
-        attempts=0,
-        started_at=None,
-        queued_at=None,
-    )
+    ).update(status=AlbumPhotoStatus.DELETED, thumb_bytes=0, low_bytes=0, queued_at=None)
 
 
 def drop_album(locked: Transfer) -> None:
@@ -229,10 +232,13 @@ def delete_copies(
 
 
 def _waiting_for_rows() -> Q:
-    """Uploaded photos of an album that have no row: a filter on `TransferFile`. Once a transfer is
-    sent its photos are fixed, so a file that finished uploading afterwards is not one."""
-    return Q(uploaded=True, photo_type__in=PHOTO_TYPES, album_photo__isnull=True) & (
-        Q(transfer__status=TransferStatus.DRAFT) | Q(uploaded_at__lte=F('transfer__completed_at'))
+    """Uploaded photos of a draft that have no row: a filter on `TransferFile`. A sent transfer has
+    none to add: `add_for_sending` fixed its photos."""
+    return Q(
+        uploaded=True,
+        photo_type__in=PHOTO_TYPES,
+        album_photo__isnull=True,
+        transfer__status=TransferStatus.DRAFT,
     )
 
 
@@ -269,12 +275,26 @@ def _queue(photos: QuerySet, now: datetime) -> None:
         enqueue_after_commit(build_album_photo, str(file_id))
 
 
+def add_for_sending(locked: Transfer, files: list[TransferFile]) -> None:
+    """The album of a draft being sent: a row, queued, for each photo among `files` (the ones the
+    send counts in `size_bytes`) that lacks one. Called while `locked` is still a draft in the
+    database; a photo whose upload completed just before the send took the lock is waiting for it
+    and would find the transfer sent."""
+    _add_rows(locked, Q(pk__in=[file.pk for file in files]))
+    _queue(
+        AlbumPhoto.objects.filter(
+            file__transfer=locked, status=AlbumPhotoStatus.PENDING, queued_at__isnull=True
+        ),
+        timezone.now(),
+    )
+
+
 # -- Turning it on, and new uploads ----------------------------------------------------------------
 
 
 def set_album(transfer: Transfer, on: bool) -> None:
     """Tick or untick Photo album on a draft. Ticking queues every photo already uploaded that has
-    no copies yet.
+    no copies yet; ticking a box that was unticked also gives the `failed` ones their attempts back.
 
     Raises:
         ValidationError: albums are switched off (turning one on), the transfer is no longer a
@@ -291,16 +311,38 @@ def set_album(transfer: Transfer, on: bool) -> None:
             raise ValidationError(NOT_ALBUM_MESSAGE)
         Transfer.objects.filter(pk=locked.pk).update(is_album=on, last_activity_at=now)
         if on:
+            if not locked.is_album:
+                # Only on a change, so a repeated request can't keep retrying a file for ever.
+                AlbumPhoto.objects.filter(
+                    file__transfer=locked, status=AlbumPhotoStatus.FAILED
+                ).update(status=AlbumPhotoStatus.PENDING, attempts=0, started_at=None)
             locked.is_album = True
             _add_rows(locked)
-            unqueued = Q(queued_at__isnull=True) | Q(queued_at__lte=now - REQUEUE_AFTER)
             _queue(
                 AlbumPhoto.objects.filter(
-                    unqueued, file__transfer=locked, status=AlbumPhotoStatus.PENDING
+                    file__transfer=locked,
+                    status=AlbumPhotoStatus.PENDING,
+                    queued_at__isnull=True,
                 ),
                 now,
             )
     transfer.is_album = on
+
+
+def forget_choices(draft: Transfer) -> None:
+    """An empty draft being handed out again starts as a new one: not an album. Otherwise an API
+    client could get, and send, a box somebody ticked on the send page and walked away from."""
+    fresh = {
+        'is_album': False,
+        'album_quality': AlbumQuality.BOTH,
+        'album_sort': AlbumSort.TAKEN,
+        'cover_file_id': None,
+    }
+    if all(getattr(draft, name) == value for name, value in fresh.items()):
+        return
+    Transfer.objects.filter(pk=draft.pk, status=TransferStatus.DRAFT).update(**fresh)
+    for name, value in fresh.items():
+        setattr(draft, name, value)
 
 
 def photo_uploaded(file: TransferFile) -> None:
@@ -341,13 +383,22 @@ def build_album_photo(file_id: str) -> None:
     run_build(file_id)
 
 
+#: How `build_album_photo` is named in the queue's rows.
+_BUILD_TASK_PATH = build_album_photo.module_path
+
+
+def _retry_delay(attempts: int) -> timedelta:
+    """How long after the start of its `attempts`th build a failed photo may be built again."""
+    return RETRY_DELAYS[min(max(attempts, 1), len(RETRY_DELAYS)) - 1]
+
+
 def _claimable(photo: AlbumPhoto, now: datetime) -> bool:
     if photo.attempts >= MAX_ATTEMPTS:
         return False
     if photo.status == AlbumPhotoStatus.PENDING:
         return True
     if photo.status == AlbumPhotoStatus.FAILED:
-        return photo.started_at is None or photo.started_at <= now - RETRY_COOLDOWN
+        return photo.started_at is None or photo.started_at <= now - _retry_delay(photo.attempts)
     if photo.status == AlbumPhotoStatus.BUILDING:
         return photo.started_at is None or photo.started_at <= now - BUILD_LEASE
     return False
@@ -450,7 +501,9 @@ def _finish(
             # Ended, or unticked, while this ran.
             if status == AlbumPhotoStatus.UNAVAILABLE:
                 row.update(status=status)
-            else:
+            elif transfer is None or _ended(transfer):
+                row.update(status=AlbumPhotoStatus.DELETED)
+            else:  # unticked: ticking the box again builds it
                 row.update(status=AlbumPhotoStatus.PENDING, attempts=0, started_at=None)
             _delete_written(storage, written)
             return
@@ -534,30 +587,42 @@ def _checked(result: dict) -> RenderedPhoto:
 
 
 def _due(now: datetime) -> Q:
-    """The rows the recovery job has something to do with: a filter on `AlbumPhoto`."""
-    cooled = Q(started_at__isnull=True) | Q(started_at__lte=now - RETRY_COOLDOWN)
+    """The rows the recovery job has something to do with: a filter on `AlbumPhoto` (the job also
+    leaves out those the queue still holds a task for). When a row may be built again is
+    `_claimable`'s rule; a test keeps the two in step."""
+    cooled = Q(started_at__isnull=True)
+    for attempts in range(MAX_ATTEMPTS):
+        cooled |= Q(attempts=attempts, started_at__lte=now - _retry_delay(attempts))
     lapsed = Q(started_at__isnull=True) | Q(started_at__lte=now - BUILD_LEASE)
     spent = Q(attempts__gte=MAX_ATTEMPTS)
     pending = Q(status=AlbumPhotoStatus.PENDING)
     building = Q(status=AlbumPhotoStatus.BUILDING) & lapsed
     failed = Q(status=AlbumPhotoStatus.FAILED) & cooled & ~spent
 
-    unqueued = Q(queued_at__isnull=True)
-    if not AlbumPhoto.objects.filter(started_at__gt=now - QUEUE_QUIET_AFTER).exists():
-        unqueued |= Q(queued_at__lte=now - REQUEUE_AFTER)
+    unqueued = Q(queued_at__isnull=True) | Q(queued_at__lte=now - REQUEUE_GRACE)
     return ((pending | building | failed) & unqueued) | (building & spent)
+
+
+def _files_waiting_in_queue() -> set[str]:
+    """The files whose build is waiting its turn, from the database queue's own rows. A task a
+    worker has taken up is not counted: it claims the photo at once, and the row of one whose worker
+    died says `RUNNING` for ever."""
+    waiting = DBTaskResult.objects.filter(
+        status=TaskResultStatus.READY, task_path=_BUILD_TASK_PATH
+    ).values_list('args_kwargs', flat=True)
+    return {call['args'][0] for call in waiting.iterator()}
 
 
 def resume(*, now: datetime | None = None, storage: S3Storage | None = None) -> None:
     """Queue the photos that were never queued, lost their task or are due a retry, add the rows
-    an album is missing, and fail the builds whose attempts are spent. A transfer that fails is
-    logged and skipped."""
+    an album draft is missing, and fail the builds whose attempts are spent. A photo whose task is
+    still in the queue is left alone, however long the queue is. A transfer that fails is logged and
+    skipped."""
     now = now or timezone.now()
-    due = _due(now)
+    due = _due(now) & ~Q(file_id__in=_files_waiting_in_queue())
     missing = TransferFile.objects.filter(
         _waiting_for_rows(),
         transfer__is_album=True,
-        transfer__status__in=_LIVE_STATUSES,
         transfer__files_deleted_at__isnull=True,
     )
     unfinished = AlbumPhoto.objects.filter(

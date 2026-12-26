@@ -14,14 +14,16 @@ if TYPE_CHECKING:
 
 class AlbumPhotoStatus(models.TextChoices):
     """The state of one photo's album copies (`services.album`): waiting for the worker, being
-    made, ready, failed (a transient problem: retried a limited number of times) or unavailable
-    (this file can't be processed -- damaged or over the limits: a verdict, kept)."""
+    made, ready, failed (a transient problem: retried a limited number of times), unavailable
+    (this file can't be processed -- damaged or over the limits: a verdict, kept) or deleted (the
+    transfer ended and took the copies: for good)."""
 
     PENDING = 'pending', 'Pending'
     BUILDING = 'building', 'Building'
     READY = 'ready', 'Ready'
     FAILED = 'failed', 'Failed'
     UNAVAILABLE = 'unavailable', 'Unavailable'
+    DELETED = 'deleted', 'Deleted'
 
 
 class AlbumPhoto(models.Model):
@@ -53,7 +55,7 @@ class AlbumPhoto(models.Model):
             null=True,
             blank=True,
             help_text='When a build was last queued and not yet taken up; null when none is '
-            'waiting. Keeps the recovery job from queueing a photo that is only waiting its turn.',
+            'waiting.',
         ),
     )
     started_at = cast(
@@ -124,8 +126,6 @@ class AlbumPhoto(models.Model):
                 name='ft_album_photo_unfinished',
                 condition=Q(status__in=['pending', 'building', 'failed']),
             ),
-            # The same job asks whether any photo was claimed lately.
-            models.Index(fields=['started_at'], name='ft_album_photo_started'),
         ]
 
     def __str__(self) -> str:

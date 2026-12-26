@@ -3870,27 +3870,36 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
 - *Data.* `Transfer.is_album` (set on the **draft** with `album.set_album`, refused while the setting is off, once sent, anonymous or a
   request), `album_quality` (`both` | `low`), `album_sort` (`taken` | `name` | `manual`), `cover_file`, `derived_bytes`;
   `TransferFile.photo_type` (`sniff_image_type` of the same head `preview_type` is read from, set for **every** completed upload, file
-  requests included; `preview_type` is unchanged); `AlbumPhoto`, one per photo (status `pending|building|ready|failed|unavailable`,
+  requests included; `preview_type` is unchanged); `AlbumPhoto`, one per photo (status `pending|building|ready|failed|unavailable|deleted`,
   `attempts`, `started_at`, `queued_at`, `width`/`height` of the original after orientation, `thumb_bytes`, `low_bytes`, `position`,
-  `taken_at` as the camera's wall clock in text, `info`, `has_location`; never coordinates or a serial number).
+  `taken_at` as the camera's wall clock in text, `info`, `has_location`; never coordinates or a serial number). A draft
+  `get_or_create_draft` hands out again is reset to no album (`album.forget_choices`), so an API client never sends one unasked (the
+  web page reloading an empty ticked draft then starts unticked).
 - *Copies.* `transfers/<id>/album/<file id>/low.webp` (longest side 1600, quality 85, never enlarged) and `thumb.webp` (480, 75): converted
   to sRGB before the colour profile is dropped, orientation applied, no EXIF/XMP/ICC, alpha kept, a GIF's first frame. Made in the
   previews' sandboxed child with its own memory budget, **`FILE_TRANSFER_ALBUM_MEMORY_MB`** (768), and limits of 50 MB a file and, by format,
   100 MP (JPEG), 64 (HEIC), 50 (PNG, GIF) and 30 (WebP): `album_render.MAX_PIXELS` has the measurements. EXIF is untrusted text, cleaned in
   the child and again by the parent.
 - *When.* A row is added and queued when a photo's upload completes on an album draft and when the box is ticked. Unticking stops the waiting
-  builds (the made copies stay); `finalize_send` without the box deletes them. Send doesn't wait. Once sent the photos are those uploaded by then.
+  builds (the made copies stay); `finalize_send` without the box deletes them. Send doesn't wait. **The send fixes the photos**
+  (`album.add_for_sending`): under its lock, the files it counts in `size_bytes` get their rows, and no row is added afterwards.
+- *Retries.* A build that fails for a reason that isn't the file's (`failed`) is tried again 5 minutes, 30 minutes and 2 hours after the
+  start of the last one (`RETRY_DELAYS`), 4 builds in all; ticking the box again on a draft gives the `failed` ones their attempts back.
+  `unavailable` is a verdict about the file and is never retried.
 - *Queue.* `build_album_photo` is on the **`photos`** queue at **priority -10**, served by the `receipts` worker
   (`db_worker --queue-name receipts,photos`), so anything else waiting there goes first; one task is one photo (see "Queue and scheduler").
-  `file_transfer.resume_album_photos` (every 5 minutes) adds missing rows, queues what lost its task (only once it has waited an hour **and**
-  no photo was claimed for 15 minutes, so a backlog collects no duplicates) or is due a retry, and fails a build whose 3 attempts are spent.
+  `file_transfer.resume_album_photos` (every 5 minutes) adds a draft's missing rows, queues what is due a retry or lost its task, and fails
+  a build whose attempts are spent. A photo is queued again only when the queue holds no `READY` task for it (it reads
+  `django_tasks_db`'s rows, so a long backlog collects no duplicates) and it wasn't queued in the last 5 minutes (`REQUEUE_GRACE`: the task
+  is inserted after the commit).
 - *Billing.* Metering, `daily_cost` and the Costs page use **`Transfer.billed_bytes`** = `size_bytes + derived_bytes`; `size_bytes` still
   means the uploaded files. `derived_bytes` is never incremented: `album.refresh_derived_bytes` sets it to the sum of the ready photos, under
   the transfer's row lock, in the transaction that changes one.
 - *Locking*: **`Transfer`, then `TransferFile`, then `AlbumPhoto`** (`rename_file` locks in that order too). Every write to an album row or to
   `derived_bytes` holds the transfer's lock.
-- *Deletion.* Removing a file takes its row and copies; ending a transfer deletes the prefix, resets the rows and zeroes `derived_bytes`
-  (what was read from the photo stays with the record); aborting a draft deletes the rows. Admin: read-only `AlbumPhotoAdmin`, no object keys.
+- *Deletion.* Removing a file takes its row and copies; ending a transfer deletes the prefix, marks the rows `deleted` (final: never built
+  or queued again; an `unavailable` one keeps its verdict) and zeroes `derived_bytes` (what was read from the photo stays with the record);
+  aborting a draft deletes the rows. Admin: read-only `AlbumPhotoAdmin`, no object keys.
 - *Still to come:* the send page (checkbox, warnings, thumbnails, order, cover, quality, location notice, dashboard, refusing an album with no
   photos) in PR 2; the album page, full screen, photo info and links in PR 3; downloads, zips (`AlbumZip`, its purge job,
   `DownloadEvent.photo_count`), counting and low-res only in PR 4; the email cover, API and CLI, data export, Costs wording, Privacy Policy and

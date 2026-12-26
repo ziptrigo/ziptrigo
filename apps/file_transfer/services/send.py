@@ -72,7 +72,6 @@ def finalize_send(transfer: Transfer, options: SendOptions, *, ip: str | None = 
     if transfer.owner is not None:
         check_not_blocked(email=transfer.owner.email, ip=ip)
 
-    now = timezone.now()
     with transaction.atomic():
         # Lock the row for the whole check-and-flip: a double submit of the same draft (two
         # `send_submit` POSTs racing each other) must not both pass the "still a draft" check
@@ -80,6 +79,8 @@ def finalize_send(transfer: Transfer, options: SendOptions, *, ip: str | None = 
         # winner has committed, and by then this re-read sees `ACTIVE` and correctly rejects it,
         # rather than both sending duplicate recipient emails.
         locked = Transfer.objects.select_for_update().get(pk=transfer.pk)
+        # Read once the lock is held: waiting for it can take a while.
+        now = timezone.now()
         if locked.status != TransferStatus.DRAFT:
             raise ValidationError('Transfer has already been sent.')
         if locked.owner is None:
@@ -97,9 +98,13 @@ def finalize_send(transfer: Transfer, options: SendOptions, *, ip: str | None = 
         locked.max_downloads = options.max_downloads
         locked.password_hash = hash_password(options.password) if options.password else ''
         locked.notify_on_download = options.notify_on_download
-        locked.size_bytes = sum(f.size for f in locked.files.filter(uploaded=True))
-        if not locked.is_album:
-            # Unticked before sending: whatever was made for the album is deleted (issue #491).
+        files = list(locked.files.filter(uploaded=True))
+        locked.size_bytes = sum(f.size for f in files)
+        if locked.is_album:
+            # The album holds the very files `size_bytes` counts (issue #491).
+            album.add_for_sending(locked, files)
+        else:
+            # Unticked before sending: whatever was made for the album is deleted.
             album.drop_album(locked)
         locked.status = TransferStatus.ACTIVE
         locked.completed_at = now

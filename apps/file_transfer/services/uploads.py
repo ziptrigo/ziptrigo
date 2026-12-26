@@ -59,7 +59,8 @@ def get_or_create_draft(owner: AbstractBaseUser) -> Transfer:
     to the 24h `cleanup_drafts` grace period. A draft that already has files is left alone and a
     fresh one is created instead -- the send page's file list is only tracked in the browser, so
     reusing one that already has files would silently attach new uploads to files the page has no
-    record of. Nor is one older than `DRAFT_REUSE_WINDOW`.
+    record of. Nor is one older than `DRAFT_REUSE_WINDOW`. A reused draft is not a photo album,
+    whatever was ticked on it.
     """
     existing = (
         Transfer.objects.filter(
@@ -72,7 +73,10 @@ def get_or_create_draft(owner: AbstractBaseUser) -> Transfer:
         .order_by('-created_at')
         .first()
     )
-    return existing or create_draft(owner)
+    if existing is None:
+        return create_draft(owner)
+    album.forget_choices(existing)
+    return existing
 
 
 def add_file(

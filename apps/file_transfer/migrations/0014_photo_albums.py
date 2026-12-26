@@ -50,8 +50,8 @@ class Migration(migrations.Migration):
             name='AlbumPhoto',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('status', models.CharField(choices=[('pending', 'Pending'), ('building', 'Building'), ('ready', 'Ready'), ('failed', 'Failed'), ('unavailable', 'Unavailable')], db_default='pending', default='pending', max_length=16)),
-                ('queued_at', models.DateTimeField(blank=True, help_text='When a build was last queued and not yet taken up; null when none is waiting. Keeps the recovery job from queueing a photo that is only waiting its turn.', null=True)),
+                ('status', models.CharField(choices=[('pending', 'Pending'), ('building', 'Building'), ('ready', 'Ready'), ('failed', 'Failed'), ('unavailable', 'Unavailable'), ('deleted', 'Deleted')], db_default='pending', default='pending', max_length=16)),
+                ('queued_at', models.DateTimeField(blank=True, help_text='When a build was last queued and not yet taken up; null when none is waiting.', null=True)),
                 ('started_at', models.DateTimeField(blank=True, help_text='When the current (or latest) build claimed the photo: one older than the lease can be claimed again.', null=True)),
                 ('attempts', models.PositiveSmallIntegerField(db_default=0, default=0)),
                 ('width', models.PositiveIntegerField(db_default=0, default=0, help_text='Of the original, after its orientation.')),
@@ -66,7 +66,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['position', 'id'],
-                'indexes': [models.Index(condition=models.Q(('status__in', ['pending', 'building', 'failed'])), fields=['status'], name='ft_album_photo_unfinished'), models.Index(fields=['started_at'], name='ft_album_photo_started')],
+                'indexes': [models.Index(condition=models.Q(('status__in', ['pending', 'building', 'failed'])), fields=['status'], name='ft_album_photo_unfinished')],
             },
         ),
     ]

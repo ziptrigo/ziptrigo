@@ -125,7 +125,7 @@ class FileTransferConfig(AppConfig):
                 description=(
                     'Makes the thumbnails and low-res copies of photo albums that were left '
                     'behind: queues photos whose task was lost, got stuck or failed, and gives up '
-                    'on a photo after 3 attempts.'
+                    'on a photo after 4 attempts.'
                 ),
                 interval=timedelta(minutes=5),
                 lease=timedelta(minutes=10),
