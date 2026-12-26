@@ -86,14 +86,23 @@ def build_message(
 class SmtpEmailBackend:
     """The site's email backend in real-services mode (installed in place of every kind)."""
 
-    def send_email(self, to: str, subject: str, text_body: str, html_body: str | None = None):
+    def send_email(
+        self,
+        to: str,
+        subject: str,
+        text_body: str,
+        html_body: str | None = None,
+        sender_name: str = '',
+    ):
+        from apps.core.services.email import from_header
+
         config = e2e_env.load_mail_config()
         message = build_message(
             to=to,
             subject=subject,
             text_body=text_body,
             html_body=html_body,
-            sender=config.smtp.sender,
+            sender=from_header(config.smtp.sender, sender_name),
             run=run_id(),
         )
         try:

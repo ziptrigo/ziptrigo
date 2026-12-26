@@ -181,7 +181,10 @@ def test_a_title_is_the_recipients_subject_only(
     recipient = next(e for e in sent_emails if e['to'] == 'a@example.com')
     assert recipient['subject'] == 'Secret plans'
     assert 'Secret plans' not in recipient['text_body']
+    # The recipient's From names the account; the sender's own copy stays plain ZipTrigo (#489).
+    assert recipient['sender_name'] == draft_transfer.owner.name
     sender = next(e for e in sent_emails if e['to'] != 'a@example.com')
+    assert 'sender_name' not in sender
     assert 'Secret plans' not in sender['subject']
     assert 'report.pdf' in sender['subject']
     assert 'Your transfer "Secret plans"' in sender['text_body']
@@ -398,6 +401,7 @@ def test_the_invite_emails_of_an_untitled_request(make_request, sent_emails):
     sent_emails.clear()
     emails.send_request_invite.call(str(transfer.id), 'x@example.org')
     assert sent_emails and 'Untitled' not in sent_emails[0]['text_body']
+    assert sent_emails[0]['sender_name'] == transfer.owner.name
     assert 'Untitled' not in sent_emails[0]['html_body']
     assert sent_emails[0]['subject'] == "You've been asked to upload files"
 

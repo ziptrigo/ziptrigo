@@ -346,4 +346,5 @@ def send_share_email(link_id: str, email: str, message: str = '', claimed_at: st
         subject=SUBJECT,
         text_body=render_to_string('qr_code/emails/share.txt', context),
         html_body=render_to_string('qr_code/emails/share.html', context),
+        sender_name=share.owner_of(link.qrcode).name,
     )

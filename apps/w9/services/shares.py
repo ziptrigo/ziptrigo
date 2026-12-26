@@ -538,4 +538,5 @@ def send_share_email(share_id: str, email: str, claimed_at: str = '') -> None:
         subject=SUBJECT,
         text_body=render_to_string('w9/emails/share.txt', context),
         html_body=render_to_string('w9/emails/share.html', context),
+        sender_name=share.user.name,
     )

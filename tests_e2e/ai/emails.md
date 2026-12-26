@@ -21,6 +21,8 @@ every email follows:
   `<b>` or `<script>`. A text-only email has **no** HTML part at all.
 - **Links.** Absolute, on the server's own `BASE_URL` (written `<BASE>` below, e.g.
   `http://localhost:8765`), and each one opens the right page.
+- **From** (issue #489). An email to somebody else that an account asked for reads `<account name> via ZipTrigo`
+  at the site's own address; every other email comes from the plain address (MAIL-41).
 - **Dates and times** (issue #245). Every email that prints a date or time uses one wording for every
   recipient, signed up or not: `Mon D, YYYY, h:mm AM/PM` (`Nov 5, 2026, 9:05 PM`), and the ones that say UTC keep saying it.
   The recipient's (or sender's) own `mm/dd/yyyy` / `dd/mm/yyyy` and 12-/24-hour setting never reaches an email: before
@@ -751,10 +753,23 @@ two paid notes; the admin spends the balance down to exactly 7; shell access.
 | 4 | Resend (ACC-63 step 7, after 10 minutes) and cancel the invitation before the email is read; open the mailbox. | A resend sends a second identical email; once the invitation is cancelled no further email is sent for it. |
 | 5 | Open the link while signed out. | The login page, then the account page with the **Apps you can use for others** section after signing in as the invited address. |
 
+### MAIL-41 The From names the account on emails to other people
+
+**Purpose:** an email sent to somebody else on a person's behalf shows who it is from, at our own address,
+and no other email does (issue #489).
+**Preconditions:** MAIL-12, MAIL-17, MAIL-27, MAIL-31, MAIL-33, MAIL-35 and MAIL-40 ran.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/__e2e__/mail/`: the **From** of the recipient emails of MAIL-12 (step 3), MAIL-27, MAIL-31, MAIL-33, MAIL-35 and MAIL-40. | Each reads `<that account's name> via ZipTrigo <address>`, the address being the site's sender (in real mode, the SMTP sender of `emails.yaml`), never the account's own email. |
+| 2 | The **From** of the sender copy (MAIL-12 step 7), the W-9 code email (MAIL-34), the anonymous send's emails (MAIL-17) and the confirmation and password emails (MAIL-02, MAIL-05). | The plain address: no `via ZipTrigo`. |
+| 3 | Set `MAIL_USER`'s name to `João "JC" Doe, Jr.` on `/account/`, send a transfer to `qa.mail.from.<R>@example.com`. | **From** reads `João "JC" Doe, Jr. via ZipTrigo <address>`, the accent and punctuation intact (no `=?utf-8?` text). |
+| 4 | Set the name to `billing@bank.example`, send another transfer to the same address. | The plain address: a name holding `@` is not used. Restore the name. |
+
 ### MAIL-23 Every email of the run follows the rules
 
 **Purpose:** a final sweep over everything this file made the site send.
-**Preconditions:** MAIL-01 to MAIL-40 have run.
+**Preconditions:** MAIL-01 to MAIL-41 have run.
 
 | # | Action | Expected result |
 |---|---|---|

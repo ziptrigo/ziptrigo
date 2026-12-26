@@ -1710,6 +1710,23 @@ box and the extension shown beside it. Only rows change: every product keys its 
   Escape, Enter, the focus after saving, the send form not submitted); AI cases TODO-79, FT-72,
   RCPT-73.
 
+### Sender name on emails
+
+Issue #489. An email **to somebody else that an account asked for** reads `John Doe via ZipTrigo
+<no-reply@ziptrigo.com>`: pass `send_email(..., sender_name=<the account's name>)`
+(`apps.core.services.email`). The address stays ours, since SES only sends from a verified identity
+and another domain's address would fail DMARC, and there is no Reply-To. `sender_display_name` is the
+one place the name is made safe (it is free text): control and format characters dropped, cut to 64,
+**not used at all when it holds an `@`**, `via ZipTrigo` always added; `from_header` encodes a
+non-ASCII one (RFC 2047). No usable name (an anonymous sender, a blank name) is the plain sender.
+
+- **With it:** a transfer's recipient email, a file request invite, a shared QR code, W-9s shared with
+  accounting, a W-9 request to a vendor, the "use my apps" invitation. A new email of this kind passes it.
+- **Without it:** everything an account gets about itself, sign-in and verification codes (the W-9 share's
+  code too) and security notices.
+
+Tests: `apps/core/tests/test_email.py`; AI case MAIL-41.
+
 ### Notifications
 
 `apps.core` has a site-wide **in-app notification system** (issue #169): a bell in the header of

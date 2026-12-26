@@ -691,6 +691,7 @@ def send_request_email(request_id: str, claimed_at: str = '') -> None:
         subject=SUBJECT,
         text_body=render_to_string('w9/emails/request.txt', context),
         html_body=render_to_string('w9/emails/request.html', context),
+        sender_name=owner.name,
     )
 
 

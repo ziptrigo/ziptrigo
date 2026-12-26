@@ -244,6 +244,7 @@ class SentEmail:
     text_body: str
     html_body: str | None
     sent_at: datetime
+    sender: str = ''
 
 
 _mailbox: list[SentEmail] = []
@@ -253,10 +254,14 @@ _mailbox_lock = threading.Lock()
 class MailboxEmailBackend(email_service.ConsoleEmailBackend):
     """Prints like the console backend and keeps a copy for `/__e2e__/mail/`."""
 
-    def send_email(self, to, subject, text_body, html_body=None):
-        super().send_email(to, subject, text_body, html_body)
+    def send_email(self, to, subject, text_body, html_body=None, sender_name=''):
+        super().send_email(to, subject, text_body, html_body, sender_name)
+        # As a mail client shows it: the name readable, not encoded.
+        display = email_service.sender_display_name(sender_name)
+        address = settings.AWS_SES_SENDER
+        sender = f'{display} <{address}>' if display else address
         with _mailbox_lock:
-            _mailbox.insert(0, SentEmail(to, subject, text_body, html_body, datetime.now()))
+            _mailbox.insert(0, SentEmail(to, subject, text_body, html_body, datetime.now(), sender))
 
 
 def install_mailbox() -> None:
