@@ -31,6 +31,7 @@ from ..schemas import (
     TransferSchema,
     TransferUpdateSchema,
 )
+from ..services import album_choices
 from ..services.actions import TransferHeldError
 from ..services.blocklist import BLOCKED_MESSAGE, BlockedSenderError, is_blocked
 from .router import router
@@ -124,6 +125,21 @@ def get_transfer(request, transfer_id: UUID):
     return _owned_transfer(request, transfer_id, include_drafts=True)
 
 
+def _choose_album(draft: Transfer, payload: FinalizeTransferSchema) -> None:
+    """Apply the album fields of `payload` to the draft, as the web send page does one by one."""
+    is_album = draft.is_album if payload.album is None else payload.album
+    if not is_album and (payload.album_quality or payload.album_sort or payload.cover_file_id):
+        raise ValidationError('album_quality, album_sort and cover_file_id need album: true.')
+    if payload.album is not None:
+        services.set_album(draft, payload.album)
+    if payload.album_quality:
+        album_choices.set_quality(draft, payload.album_quality)
+    if payload.album_sort:
+        album_choices.set_sort(draft, payload.album_sort)
+    if payload.cover_file_id:
+        album_choices.set_cover(draft, payload.cover_file_id)
+
+
 @router.post('/transfers/{transfer_id}/send', response=TransferSchema, auth=auth)
 def finalize_transfer(request, transfer_id: UUID, payload: FinalizeTransferSchema):
     """Apply the sender's options and send the transfer (spec section 2 and 14) -- the JWT API's
@@ -146,7 +162,10 @@ def finalize_transfer(request, transfer_id: UUID, payload: FinalizeTransferSchem
         notify_on_download=payload.notify_on_download,
     )
     try:
-        services.finalize_send(transfer, options, ip=client_ip(request))
+        # Together, so a send that is refused leaves the draft as it was.
+        with transaction.atomic():
+            _choose_album(transfer, payload)
+            services.finalize_send(transfer, options, ip=client_ip(request))
     except BlockedSenderError as exc:
         raise HttpError(403, exc.messages[0])
     except ValidationError as exc:

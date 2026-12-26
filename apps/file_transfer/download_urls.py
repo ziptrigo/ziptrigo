@@ -37,6 +37,7 @@ urlpatterns = [
     path('t/<str:slug>/files/<uuid:file_id>/', download_file, name='download-file'),
     # A photo album (issue #491): the page itself is `t:download`.
     path('t/<str:slug>/album/', album_views.album_state, name='album'),
+    path('t/<str:slug>/cover.jpg', album_views.album_cover_image, name='album-cover'),
     path(
         't/<str:slug>/album/<uuid:file_id>/thumb/',
         album_views.album_image,

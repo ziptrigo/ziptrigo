@@ -725,6 +725,40 @@ def test_send_title_is_sent_and_blank_by_default(token_file, tmp_path, monkeypat
     assert bodies[0]['title'] == '' and bodies[1]['title'] == 'Q3 report [bold]'
 
 
+def test_send_as_a_photo_album(token_file, tmp_path, monkeypatch):
+    """Issue #491: `--album` and `--low-res-only`; without them nothing is said of an album."""
+    token_file.write_text('tok')
+    path = tmp_path / 'a.bin'
+    path.write_bytes(b'x' * 10)
+    bodies = []
+
+    def fake_post(url, json=None, headers=None, **kwargs):
+        if url.endswith('/transfers/'):
+            return FakeResponse(201, {'id': 'draft-123'})
+        if url.endswith('/files/'):
+            return FakeResponse(201, {'file_id': 'f1', 'part_size_bytes': 1024, 'part_count': 1})
+        if url.endswith('/parts/'):
+            return FakeResponse(200, {'urls': {'1': 'https://s3.example.com/put'}})
+        if url.endswith('/complete/'):
+            return FakeResponse(200, {'ok': True})
+        if url.endswith('/send'):
+            bodies.append(json)
+            return FakeResponse(200, {'download_url': 'https://app.test/t/abc/'})
+        raise AssertionError(f'unexpected POST {url}')
+
+    monkeypatch.setattr('requests.post', fake_post)
+    monkeypatch.setattr('requests.put', lambda *a, **k: FakeResponse(200, headers={'ETag': 'e'}))
+
+    def send(*options):
+        return runner.invoke(filetransfer.app, ['send', 'local', str(path), *options]).exit_code
+
+    assert send('--low-res-only') == 2 and not bodies
+    assert [send(), send('--album'), send('--album', '--low-res-only')] == [0, 0, 0]
+    assert 'album' not in bodies[0]
+    assert (bodies[1]['album'], bodies[1]['album_quality']) == (True, 'both')
+    assert (bodies[2]['album'], bodies[2]['album_quality']) == (True, 'low')
+
+
 def test_disable_command_patches_transfer(token_file, monkeypatch):
     token_file.write_text('tok')
     seen = {}

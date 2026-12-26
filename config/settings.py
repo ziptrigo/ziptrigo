@@ -827,6 +827,9 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # and what the page asks while some are prepared. One visit is up to a hundred thumbnails and
     # as many low-res copies, and a family or an office may share an address.
     'FT_ALBUM_VIEW_IP': (1200, 60),
+    # The cover in an album's email, per IP. It is made each time it is asked for, and a mail
+    # service asks for all its users from a few addresses.
+    'FT_ALBUM_COVER_IP': (240, 60),
     # Asking for a zip of album photos, per IP. Each new selection is a build and up to a day of
     # storage nobody pays for (at most 10 an album); asking for the same one again costs nothing.
     'FT_ALBUM_ZIP_IP': (30, 10 * 60),

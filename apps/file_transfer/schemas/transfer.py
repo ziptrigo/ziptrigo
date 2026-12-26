@@ -4,12 +4,13 @@ a draft, finalizing (sending) it, listing, reading and updating one.
 
 import re
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from ninja import Schema
 from pydantic import BeforeValidator, Field
 
+from ..services import album_choices
 from ..services.expiry_choices import NO_EXPIRATION_CHOICE, end_of_day
 from ..services.limits import MAX_MESSAGE_LENGTH
 
@@ -69,6 +70,31 @@ class TransferFileSchema(Schema):
     client_last_modified: int | None = None
 
 
+class TransferAlbumSchema(Schema):
+    """A transfer sent as a photo album (issue #491): recipients browse its photos instead of a list
+    of files."""
+
+    quality: Literal['both', 'low'] = Field(
+        description='What recipients can download: `both` (low res and the originals) or `low`.'
+    )
+    sort: Literal['taken', 'name', 'manual'] = Field(
+        description='The order of the photos: date taken, file name, or one the sender arranged '
+        'on the website.'
+    )
+    cover_file_id: UUID | None = Field(
+        description='The photo chosen as the cover; null: the first.'
+    )
+    photos: int
+    other_files: int = Field(
+        description='Files that are not photos. The album does not show them; they are only in '
+        'the zip of all the originals.'
+    )
+    copies_bytes: int = Field(
+        description="The size of the photos' thumbnails and low-res copies so far, billed with "
+        '`size_bytes`.'
+    )
+
+
 class TransferSchema(Schema):
     """One transfer, as returned by every read/write endpoint below. Mirrors the fields the
     dashboard shows (spec section 6), never the password itself."""
@@ -90,6 +116,21 @@ class TransferSchema(Schema):
     credits_charged: int
     download_url: str
     created_at: datetime | None
+    album: TransferAlbumSchema | None = Field(description='Null unless it is a photo album.')
+
+    @staticmethod
+    def resolve_album(obj) -> dict | None:
+        summary = album_choices.summary(obj)
+        if summary is None:
+            return None
+        return {
+            'quality': obj.album_quality,
+            'sort': obj.album_sort,
+            'cover_file_id': obj.cover_file_id,
+            'photos': summary.photos,
+            'other_files': summary.others,
+            'copies_bytes': summary.copies_bytes,
+        }
 
     @staticmethod
     def resolve_recipients(obj) -> list:
@@ -125,7 +166,13 @@ class FinalizeTransferSchema(Schema):
     link in the response (`download_url`) and in their own copy of the email, and shares it.
 
     `title` is optional (issue #318): up to 100 characters, shown on the download page and in the
-    dashboard (`display_name` is the title, else the first file's name). Never in an email subject."""
+    dashboard (`display_name` is the title, else the first file's name). It is the subject of the
+    recipients' email.
+
+    `album: true` sends it as a photo album, which needs at least one photo (JPEG, PNG, WebP, GIF
+    or HEIC); the other `album_*` fields and `cover_file_id` go with it. The photos are prepared
+    after sending, so the album may show some a little later. In an album with
+    `album_quality: "low"` nothing counts as a download, so `max_downloads` is not kept."""
 
     recipients: list[str] = []
     title: str = ''
@@ -135,6 +182,22 @@ class FinalizeTransferSchema(Schema):
     max_downloads: int | None = None
     password: str = ''
     notify_on_download: bool = True
+    album: bool | None = Field(
+        None,
+        description='Whether to send it as a photo album. Left out: as the draft is, which is not '
+        'an album unless that was chosen on the website.',
+    )
+    album_quality: Literal['both', 'low'] | None = Field(
+        None,
+        description='What recipients can download: `both` (the default: low res and the '
+        'originals) or `low`.',
+    )
+    album_sort: Literal['taken', 'name'] | None = Field(
+        None, description='The order of the photos: date taken (the default) or file name.'
+    )
+    cover_file_id: UUID | None = Field(
+        None, description='The photo to use as the cover. Left out: the first one.'
+    )
 
 
 class TransferUpdateSchema(Schema):

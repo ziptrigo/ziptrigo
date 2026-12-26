@@ -31,7 +31,12 @@ def cost_section(user: User) -> CostSection:
         ),
         storage(
             'Keep the files available',
-            'Each transfer, for its size, while it is active.',
+            'Each transfer, for its size, while it is active.'
+            + (
+                ' A photo album also stores a smaller copy of each photo.'
+                if config.albums_enabled
+                else ''
+            ),
             unit='per day',
         ),
         free('"Download all" as a zip'),

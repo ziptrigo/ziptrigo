@@ -346,6 +346,12 @@ def filetransfer_send(
         '--draft-id',
         help='Resume an interrupted send: the draft id printed by a previous, failed run.',
     ),
+    album: bool = typer.Option(
+        False, '--album', help='Send as a photo album: recipients browse the photos.'
+    ),
+    low_res_only: bool = typer.Option(
+        False, '--low-res-only', help='With --album: recipients can only download low res.'
+    ),
 ):
     """
     Send files or folders: create (or resume) a draft, upload every file directly to S3 with
@@ -360,8 +366,13 @@ def filetransfer_send(
         filetransfer send report.pdf  # no recipient: you get the link to share
         filetransfer send report.pdf --title "Q3 report" --to a@example.com
         filetransfer send ./photos --to a@example.com --draft-id 1b6e...  # resume
+        filetransfer send ./photos --to a@example.com --album --low-res-only
     """
     import requests
+
+    if low_res_only and not album:
+        logger.error('--low-res-only goes with --album.')
+        raise typer.Exit(2)
 
     select_environment(environment)
     headers = get_headers(CLI)
@@ -406,7 +417,10 @@ def filetransfer_send(
                 'expiry_choice': expiry,
                 'max_downloads': max_downloads,
                 'password': password,
-            },
+            }
+            | (
+                {'album': True, 'album_quality': 'low' if low_res_only else 'both'} if album else {}
+            ),
             headers=headers,
         )
         _raise_for_api_error(response)
@@ -501,6 +515,11 @@ def filetransfer_show(environment: EnvironmentAnnotation, transfer_id: str):
     if transfer.get('title'):
         console.print(f'[cyan]Title:[/cyan] {escape(transfer["title"])}')
     console.print(f'[cyan]Status:[/cyan] {transfer["status"]}')
+    if shown_as := transfer.get('album'):
+        sizes = 'low res only' if shown_as['quality'] == 'low' else 'low and high res'
+        console.print(f'[cyan]Photo album:[/cyan] {shown_as["photos"]} photos, {sizes}')
+        if shown_as['other_files']:
+            console.print(f'  {shown_as["other_files"]} other files, not shown in the album')
     console.print('[cyan]Recipients:[/cyan]')
     if transfer['recipients']:
         for recipient in transfer['recipients']:
