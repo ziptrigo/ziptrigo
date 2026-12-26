@@ -114,7 +114,7 @@ window.albumViewer = function () {
             window.clearTimeout(slideTimer);
             window.clearTimeout(settleTimer);
             this.open = id;
-            this.forgetPrepared();
+            this.leavePhoto();
             this.resetZoom();
             this.loading = !this.isLoaded(photo);
             this.src = this.image(photo, this.loading ? 'thumb' : 'low');
@@ -205,7 +205,7 @@ window.albumViewer = function () {
             window.clearTimeout(settleTimer);
             window.clearTimeout(addressTimer);
             this.pause();
-            this.forgetPrepared();
+            this.leavePhoto();
             this.open = null;
             this.info = false;
             this.said = '';
@@ -276,7 +276,7 @@ window.albumViewer = function () {
             if (this.open === null || event.ctrlKey || event.metaKey || event.altKey) return;
             const act = {
                 Escape: () => {
-                    if (this.photoMenu) this.photoMenu = false;
+                    if (this.photoMenu) this.closePhotoMenu();
                     else this.shut();
                 },
                 ArrowLeft: () => this.step(-1),

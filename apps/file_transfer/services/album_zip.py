@@ -11,6 +11,9 @@ Each build writes an object of its own, so one that took over from a stuck build
 never touch each other's; a build that finds it was replaced, or that the transfer is over, deletes
 what it wrote. Everything is under the transfer's prefix and goes with it. Removing a zip deletes
 the row first, on the same condition, then the object: a failure leaves an object for that sweep.
+
+Builds share the `default` queue with the emails, at a priority below them. A build has
+`BUILD_LEASE` from the moment it starts; one still waiting in the queue is never taken over.
 """
 
 import hashlib
@@ -23,15 +26,15 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.tasks import task
+from django.tasks import TaskResultStatus, task
 from django.utils import timezone
 from django.utils.text import slugify
+from django_tasks_db.models import DBTaskResult
 
 from apps.core.services.queue import enqueue_after_commit
 
 from ..models import (
     AlbumPhoto,
-    AlbumPhotoStatus,
     AlbumZip,
     AlbumZipQuality,
     Transfer,
@@ -47,20 +50,25 @@ logger = logging.getLogger(__name__)
 MAX_ZIPS = 10
 KEEP_UNUSED = timedelta(hours=24)
 IN_USE = timedelta(seconds=GET_URL_EXPIRES_SECONDS)
+#: Of a build in its queue: an email, a sign-in code say, waits for one zip at most.
+PRIORITY = -10
 
 NO_ORIGINALS_MESSAGE = 'The sender shares these photos in low res only.'
 UNKNOWN_PHOTOS_MESSAGE = 'Some of these photos are no longer here. Reload the page and try again.'
 NO_COPIES_MESSAGE = 'None of these photos can be downloaded in low res.'
+PREPARING_MESSAGE = 'These photos are still being prepared. Try again in a few minutes.'
 TOO_MANY_MESSAGE = 'Too many zips were made of this album just now. Try again in 15 minutes.'
 GONE_MESSAGE = 'This zip is no longer here. Ask for it again.'
 
 
 @dataclass(frozen=True, slots=True)
 class ZipRequest:
-    """A zip that was asked for. `left_out`: the photos chosen that have no low-res copy."""
+    """A zip that was asked for. Of the photos chosen, `left_out` have no low-res copy and
+    `preparing` don't have theirs yet."""
 
     zip: AlbumZip
-    left_out: int
+    left_out: int = 0
+    preparing: int = 0
 
 
 def low_name(name: str) -> str:
@@ -91,17 +99,18 @@ def request_zip(transfer: Transfer, quality: str, file_ids: list[UUID]) -> ZipRe
     if quality == AlbumZipQuality.HIGH and not album_choices.allows_originals(transfer):
         raise ValidationError(NO_ORIGINALS_MESSAGE)
     wanted = set(file_ids)
-    photos = dict(
-        AlbumPhoto.objects.filter(file__transfer=transfer, file_id__in=wanted).values_list(
-            'file_id', 'status'
-        )
-    )
+    preparing = 0
+    photos = {
+        photo.file_id: album_choices.tile_state(photo)
+        for photo in AlbumPhoto.objects.filter(file__transfer=transfer, file_id__in=wanted)
+    }
     if not wanted or len(photos) != len(wanted):
         raise ValidationError(UNKNOWN_PHOTOS_MESSAGE)
     if quality == AlbumZipQuality.LOW:
-        wanted = {file_id for file_id in wanted if photos[file_id] == AlbumPhotoStatus.READY}
+        wanted = {file_id for file_id in wanted if photos[file_id] == 'ready'}
+        preparing = sum(state == 'preparing' for state in photos.values())
         if not wanted:
-            raise ValidationError(NO_COPIES_MESSAGE)
+            raise ValidationError(PREPARING_MESSAGE if preparing else NO_COPIES_MESSAGE)
 
     now = timezone.now()
     with transaction.atomic():
@@ -121,13 +130,24 @@ def request_zip(transfer: Transfer, quality: str, file_ids: list[UUID]) -> ZipRe
             AlbumZip.objects.filter(pk=found.pk).update(last_used_at=now)
         _start(found, now)
     found.refresh_from_db()
-    return ZipRequest(zip=found, left_out=len(photos) - len(wanted))
+    return ZipRequest(
+        zip=found, left_out=len(photos) - len(wanted) - preparing, preparing=preparing
+    )
+
+
+def _lost(now: datetime) -> Q:
+    """Builds whose worker is gone: long started, and no longer waiting in the queue."""
+    waiting = DBTaskResult.objects.filter(
+        status=TaskResultStatus.READY, task_path=build_album_zip.module_path
+    ).values_list('args_kwargs', flat=True)
+    keys = [call['args'][1] for call in waiting.iterator()]
+    return Q(status=ZipStatus.BUILDING, build_started_at__lt=now - BUILD_LEASE) & ~Q(key__in=keys)
 
 
 def _removable(now: datetime) -> Q:
-    """Zips nobody can be downloading or waiting for."""
-    return Q(last_used_at__lt=now - IN_USE) & (
-        ~Q(status=ZipStatus.BUILDING) | Q(build_started_at__lt=now - BUILD_LEASE)
+    """Zips nobody can be downloading or waiting for; a failed one is no use to anybody."""
+    return Q(status=ZipStatus.FAILED) | (
+        Q(last_used_at__lt=now - IN_USE) & (~Q(status=ZipStatus.BUILDING) | _lost(now))
     )
 
 
@@ -137,11 +157,14 @@ def _make_room(transfer: Transfer, new: AlbumZip) -> None:
     surplus = others.count() + 1 - MAX_ZIPS
     if surplus <= 0:
         return
-    oldest = list(others.filter(_removable(now)).order_by('last_used_at')[:surplus])
+    removable = others.filter(_removable(now))
+    oldest = list(removable.order_by('last_used_at')[:surplus])
     if len(oldest) < surplus:
         raise ValidationError(TOO_MANY_MESSAGE)
     for old in oldest:
-        old.delete()
+        # On the same condition: a download may have started since they were listed.
+        if not removable.filter(pk=old.pk).delete()[0]:
+            raise ValidationError(TOO_MANY_MESSAGE)
         transaction.on_commit(lambda key=old.key: _delete_object(key))
 
 
@@ -149,9 +172,7 @@ def _start(found: AlbumZip, now: datetime) -> None:
     """Claim and queue a build, unless one is running or done."""
     key = f'{transfer_prefix(found.transfer_id)}album-zips/{uuid4()}.zip'
     claimed = AlbumZip.objects.filter(
-        Q(status__in=[ZipStatus.NONE, ZipStatus.FAILED])
-        | Q(status=ZipStatus.BUILDING, build_started_at__lt=now - BUILD_LEASE),
-        pk=found.pk,
+        Q(status__in=[ZipStatus.NONE, ZipStatus.FAILED]) | _lost(now), pk=found.pk
     ).update(status=ZipStatus.BUILDING, build_started_at=now, key=key)
     if claimed:
         enqueue_after_commit(build_album_zip, str(found.pk), key)
@@ -160,12 +181,13 @@ def _start(found: AlbumZip, now: datetime) -> None:
 # -- Building --------------------------------------------------------------------------------------
 
 
-@task
+@task(priority=PRIORITY)
 def build_album_zip(zip_id: str, key: str) -> None:
     """Build the zip at `key`; nothing for a build that was replaced, or a zip removed since."""
     mine = AlbumZip.objects.filter(pk=zip_id, key=key, status=ZipStatus.BUILDING)
     found = mine.select_related('transfer').first()
-    if found is None:
+    # The lease runs from here: the wait in the queue isn't the build's.
+    if found is None or not mine.update(build_started_at=timezone.now()):
         return
     storage = get_storage()
     try:

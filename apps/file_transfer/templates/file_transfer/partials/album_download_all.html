@@ -1,8 +1,8 @@
 {% comment %}"Download all" of a photo album (issue #491): a menu of both sizes, or the low res one alone.{% endcomment %}
 {% with primary='btn rounded-lg bg-brand-primary px-3 py-1.5 text-sm font-medium text-gray-900 hover:bg-sage-400 whitespace-nowrap disabled:opacity-50' %}
 {% if album.originals %}
-<div class="relative ml-auto" @click.outside="downloadMenu = false" @keydown.escape="downloadMenu = false">
-    <button type="button" class="{{ primary }}" @click="downloadMenu = !downloadMenu" :aria-expanded="downloadMenu.toString()" aria-controls="album-download-menu"><i class="fas fa-download mr-1" aria-hidden="true"></i>Download all<i class="fas fa-chevron-down ml-2 text-xs" aria-hidden="true"></i></button>
+<div class="relative ml-auto" @click.outside="downloadMenu = false" @keydown.escape="downloadMenu = false; $refs.downloadAll.focus()">
+    <button type="button" x-ref="downloadAll" class="{{ primary }}" @click="downloadMenu = !downloadMenu" :aria-expanded="downloadMenu.toString()" aria-controls="album-download-menu"><i class="fas fa-download mr-1" aria-hidden="true"></i>Download all<i class="fas fa-chevron-down ml-2 text-xs" aria-hidden="true"></i></button>
     <div id="album-download-menu" x-show="downloadMenu" style="display: none" class="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 shadow-lg">
         {% with row='block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50' muted='text-gray-500 dark:text-gray-400' %}
         <button type="button" class="{{ row }}" @click="downloadAll('low')" :disabled="!ready().length"><span class="font-medium">Low res</span> <span class="tabular-nums {{ muted }}" x-text="lowSize(photos)"></span>

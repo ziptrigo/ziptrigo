@@ -3945,13 +3945,16 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   **`AlbumZip`**, asked for with `POST album/zip/` and reused for the same photos: at most 10 an album (a new one removes the one unused for longest), none
   kept a day after its last use (`file_transfer.purge_album_zips`, hourly), **none removed within 15 minutes of use**, as its address must keep
   working. Each build writes its own object under `transfers/<id>/album-zips/`; ending the transfer forgets them all. Not billed. `FT_ALBUM_ZIP_IP`.
+  Builds are on the `default` queue **below the emails' priority**; the lease runs from when a build starts, and one still in the queue is never taken over.
+  Photos still being prepared are left out of a low-res zip, and the page says so apart from those that never get a copy.
 - *What counts*: high res only, one per action, when it is taken (`record_download(photos_zip=)`, `DownloadEvent.photo_count`; the log and the email say
   "12 photos"). Low res is free and silent.
 - ***Low res only* is enforced on the server**: `allows_originals` is asked by `record_download` itself, `download_file`, `zip_status`, `download_zip` and the
   album's own routes, the sender included. A test walks every `/t/` route: **a new route that can hand out an original has to ask too.** A file the
   album doesn't show is a 404 at `download_file`; it only comes with everything.
 - *Save to Photos*: phones only (`navigator.canShare`, a coarse pointer). The low-res copy is shared as a JPEG, since not every photo library takes WebP;
-  the original counts as a download. A share sheet needs a recent tap, so a slow photo shows "Ready: save to Photos".
+  the original counts as a download **when it is fetched**, so the phone is asked first whether it takes such a file, only one is fetched at a time and the
+  last one is kept. A share sheet needs a recent tap, so a slow photo shows "Ready: save to Photos".
 - *Alpine calls a value that is a function* (`x-show="job.again"` ran it): write `!!job.again`.
 - *Still to come:* the email cover, API and CLI, data export, Costs wording, Privacy Policy and website, then switching it on, in PR 5.
 - Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`), `test_album_send.py`, `test_album_page.py`,

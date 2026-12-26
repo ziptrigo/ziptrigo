@@ -9,8 +9,11 @@ from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db.models import QuerySet
+from django.tasks import TaskResultStatus
 from django.urls import reverse
 from django.utils import timezone
+from django_tasks_db.models import DBTaskResult
 
 from .. import download_urls, jobs
 from ..models import (
@@ -68,6 +71,14 @@ def sent(draft_transfer, fake_storage) -> Transfer:
     )
     draft_transfer.refresh_from_db()
     return draft_transfer
+
+
+@pytest.fixture
+def database_queue(settings):
+    """Tasks become rows of the real queue, run by nothing."""
+    settings.TASKS = {
+        'default': settings.TASKS['default'] | {'BACKEND': 'django_tasks_db.DatabaseBackend'}
+    }
 
 
 @pytest.fixture
@@ -132,6 +143,16 @@ class TestZips:
             'b.webp': b'low b.jpg',
             'a.webp': b'low a.HEIC',
         }
+
+    def test_photos_still_being_prepared_are_counted_apart(
+        self, client, sent, fake_storage, run_queue
+    ):
+        waiting = _file(sent, fake_storage, 'wait.jpg', status=AlbumPhotoStatus.PENDING)
+        with run_queue():
+            asked = _ask(client, sent, 'low', 'b.jpg', 'broken.jpg', 'wait.jpg').json()
+        assert (asked['photos'], asked['left_out'], asked['preparing']) == (1, 1, 1)
+        alone = _ask(client, sent, 'low', ids=[str(waiting.pk)])
+        assert alone.json()['error'] == album_zip.PREPARING_MESSAGE
 
     def test_everything_keeps_the_other_files_apart(self, client, sent, fake_storage, run_queue):
         with run_queue():
@@ -224,6 +245,47 @@ class TestBuilding:
         now = AlbumZip.objects.get()
         assert (now.status, now.key != found.key) == (ZipStatus.READY, True)
 
+    def test_one_still_in_the_queue_keeps_its_turn(self, client, sent, run_queue, database_queue):
+        long_ago = timezone.now() - timedelta(hours=2)
+        with run_queue():
+            _ask(client, sent, 'low', 'b.jpg', 'a.HEIC')
+        AlbumZip.objects.update(build_started_at=long_ago, last_used_at=long_ago)
+        key = AlbumZip.objects.get().key
+        assert not AlbumZip.objects.filter(album_zip._removable(timezone.now())).exists()
+        with run_queue():
+            _ask(client, sent, 'low', 'b.jpg', 'a.HEIC')
+        assert AlbumZip.objects.get().key == key
+        task = DBTaskResult.objects.get()
+        assert task.priority < 0  # Emails wait in the same queue.
+        # Its worker died: now it is taken over.
+        DBTaskResult.objects.update(status=TaskResultStatus.RUNNING)
+        with run_queue():
+            _ask(client, sent, 'low', 'b.jpg', 'a.HEIC')
+        assert AlbumZip.objects.get().key != key
+
+    def test_the_lease_starts_with_the_build(self, client, sent, run_queue, monkeypatch):
+        started = []
+        write = album_zip.write_zip
+
+        def look(*args):
+            started.append(AlbumZip.objects.get().build_started_at)
+            return write(*args)
+
+        monkeypatch.setattr(album_zip, 'write_zip', look)
+        asked_at = timezone.now()
+        found = AlbumZip.objects.create(
+            transfer=sent,
+            quality='low',
+            selection_hash='x',
+            file_ids=[_id(sent, 'b.jpg')],
+            status=ZipStatus.BUILDING,
+            key='transfers/x/album-zips/a.zip',
+            build_started_at=asked_at - timedelta(minutes=29),
+            last_used_at=asked_at,
+        )
+        album_zip.build_album_zip.call(str(found.pk), found.key)
+        assert started[0] >= asked_at
+
     def test_an_album_that_ends_meanwhile_leaves_nothing(
         self, client, sent, fake_storage, run_queue, monkeypatch
     ):
@@ -268,6 +330,26 @@ class TestHowManyAreKept:
         response = _ask(client, sent, 'low', 'b.jpg', 'a.HEIC')
         assert response.json()['error'] == album_zip.TOO_MANY_MESSAGE
         assert AlbumZip.objects.count() == album_zip.MAX_ZIPS
+
+    def test_a_failed_one_holds_no_place(self, client, sent, run_queue):
+        self._fill(sent, used=timezone.now())
+        AlbumZip.objects.filter(key='old-3').update(status=ZipStatus.FAILED)
+        _made(client, sent, run_queue, 'low', 'b.jpg', 'a.HEIC')
+        assert not AlbumZip.objects.filter(key='old-3').exists()
+
+    def test_a_download_that_starts_meanwhile_saves_its_zip(self, client, sent, monkeypatch):
+        self._fill(sent, used=timezone.now() - timedelta(hours=1))
+        delete = QuerySet.delete
+
+        def download_first(queryset):
+            if queryset.model is AlbumZip:
+                AlbumZip.objects.filter(key='old-9').update(last_used_at=timezone.now())
+            return delete(queryset)
+
+        monkeypatch.setattr(QuerySet, 'delete', download_first)
+        response = _ask(client, sent, 'low', 'b.jpg', 'a.HEIC')
+        assert response.json()['error'] == album_zip.TOO_MANY_MESSAGE
+        assert AlbumZip.objects.filter(key='old-9').exists()
 
     def test_the_job_removes_what_a_day_went_by(self, client, sent, fake_storage, run_queue):
         old = _made(client, sent, run_queue, 'low', 'b.jpg', 'a.HEIC')
@@ -353,10 +435,30 @@ class TestAccess:
         for url in (
             reverse('t:album-zip', args=[sent.slug, found.pk]),
             reverse('t:album-zip-all', args=[sent.slug]),
-            reverse('t:album-zip-download', args=[sent.slug, found.pk]),
-            reverse('t:album-low-download', args=[sent.slug, _id(sent, 'b.jpg')]),
         ):
             assert client.get(url).status_code == 403
+        # Addresses a browser goes to lead back to the album, which asks for it.
+        for url in self._downloads(sent, found):
+            assert client.get(url)['Location'] == reverse('t:download', args=[sent.slug])
+
+    def _downloads(self, sent, found):
+        return (
+            reverse('t:album-zip-download', args=[sent.slug, found.pk]),
+            reverse('t:album-low-download', args=[sent.slug, _id(sent, 'b.jpg')]),
+        )
+
+    def test_a_refused_download_is_a_page(self, client, sent, run_queue, settings, ratelimit_clock):
+        found = _made(client, sent, run_queue, 'low', 'b.jpg', 'a.HEIC')
+        settings.RATELIMIT_ENABLE = True
+        settings.RATELIMIT_RULES = {**settings.RATELIMIT_RULES, 'FT_DOWNLOAD_IP': (0, 60)}
+        for url in self._downloads(sent, found):
+            limited = client.get(url)
+            assert (limited.status_code, limited['Content-Type'][:9]) == (429, 'text/html')
+        settings.RATELIMIT_ENABLE = False
+        Transfer.objects.filter(pk=sent.pk).update(status=TransferStatus.DISABLED)
+        for url in self._downloads(sent, found):
+            gone = client.get(url)
+            assert gone.status_code == 404 and b'<html' in gone.content
 
     def test_a_file_the_page_doesnt_show_has_no_download_of_its_own(self, client, sent):
         url = reverse('t:download-file', args=[sent.slug, _id(sent, 'notes.txt')])

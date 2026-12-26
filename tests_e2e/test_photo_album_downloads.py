@@ -7,7 +7,7 @@ import io
 import zipfile
 from pathlib import Path
 
-from playwright.sync_api import Browser, Download, Page, expect
+from playwright.sync_api import Browser, Download, Page, Route, expect
 
 from tests_e2e.conftest import ReceiptsServer
 from tests_e2e.test_photo_album_view import _send_album, _viewer, albums_on, visitor
@@ -129,6 +129,51 @@ def test_low_res_only_and_a_zip_that_fails(
     expect(bar).to_contain_text('3 selected')
 
 
+def test_the_zip_asked_for_last_and_the_focus(
+    page: Page, receipts_server: ReceiptsServer, albums_on, visitor: Page, tmp_path
+):
+    link = _send_album(page, receipts_server, tmp_path)
+    visitor.goto(link)
+    bar, menu = visitor.locator('#album-bar'), visitor.locator('#album-download-menu')
+    everything = visitor.get_by_role('button', name='Download all')
+    # Escape closes the menu and stays on its button.
+    everything.click()
+    expect(menu).to_be_visible()
+    visitor.keyboard.press('Tab')
+    visitor.keyboard.press('Escape')
+    expect(menu).to_be_hidden()
+    expect(everything).to_be_focused()
+
+    # Low res is asked for, then high res; the low-res answer comes last and changes nothing.
+    held = []
+
+    def hold_low(route: Route) -> None:
+        if '"low"' in (route.request.post_data or ''):
+            held.append(route)
+        else:
+            route.continue_()
+
+    visitor.route('**/album/zip/', hold_low)
+    everything.click()
+    menu.get_by_role('button', name='Low res').click()
+    expect(bar).to_contain_text('Preparing your zip')
+    everything.click()
+    menu.get_by_role('button', name='High res').click()
+    expect(bar).to_contain_text('Your zip is ready: everything')
+    held[0].continue_()
+    visitor.wait_for_timeout(500)
+    expect(bar).to_contain_text('Your zip is ready: everything')
+
+    # The keyboard is in the bar, one stop from the download, and goes back to the photos.
+    visitor.keyboard.press('Tab')
+    expect(bar.get_by_role('link', name='Download')).to_be_focused()
+    bar.get_by_role('button', name='Close').click()
+    expect(visitor.get_by_role('button', name='Select all')).to_be_focused()
+    visitor.get_by_role('checkbox', name='Select a.jpg').check()
+    bar.get_by_role('button', name='Clear').click()
+    expect(visitor.get_by_role('button', name='Open a.jpg')).to_be_focused()
+
+
 def test_save_to_photos(
     page: Page, receipts_server: ReceiptsServer, albums_on, browser: Browser, tmp_path
 ):
@@ -159,5 +204,54 @@ def test_save_to_photos(
     phone.wait_for_function('window.shared.length === 2')
     # The low-res copy is a WebP; a photo library is given a JPEG.
     assert phone.evaluate('window.shared') == [['c.jpg', 'image/jpeg', True]] * 2
+    assert 'counted [0]' in _counted(receipts_server, link)
+    context.close()
+
+
+def test_an_original_is_fetched_once_and_only_if_the_phone_takes_it(
+    page: Page, receipts_server: ReceiptsServer, albums_on, browser: Browser, tmp_path
+):
+    link = _send_album(page, receipts_server, tmp_path)
+    context = browser.new_context(
+        viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True
+    )
+    phone = context.new_page()
+    # A phone that takes no original called c.jpg, and never opens the share sheet.
+    phone.add_init_script(
+        "navigator.canShare = ({files}) => files[0].name !== 'c.jpg';"
+        "navigator.share = async () => { throw new DOMException('never', 'NotAllowedError'); };"
+    )
+    phone.goto(link)
+    phone.get_by_role('button', name='Open c.jpg').tap()
+    viewer = _viewer(phone)
+    download = viewer.get_by_role('button', name='Download this photo')
+    # The menu stops the slideshow, which would take the photo away.
+    viewer.get_by_role('button', name='Play slideshow').tap()
+    download.tap()
+    expect(viewer.get_by_role('button', name='Play slideshow')).to_be_visible()
+    high = phone.get_by_role('button', name='Save to Photos, high res')
+    expect(phone.get_by_role('button', name='Save to Photos, low res')).to_be_visible()
+    expect(high).to_be_hidden()
+
+    phone.keyboard.press('ArrowRight')
+    held = []
+    phone.route('**/files/**', held.append)
+    download.tap()
+    high.tap()
+    expect(viewer.get_by_text('Preparing the photo...')).to_be_visible()
+    download.tap()
+    high.tap()
+    phone.wait_for_timeout(300)
+    assert len(held) == 1
+    # Someone who moves on and comes back finds it kept.
+    phone.keyboard.press('ArrowRight')
+    held[0].continue_()
+    phone.wait_for_timeout(1000)
+    phone.keyboard.press('ArrowLeft')
+    download.tap()
+    high.tap()
+    expect(viewer.get_by_text("couldn't be saved to Photos")).to_be_visible()
+    expect(viewer.get_by_role('button', name='Ready: save to Photos')).to_be_hidden()
+    assert len(held) == 1
     assert 'counted [0]' in _counted(receipts_server, link)
     context.close()

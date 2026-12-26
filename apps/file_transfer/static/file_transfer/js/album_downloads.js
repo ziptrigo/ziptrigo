@@ -8,7 +8,9 @@
  *
  * "Save to Photos" shares the photo as a file, which is how a phone's own Photos app takes one. A
  * page may only open the share sheet right after a tap, and the photo has to be fetched first, so
- * when that took too long a "Ready" button asks for one more tap.
+ * when that took too long a "Ready" button asks for one more tap. An original counts as a download when it
+ * is fetched: the phone is asked first whether it takes such a file, one is fetched at a time, and the
+ * last one is kept, so trying again doesn't fetch it twice.
  */
 window.albumDownloads = function () {
     const POLL_MS = 2000;
@@ -59,7 +61,8 @@ window.albumDownloads = function () {
         job: null,
         photoMenu: false,
         canSaveToPhotos: canSave(),
-        // A photo fetched for "Save to Photos": {id, quality, file}.
+        // The photo being fetched for "Save to Photos", and the last one that was: {id, quality, file}.
+        saving: null,
         prepared: null,
         saveReady: false,
 
@@ -85,8 +88,10 @@ window.albumDownloads = function () {
             last = null;
         },
         clearSelection() {
+            const from = last;
             this.selected = [];
             last = null;
+            this.leaveBar(from);
         },
         // Tick or untick a photo; with Shift, every one from the last ticked to this.
         pick(photo, on, range) {
@@ -106,6 +111,26 @@ window.albumDownloads = function () {
             else this.openFromGrid(photo);
         },
 
+        // The bar's buttons come and go: a keyboard follows into the bar, and back to the photos.
+        enterBar(tries = 20) {
+            const bar = this.$refs.bar;
+            bar.focus({ preventScroll: true });
+            if (document.activeElement !== bar && tries) {
+                window.setTimeout(() => this.enterBar(tries - 1), 30);  // Not shown yet.
+            }
+        },
+        leaveBar(photoId) {
+            if (this.open !== null) return;
+            const back = document.getElementById('photo-' + photoId) || this.$refs.selectAll;
+            back.focus({ preventScroll: true });
+        },
+
+        preparingText() {
+            const waiting = this.photos.filter((p) => p.state === 'preparing').length;
+            return waiting ? plural(waiting, 'photo is', 'photos are')
+                + ' still being prepared, so low res downloads leave '
+                + (waiting === 1 ? 'it' : 'them') + ' out for now.' : '';
+        },
         withCopy(photos) { return photos.filter((p) => p.state === 'ready'); },
         lowSize(photos) {
             return size(this.withCopy(photos).reduce((sum, p) => sum + p.low_bytes, 0));
@@ -120,7 +145,7 @@ window.albumDownloads = function () {
             return quality === 'low' ? base + 'album/' + id + '/low/download/' : base + 'files/' + id + '/';
         },
         downloadPhoto(photo, quality) {
-            this.photoMenu = false;
+            this.closePhotoMenu();
             const link = document.createElement('a');
             link.href = this.address(photo, quality);
             link.click();
@@ -144,8 +169,9 @@ window.albumDownloads = function () {
             window.clearTimeout(pollTimer);
             polls = 0;
             const again = () => this.askForZip(quality, ids);
-            const job = { state: 'building', text: 'Preparing your zip...', again: again };
-            this.job = job;
+            this.job = { state: 'building', text: 'Preparing your zip...', again: again };
+            const asked = this.job;
+            this.enterBar();
             let response = null;
             try {
                 response = await fetch(base + 'album/zip/', {
@@ -154,7 +180,7 @@ window.albumDownloads = function () {
                     body: JSON.stringify({ quality: quality, file_ids: ids }),
                 });
             } catch (e) { /* no connection */ }
-            await this.zipAnswered(response, again);
+            await this.zipAnswered(asked, response, again);
         },
         async checkZip() {
             const job = this.job;
@@ -163,14 +189,14 @@ window.albumDownloads = function () {
             try {
                 response = await fetch(job.check);
             } catch (e) { /* no connection: asked again */ }
-            if (this.job !== job) return;  // Closed, or another was asked for, meanwhile.
+            if (this.job !== job) return;
             if (!response) this.waitForZip();
-            else await this.zipAnswered(response, job.again, job.leftOut);
+            else await this.zipAnswered(job, response, job.again, job.missing);
         },
-        async zipAnswered(response, again, leftOut) {
-            const asked = this.job;
+        // `asked` is the zip this answers: another may have been asked for since, or none.
+        async zipAnswered(asked, response, again, known) {
             const data = response ? await response.json().catch(() => null) : null;
-            if (!asked || this.job !== asked) return;
+            if (this.job !== asked) return;
             if (!response || !response.ok || !data || data.status === 'failed') {
                 const gone = response && (response.status === 403 || response.status === 404);
                 this.job = {
@@ -181,17 +207,20 @@ window.albumDownloads = function () {
                 };
                 return;
             }
-            const missing = leftOut === undefined ? data.left_out : leftOut;
+            const missing = known || { never: data.left_out, yet: data.preparing };
             const ready = data.status === 'ready';
             this.job = {
-                state: ready ? 'ready' : 'building', again: again, leftOut: missing,
+                state: ready ? 'ready' : 'building', again: again, missing: missing,
                 check: data.check, download: data.download,
                 text: ready
                     ? 'Your zip is ready: ' + [
                         data.photos === null ? 'everything' : plural(data.photos, 'photo', 'photos'),
                         data.size,
-                    ].filter(Boolean).join(', ') + '.' + (missing
-                        ? ' ' + plural(missing, 'photo has', 'photos have') + ' no low res copy.' : '')
+                    ].filter(Boolean).join(', ') + '.' + (missing.yet
+                        ? ' ' + plural(missing.yet, 'photo is', 'photos are')
+                            + ' still being prepared and not in it.' : '') + (missing.never
+                        ? ' ' + plural(missing.never, 'photo has', 'photos have')
+                            + ' no low res copy.' : '')
                     : 'Preparing ' + (data.photos === null ? 'everything'
                         : plural(data.photos, 'photo', 'photos')) + '...',
             };
@@ -206,14 +235,11 @@ window.albumDownloads = function () {
             }
             pollTimer = window.setTimeout(() => this.checkZip(), POLL_MS);
         },
-        checkZipAgain() {
-            polls = 0;
-            this.job.state = 'building';
-            this.checkZip();
-        },
         closeZip() {
             window.clearTimeout(pollTimer);
             this.job = null;
+            if (this.selected.length) this.enterBar();
+            else this.leaveBar(last);
         },
         // The browser takes the zip from the link; the page is done with it.
         zipTaken() {
@@ -225,21 +251,42 @@ window.albumDownloads = function () {
 
         // -- Save to Photos ---------------------------------------------------------------------
 
-        forgetPrepared() {
+        openPhotoMenu() {
+            this.photoMenu = true;
+            this.pause();  // The slideshow would take the photo away.
+        },
+        closePhotoMenu() {
+            const inside = this.$refs.photoMenu.contains(document.activeElement);
             this.photoMenu = false;
+            if (inside) this.$refs.photoMenuButton.focus();
+        },
+        leavePhoto() {
+            this.closePhotoMenu();
             this.saveReady = false;
-            this.prepared = null;
+        },
+        // Whether this phone takes the original. Not every one takes HEIC from a page.
+        canSaveOriginal(photo) {
+            return !!photo && navigator.canShare({
+                files: [new File([''], photo.name, { type: photo.type })],
+            });
         },
         async saveToPhotos(quality) {
             const photo = this.current();
-            this.photoMenu = false;
+            this.closePhotoMenu();
             const kept = this.prepared;
-            if (!kept || kept.id !== photo.id || kept.quality !== quality) {
-                this.say('Preparing the photo...');
+            const again = !!kept && kept.id === photo.id && kept.quality === quality;
+            if (!again) {
+                if (this.saving) {
+                    if (this.saving !== photo.id) this.say('Another photo is still being prepared.');
+                    return;
+                }
+                this.saving = photo.id;
                 let file;
                 try {
                     const response = await fetch(this.address(photo, quality));
-                    if (!response.ok) throw new Error('refused');
+                    // A page is an answer too: the password again, say.
+                    const kind = response.headers.get('Content-Type') || '';
+                    if (!response.ok || kind.startsWith('text/html')) throw new Error('refused');
                     let blob = await response.blob();
                     let name = photo.name;
                     let type = photo.type;
@@ -252,26 +299,29 @@ window.albumDownloads = function () {
                 } catch (e) {
                     if (this.open === photo.id) this.say("The photo couldn't be loaded. Try again.");
                     return;
+                } finally {
+                    this.saving = null;
                 }
-                if (this.open !== photo.id) return;
                 if (!navigator.canShare({ files: [file] })) {
                     this.say("This phone can't save this kind of file to Photos. Download it instead.");
                     return;
                 }
                 this.prepared = { id: photo.id, quality: quality, file: file };
+                if (this.open !== photo.id) return;
             }
-            await this.share();
+            await this.share(again);
         },
-        async share() {
+        // `tapped`: straight from a tap, so a refusal isn't about the time that went by.
+        async share(tapped) {
             this.toast = '';
             try {
                 await navigator.share({ files: [this.prepared.file] });
                 this.saveReady = false;
             } catch (e) {
                 // Too long since the tap: one more is needed. Closing the sheet is no error.
-                this.saveReady = e.name === 'NotAllowedError';
+                this.saveReady = e.name === 'NotAllowedError' && !tapped;
                 if (!this.saveReady && e.name !== 'AbortError') {
-                    this.say("The photo couldn't be saved. Try again.");
+                    this.say("The photo couldn't be saved to Photos. Download it instead.");
                 }
             }
         },

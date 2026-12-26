@@ -52,7 +52,7 @@
         {% if not album.originals %}<p class="mt-3 text-sm text-gray-500 dark:text-gray-400">The sender shares these photos in low res only.</p>{% endif %}
 
         <div class="mt-6 mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" @click="toggleAll()" class="btn rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 px-3 py-1.5 text-sm whitespace-nowrap">
+            <button type="button" x-ref="selectAll" @click="toggleAll()" class="btn rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 px-3 py-1.5 text-sm whitespace-nowrap">
                 <i class="fas mr-1" :class="allSelected() ? 'fa-xmark' : 'fa-check-double'" aria-hidden="true"></i><span x-text="allSelected() ? 'Clear selection' : 'Select all'">Select all</span>
             </button>
             <div class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400" @change="sortBy($event.target.value)">
@@ -62,6 +62,7 @@
             {% include 'file_transfer/partials/request_qr.html' with qr_uid='album' qr_uri=qr_data_uri link=transfer.absolute_download_url %}
             {% include 'file_transfer/partials/album_download_all.html' %}
         </div>
+        <p x-show="preparingText()" x-text="preparingText()" style="display: none" class="mb-3 text-sm text-gray-500 dark:text-gray-400"></p>
         <p role="alert" x-text="notice" class="text-sm text-red-600 dark:text-red-400"></p>
         <noscript><p class="text-sm text-gray-700 dark:text-gray-300">Turn on JavaScript to see the photos.</p></noscript>
 
