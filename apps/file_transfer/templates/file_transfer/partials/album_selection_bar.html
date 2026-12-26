@@ -10,10 +10,17 @@
             <button type="button" class="{{ gray }}" @click="closeZip()" x-text="job?.state === 'building' ? 'Cancel' : 'Close'"></button>
         </div>
         <div x-show="!job" class="flex flex-wrap items-center gap-2">
-            <p class="mr-auto w-full sm:w-auto text-sm font-semibold" role="status"><span x-text="selected.length"></span> selected</p>
+            <p class="mr-auto text-sm font-semibold" role="status"><span x-text="selected.length"></span> selected</p>
             <button type="button" class="btn px-3 py-1.5 text-sm hover:underline" @click="clearSelection()">Clear</button>
-            <button type="button" class="{% if album.originals %}{{ outline }}{% else %}{{ primary }}{% endif %} flex-1 sm:flex-none" @click="downloadSelected('low')" :disabled="!withCopy(chosen()).length">Low res <span class="tabular-nums" x-text="lowSize(chosen())"></span></button>
-            {% if album.originals %}<button type="button" class="{{ primary }} flex-1 sm:flex-none" @click="downloadSelected('high')">High res <span class="tabular-nums" x-text="highSize(chosen())"></span></button>{% endif %}
+            {% if album.originals %}
+            <div role="group" aria-labelledby="album-bar-download" class="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:border-l sm:border-gray-200 sm:dark:border-gray-700 sm:pl-4">
+                <span id="album-bar-download" class="w-full text-sm sm:w-auto"><i class="fas fa-download mr-1.5" aria-hidden="true"></i>Download:</span>
+                <button type="button" class="{{ outline }} flex-1 sm:flex-none" @click="downloadSelected('low')" :disabled="!withCopy(chosen()).length">Low res <span class="tabular-nums" x-text="lowSize(chosen())"></span></button>
+                <button type="button" class="{{ primary }} flex-1 sm:flex-none" @click="downloadSelected('high')">High res <span class="tabular-nums" x-text="highSize(chosen())"></span></button>
+            </div>
+            {% else %}
+            <button type="button" class="{{ primary }} w-full sm:w-auto" @click="downloadSelected('low')" :disabled="!withCopy(chosen()).length"><i class="fas fa-download mr-1.5" aria-hidden="true"></i>Download low res <span class="tabular-nums" x-text="lowSize(chosen())"></span></button>
+            {% endif %}
         </div>
     </div>
 </div>

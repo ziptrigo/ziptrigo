@@ -36,7 +36,7 @@
 <script src="{% static 'file_transfer/js/album_downloads.js' %}"></script>
 <script src="{% static 'file_transfer/js/album.js' %}"></script>
 <div x-data="photoAlbum" data-base="{% url 't:download' transfer.slug %}" data-photo="{{ asked_photo }}" data-csrf="{{ csrf_token }}" @keydown.window="keys($event)">
-    <div class="container mx-auto px-4 py-6 max-w-6xl" :class="(selected.length || job) && 'pb-32'" :inert="open !== null">
+    <div class="container mx-auto px-4 py-6 max-w-6xl" :class="(selected.length || job) && 'pb-48 sm:pb-32'" :inert="open !== null">
         {% include 'file_transfer/partials/owner_banner.html' %}
         <section class="relative overflow-hidden rounded-xl bg-gray-900 text-white">
             <template x-if="coverPhoto()"><img :src="image(coverPhoto(), 'low')" alt="" data-album-cover class="absolute inset-0 h-full w-full object-cover"></template>

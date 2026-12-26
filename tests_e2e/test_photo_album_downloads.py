@@ -56,7 +56,11 @@ def test_selecting_and_downloading(
     expect(bar).to_contain_text('2 selected')
     expect(_viewer(visitor)).to_be_hidden()
 
-    bar.get_by_role('button', name='High res').click()
+    # The sizes sit after a visible "Download:", which also names them for a screen reader.
+    sizes = bar.get_by_role('group', name='Download')
+    expect(sizes.get_by_text('Download:', exact=True)).to_be_visible()
+    expect(sizes.get_by_role('button')).to_have_count(2)
+    sizes.get_by_role('button', name='High res').click()
     expect(bar).to_contain_text('Your zip is ready: 2 photos')
     with visitor.expect_download() as taken:
         bar.get_by_role('link', name='Download').click()
@@ -120,7 +124,7 @@ def test_low_res_only_and_a_zip_that_fails(
     visitor.get_by_role('button', name='Select all').click()
     expect(bar.get_by_role('button', name='High res')).to_have_count(0)
     visitor.route('**/album/zip/', lambda route: route.abort())
-    bar.get_by_role('button', name='Low res').click()
+    bar.get_by_role('button', name='Download low res').click()
     expect(bar).to_contain_text('No connection. Check your network and try again.')
     visitor.unroute('**/album/zip/')
     bar.get_by_role('button', name='Try again').click()

@@ -1535,7 +1535,7 @@ ticked, and a second one with **Low res only**. A signed-out window; a real phon
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | Signed out: open the first link, tick the first photo's box, then Shift-click the third's. | Three selected; a bar at the bottom: "3 selected", **Clear**, **Low res** and **High res** with their sizes. With photos selected, clicking a photo selects it instead of opening it. |
+| 1 | Signed out: open the first link, tick the first photo's box, then Shift-click the third's. | Three selected; a bar at the bottom: "3 selected", **Clear**, then "Download:" before **Low res** and **High res** with their sizes. With photos selected, clicking a photo selects it instead of opening it. |
 | 2 | Click **Low res**, then **Download** in the bar. | "Preparing 3 photos..." then "Your zip is ready: 3 photos, ...". `algarve-low-res.zip` holds three `.webp` files, uncompressed. The bar goes. |
 | 3 | Select two photos, **High res**, **Download**. | `algarve-high-res.zip` with the two original files. |
 | 4 | Click **Download all**. | A menu: **Low res** with its size, and **High res** with "The original files. Includes 1 other file.". High res gives a zip with the four photos and `Other files/notes.txt`. |
@@ -1543,7 +1543,7 @@ ticked, and a second one with **Low res only**. A signed-out window; a real phon
 | 6 | Session B: `/transfer/`, **Manage** on the row; `/__e2e__/mail/?to=qa.user@example.com`. | Downloads: 2 of 3. The log lists "2 photos (zip)" and "All files (zip)"; nothing for low res. Two emails: "2 photos were downloaded" and ""all files" was downloaded". |
 | 7 | Signed out: download one photo in high res, then reload. | It downloads; the page is then "no longer available", as the limit is reached. |
 | 8 | On the phone, open a photo of the second album (its link), the download button, **Save to Photos**. | The share sheet opens with the photo, at once or after "Ready: save to Photos", and Photos takes it. |
-| 9 | Second link on a computer. | "The sender shares these photos in low res only."; **Download all** with one size, no **High res** anywhere and no word of other files. |
+| 9 | Second link on a computer. | "The sender shares these photos in low res only."; **Download all** with one size; with photos selected the bar has one button, **Download low res** with its size; no **High res** anywhere and no word of other files. |
 | 10 | For the second album, open `/t/<slug>/zip/` and `/t/<slug>/files/<a photo's id>/`, signed out and as Session B. | "No longer available" each time: no original, for the sender neither. |
 
 ## Out of scope
