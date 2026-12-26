@@ -12,7 +12,8 @@ every email follows:
   address being confirmed; nothing is sent for an address that has no account (forgot password,
   resend confirmation).
 - **Subject.** A fixed text, or the owner's own words (a file transfer's file name, a to-do
-  title, a file request's title in the transfer emails that name a transfer). Never text a stranger
+  title, a transfer's title in its recipient's email, a file request's title in the transfer emails
+  that name a transfer). Never text a stranger
   wrote (a feedback message, an inbound email's subject, a takedown reason, a typed name, an invite's
   title or message, the name of whoever marked a request done).
 - **Escaping.** Free text in an HTML body (a name, a file name, a feedback message, an email
@@ -42,8 +43,8 @@ Subjects are quoted from the code; `<...>` is filled in at send time.
 | 8 | `Thanks for your feedback` | Footer "Feedback" form | The submitter, if confirmed | MAIL-10 |
 | 9 | `New feedback submitted` | Same | Every active superuser | MAIL-10 |
 | 10 | `Test email from the admin panel` | Admin > Tools > "Send test email" | The address typed | MAIL-11 |
-| 11 | `<file> was sent to you via ZipTrigo` / `<file> and N more file(s) were sent to you via ZipTrigo` | Send a transfer; "Add recipients" | Each recipient | MAIL-12, MAIL-17 |
-| 12 | `Your transfer "<file>" is on its way` (or `... is ready to share` when sent with no recipients, issue #310: FT-66) | Send a transfer (logged in) | The sender | MAIL-12, FT-71 (with a title: the subject still names the file, the body starts `Title: <title>`) |
+| 11 | `<title>`, or without one `<file>` / `<file> and N more file(s)` (HTML with a text alternative) | Send a transfer; "Add recipients" | Each recipient | MAIL-12, MAIL-17 |
+| 12 | `Your transfer "<file>" is on its way` (or `... is ready to share` when sent with no recipients, issue #310: FT-66) | Send a transfer (logged in) | The sender | MAIL-12, FT-71 (with a title: this subject still names the file; the recipient's subject is the title, which their body doesn't repeat) |
 | 13 | `"<file>" was downloaded` / `"all files" was downloaded` | A download, with "Email me when a file is downloaded" on | The sender | MAIL-13 |
 | 14 | `Your transfer "<title>" expires tomorrow` (or `Your transfer is about to expire` without a title) | `expire_transfers` job (shell step) | The sender | MAIL-14 |
 | 15 | `Files for "<file>" have been deleted` | Expiry, or the end of a suspension's grace period (shell steps) | The sender | MAIL-14, MAIL-15 |
@@ -320,16 +321,17 @@ admin link works.
 ### MAIL-12 A transfer: recipient email, sender copy, added recipient
 
 **Purpose:** the send emails name the file as the sender wrote it, carry the sender's message, and
-their links work; these emails are text-only, so nothing in them can render as HTML.
+their links work. The recipient's email is HTML with a plain-text alternative, the sender's copy is
+text only; nothing the sender typed may render as markup in either.
 **Preconditions:** MAIL-07; Main window (MAIL_USER, 1,000+ credits).
 
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Main window: `/transfer/send/`. Add the file `qa-<b>mail</b>.txt` (1,000 bytes; see "Test files"). | Its row reaches the green check; **Send** is enabled. |
 | 2 | Recipients `RCPT1`; Message `Hi <b>there</b> & <script>x</script>`; Expiry "30 days"; leave "Email me when a file is downloaded" checked; **Send**. | The sent page **Your transfer is on its way** with the link `<BASE>/t/<slug>/`. Record the slug as `SLUG_M`. |
-| 3 | `/__e2e__/mail/?to=<RCPT1>` (reload until it arrives). | Exactly one email, subject exactly `qa-<b>mail</b>.txt was sent to you via ZipTrigo`. |
-| 4 | Its text body. | "You have received a file: qa-<b>mail</b>.txt.", a blank line, `Hi <b>there</b> & <script>x</script>` (the message as typed), then `Download: <BASE>/t/<SLUG_M>/` and "This link expires on Mon D, YYYY, h:mm AM/PM UTC." about 30 days ahead. |
-| 5 | Look for an HTML part. | There is **no** "HTML body (source)" section: the email is text-only. (If one is shown, the message and file name in it must be escaped -- a raw `<script>` or `<b>` there is a **FAIL**, since the sender's text would render in the recipient's mail client.) |
+| 3 | `/__e2e__/mail/?to=<RCPT1>` (reload until it arrives). | Exactly one email, subject exactly `qa-<b>mail</b>.txt`. |
+| 4 | Its text body. | "Sent to you by someone using ZipTrigo.", a blank line, "You have received a file: qa-<b>mail</b>.txt.", a blank line, `Hi <b>there</b> & <script>x</script>` (the message as typed), then `Download: <BASE>/t/<SLUG_M>/` and "This link expires on Mon D, YYYY, h:mm AM/PM UTC." about 30 days ahead. |
+| 5 | HTML source, and the message in the real mailbox if you can see it rendered. | "Sent to you by someone using ZipTrigo." first, then "You have received a file:" followed by the file name in a monospace font, as `qa-&lt;b&gt;mail&lt;/b&gt;.txt`; the message as `Hi &lt;b&gt;there&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;` (a raw `<script>` or `<b>` is a **FAIL**); the line "Download: <link>" larger than the rest of the text; a clear gap, then "This link expires on ..." in smaller grey text. |
 | 6 | Click the download link (in the Visitor window). | The public download page for `qa-<b>mail</b>.txt`: the file name shown as text (no bold), the message as text, no alert. Don't download yet. |
 | 7 | `/__e2e__/mail/?to=<MAIL_USER>` (reload until it arrives). | A new email, subject exactly `Your transfer "qa-<b>mail</b>.txt" is on its way`. Text: `Your transfer "qa-<b>mail</b>.txt" was sent to: RCPT1.`, `Download link: <BASE>/t/<SLUG_M>/`, `Manage this transfer: <BASE>/transfer/`. Text-only. |
 | 8 | Click both links (Main window). | The download page of `SLUG_M`, and the transfer dashboard `/transfer/` with the `qa-<b>mail</b>.txt` row. |
@@ -402,7 +404,7 @@ internal note.
 | 4 | `/__e2e__/mail/?to=<ANON>` (reload until it arrives). | Subject exactly `Confirm your ZipTrigo file transfer`. Text: "Someone (hopefully you) is sending files through ZipTrigo.", "Enter this code on the page you were sending from: NNNNNN" (6 digits), "Or click this link to confirm instead: `<BASE>/transfer/send/anon/<uuid>/confirm/link/<token>/`" and "This code expires in 30 minutes. If this wasn't you, just ignore this email -- nothing will be sent." HTML source: the same with the code in `<strong>` and the link as an `<a href>`; it contains no file name or recipient. |
 | 5 | Open the link from the email. | Title "Confirm your transfer - ZipTrigo", heading **Confirm your transfer** and a **Confirm this transfer** button (opening it confirms nothing). Don't press it. |
 | 5b | Back on the Visitor window's **Confirm your email** page, enter the code and click **Confirm**. | The anonymous sent page **Your transfer is on its way**. |
-| 6 | Mailbox for `ANON_RCPT`. | One email `qa-anon-<b>x</b>.txt was sent to you via ZipTrigo`, "You have received a file: qa-anon-<b>x</b>.txt.", the download link and "This link expires on ..." about 5 days ahead. Text-only. |
+| 6 | Mailbox for `ANON_RCPT`. | One email, subject exactly `qa-anon-<b>x</b>.txt`; text "Sent to you by someone using ZipTrigo.", a blank line, "You have received a file: qa-anon-<b>x</b>.txt.", the download link, a blank line and "This link expires on ..." about 5 days ahead. The HTML source says the same with the name as `qa-anon-&lt;b&gt;x&lt;/b&gt;.txt`. |
 | 7 | Mailbox for `ANON`. | Newest subject exactly `Your transfer "qa-anon-<b>x</b>.txt" is on its way`: `... was sent to: ANON_RCPT.`, `Download link: <BASE>/t/<slug>/` and "Manage this transfer (disable it, or see how many times it was downloaded) -- keep this link, it's the only way to manage this transfer: `<BASE>/t/<slug>/manage/<token>/`". Text-only. |
 | 8 | Open the manage link (Visitor window). | **Manage your transfer** for `qa-anon-<b>x</b>.txt` (the name as text), "Status: ACTIVE", "Downloaded 0 times." Open the download link: the download page of that transfer. |
 | 9 | Admin window: untick **Anonymous enabled** and **Save** (restore the default). | Saved. |
@@ -758,8 +760,8 @@ two paid notes; the admin spends the balance down to exactly 7; shell access.
 |---|---|---|
 | 1 | Open `/__e2e__/mail/` (no filter) and go through every email from this file's addresses. | Every link in every text and HTML body starts with `<BASE>` (no `http://localhost:8000`, no `example.com` link that the site made, no relative `/...` link). Every link opened during this file landed on the page described. |
 | 2 | Same list. | No email contains `None`, `undefined`, `{{`, `{%` or an empty greeting such as `Hi ,`. Each has a non-empty subject and text body. |
-| 3 | Same list, subjects only. | No subject contains text a stranger chose (a feedback message, `Someone <i>Else</i>`, `Invoice <b>October</b>`, a takedown reason); the only free text in subjects is a transfer's file name and a to-do title, both the owner's own. |
-| 4 | Same list, HTML parts. | Wherever free text appears in an HTML part it is escaped (`&lt;`, `&amp;`); the emails without an HTML part are exactly the file transfer ones (a transfer's, not the two file request emails of MAIL-27 and MAIL-28, which have one) and the admin test email. |
+| 3 | Same list, subjects only. | No subject contains text a stranger chose (a feedback message, `Someone <i>Else</i>`, `Invoice <b>October</b>`, a takedown reason); the only free text in subjects is a transfer's file name or title and a to-do title, each the owner's own. |
+| 4 | Same list, HTML parts. | Wherever free text appears in an HTML part it is escaped (`&lt;`, `&amp;`); the emails without an HTML part are exactly the admin test email and a transfer's emails to its sender (not the recipient's email of MAIL-12, nor the two file request emails of MAIL-27 and MAIL-28, which have one). |
 
 ## Out of scope
 

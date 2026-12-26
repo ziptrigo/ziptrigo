@@ -3939,8 +3939,13 @@ the send and anonymous send forms (`SendOptionsForm.title`, first on the logged-
 "Untitled request". The dashboard rows, the sent page (a title line above the heading, escaped), the download page and notices use
 `display_name`; a public request page without a title says **Upload files** (heading and browser title) and the
 password gate **File request**, never "Untitled request". **Emails**: bodies name the transfer by `display_name`
-(`services.naming.transfer_display_name`); **subjects of a send keep naming the first file** (`transfer_file_label`), never
-the title (free text; MAIL-12), and the recipient's email starts with `Title: <title>` when there is one. **The exception is the
+(`services.naming.transfer_display_name`). **The recipient's email** (`send_transfer_notification`,
+`file_transfer/emails/transfer_sent.{txt,html}`: HTML with the text as the alternative) has the title as its subject, else the
+first file's name (`<name> and N more files`), so for a send with a title the subject is the sender's free text; both bodies
+therefore start "Sent to you by someone using ZipTrigo." (so the subject can't read as a notice from the service), don't repeat
+the title and list every uploaded file (no `MAX_LISTED_FILES` cut; bullets in monospace in the HTML, the font set once on the
+list to keep a long one small). **The other
+emails of a send keep naming the first file in their subjects** (`transfer_file_label`), never the title, **except the
 expiry reminder** (`send_expires_soon_notification`, sends and requests; it only goes to the owner, who typed the title): its
 subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is about to expire` without one (no file name either), and
 its text lists the uploaded files (at most `MAX_LISTED_FILES`, then "and N more"). A request's other owner-only emails
@@ -3994,8 +3999,8 @@ than keep a preview of older text (unlike Notes' live preview, which keeps the l
 that marks the textarea `aria-invalid` while Preview shows switches the field back to Write. Every message box (the Request files page and a
 request's Settings included) has `maxlength` 2,000. Distinct from `FT_PREVIEW_IP` (file previews,
 #311). **Emails:** none renders the Markdown (a mail client can't be trusted to
-show where a link goes): the file request invite's HTML part shows the message as escaped plain text with line breaks, as before, its text part
-and the recipient email of a send (text only, so SES escapes it) carry the **source as typed**. **API:** the message fields
+show where a link goes): the HTML parts of the file request invite and of a send's recipient email show the message as escaped plain text with
+line breaks, and their text parts carry the **source as typed**. **API:** the message fields
 are still plain strings; only their OpenAPI description now says Markdown (`MESSAGE_DOC`, 2.21.1). Existing plain messages render the same
 except where they contained Markdown characters (`*`, `#`, `-` at a line start, ...) and a single newline is still a line break. Privacy
 Policy: nothing new is collected, `TERMS_VERSION` not bumped. Tests: `apps/file_transfer/tests/test_markdown_message.py`; AI case FT-73.
@@ -4586,9 +4591,9 @@ superusers) and `core` can't import `accounts`; it sits in the same layer as `bi
   `is_active`, has `status=ACTIVE` and a non-empty email (one `send_email` each; no active
   superuser logs a warning). Both pass an explicit autoescaped `html_body` (without one,
   `SesEmailBackend` sends `text_body` HTML-escaped inside a `<pre>`: since the E2E plan audit it
-  escapes it, so a text-only email -- every file transfer email is one, carrying the sender's
-  message and file names -- can't render markup; it used to be unescaped) and no feedback text
-  ever goes into a subject.
+  escapes it, so a text-only email -- such as a file transfer's emails to its sender, which carry
+  their message and file names -- can't render markup; it used to be unescaped) and no feedback
+  text ever goes into a subject.
   The receipt goes only to a user whose `email_confirmed` is true: `PUT /api/account` un-confirms
   an account on an email change but leaves the session valid, so otherwise someone could aim a
   receipt (their text and name) at a third party's address. Submitting is *not* blocked for an

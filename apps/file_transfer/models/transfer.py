@@ -610,8 +610,8 @@ class Transfer(models.Model):
     @property
     def file_label(self) -> str:
         """What a *send* is called when the owner gave it no title: its first file's name ("Untitled
-        transfer" when there is no file yet). It is also what the email subjects of a send use,
-        since a send's title is free text the owner typed (issue #318). A request has no files of
+        transfer" when there is no file yet). It is also what the subjects of a send's emails to the
+        owner use (issue #318; the recipient's email uses the title). A request has no files of
         its own to name it by, so its label is its title ("Untitled request" without one), as
         its owner-only emails always named it.
 

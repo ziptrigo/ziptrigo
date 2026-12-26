@@ -9,8 +9,9 @@ def transfer_display_name(transfer: Transfer) -> str:
 
 
 def transfer_file_label(transfer: Transfer) -> str:
-    """The name for an email *subject*. For a send, the first file's name and never its title,
-    because a title is free text the owner typed (the repo keeps those out of subjects). A request
-    has no file to name it by, so its owner-only emails (expiry, suspension, deleted) name it by its
-    title, as they always did ("Untitled request" without one). See `Transfer.file_label`."""
+    """The name for the *subject* of an email to the owner. For a send, the first file's name and
+    never its title (the recipient's email is the one that does use the title, see
+    `emails.send_transfer_notification`). A request has no file to name it by, so its owner-only
+    emails (expiry, suspension, deleted) name it by its title, as they always did ("Untitled
+    request" without one). See `Transfer.file_label`."""
     return transfer.file_label
