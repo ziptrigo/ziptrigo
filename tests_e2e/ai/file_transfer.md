@@ -46,6 +46,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
 - **editing** a sent transfer's title and message, and the password box's show / hide eye (FT-76);
 - **photo albums** on the send page: the suggestion, the warnings, order, cover, what recipients can download, sending and the
   dashboard row (issue #491: FT-77; switched off by default);
+- **many files at once**: three upload at a time and Send asks about unfinished ones (FT-78);
 - access control (logged out, another user's transfer), phone width and dark mode.
 
 Out of scope here (see the end of the file): rate limits, the admin moderation tools (takedown,
@@ -1491,6 +1492,18 @@ download page: the album page isn't built yet.
 | 12 | `/transfer/`, **Manage** on the row. | The row shows the same summary. Instead of the Max downloads box: "Max downloads: low res downloads are not counted, so there is nothing to limit." **Save** still changes the expiry. |
 | 13 | New send: add only `notes.txt`, tick **Photo album**, click **Send album**. | "There are no photos to show. Add some, or untick Photo album." and, in the red box, "There are no photos in this album. Add some, or untick Photo album to send these files." Nothing is sent. |
 | 14 | New send: add two photos, click **No, thanks**, reload. | The suggestion stays away; the box still works. |
+| 15 | Tick **Photo album**, set DevTools to Offline, pick **Low res only**, go online, click **Send album**. | Under the radios: "Your choice of what recipients can download wasn't saved. Choose again before sending." Nothing is sent. Click the radio shown: the message goes and **Send album** works. |
+
+### FT-78 Many files at once, and sending before they finish
+
+**Purpose:** a large selection uploads a few files at a time, and nothing unfinished is left out without asking.
+**Preconditions:** Session B (`qa.user`); ten files of a few MB each; DevTools network throttling (slow) available.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | `/transfer/send/`, throttle the network, add all ten files. | Three rows show progress, the other seven **Waiting**. A waiting row can be removed (bin) and never appears on the server. |
+| 2 | When one file has finished, click **Send**, then **Cancel** in the dialog. | "Some files haven't finished uploading and will be left out of this transfer. Send anyway?" Nothing is sent. |
+| 3 | Remove the throttle and wait. | Every row ends with a green check; no row says **Failed**, and no name appears twice. |
 
 ## Out of scope
 

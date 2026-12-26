@@ -4,18 +4,22 @@
  * download.
  *
  * The choices live on the draft. Each is saved as it is made (`.../album/<choice>/`, JSON), shown at
- * once and then drawn again from the answer, which is the album as the server has it. Saves and
- * reads go through one queue, so answers arrive in the order they were asked, and one that a later
- * save follows is not drawn. While photos are being prepared the album is read again, less and less
- * often, and not at all while the tab is hidden.
+ * once and then drawn again from the answer, which is the album as the server has it. Saves go one
+ * after the other; a read runs beside them, and its answer is dropped if a save was made since it
+ * was asked. Every call gives up after `TIMEOUT_MS`. While photos are being prepared the album is
+ * read again, less and less often, and not at all while the tab is hidden.
  *
- * `initAlbumSend({base, draftId, csrftoken, state, removeFile})` returns the two hooks the upload
- * script takes: `filesChanged(files)` and `beforeSubmit()`, which waits for what is still being
- * saved and answers false if any of it failed.
+ * A failed save keeps its message until that choice is saved. Where recipients' downloads are
+ * concerned it also holds the send back until the sender has chosen again.
+ *
+ * `initAlbumSend({base, draftId, csrftoken, state, removeFiles})` returns the three hooks the
+ * upload script takes: `filesChanged(files)`, `beforeSubmit()`, which waits for what is still
+ * being saved and answers false if any of it failed, and `waiting(on)`.
  *
  * Names come from users: they only ever reach the page as text or attribute values.
  */
 function initAlbumSend(options) {
+    const TIMEOUT_MS = 15000;
     const POLL_FIRST_MS = 2000;
     const POLL_MOST_MS = 30000;
     // Polling gives up after this long with no photo finished; any change starts it again.
@@ -32,6 +36,7 @@ function initAlbumSend(options) {
     const grid = byId('album-grid');
     const status = byId('album-status');
     const errorLine = byId('album-error');
+    const qualityError = byId('album-quality-error');
     const fileBox = byId('file-list-box');
     const maxDownloads = byId('id_max_downloads');
     const dismissedKey = 'zt-album-dismissed-' + options.draftId;
@@ -47,25 +52,41 @@ function initAlbumSend(options) {
     let listOpened = false;
     const tiles = new Map();
 
-    let chain = Promise.resolve();
+    let saves = Promise.resolve();
     let saving = 0;
+    // Counts the saves made, so a read can tell that one was made while it was on its way.
+    let saveCount = 0;
     let failures = 0;
     // A save failed and the album has not been read since: what is shown may not be what is saved.
     let outOfSync = false;
-    let readQueued = false;
+    // What recipients can download failed to save, and hasn't been chosen since.
+    let qualityUnsaved = false;
+    // The messages of the other failures, by choice.
+    const errors = new Map();
+    let reading = null;
+    let readWanted = false;
     let readTimer = null;
+    let uploadedSignature = '';
     let pollTimer = null;
     let pollDelay = POLL_FIRST_MS;
     let progressAt = Date.now();
     let preparing = -1;
     let keyMoveUntil = 0;
     let dragging = false;
+    // The next move reported is one a later choice of order has overtaken.
+    let dropMove = false;
     let drawTimer = null;
-    let sending = false;
+    let holding = false;
     let dismissed = false;
     try { dismissed = window.localStorage.getItem(dismissedKey) === '1'; } catch (e) { /* no storage */ }
 
-    function showError(message) { errorLine.textContent = message; }
+    function showErrors() { errorLine.textContent = Array.from(errors.values()).join(' '); }
+
+    function showQuality() {
+        qualityError.textContent = qualityUnsaved
+            ? "Your choice of what recipients can download wasn't saved. Choose again before sending."
+            : '';
+    }
 
     function plural(count, one, many) { return count === 1 ? one : many; }
 
@@ -81,12 +102,18 @@ function initAlbumSend(options) {
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': options.csrftoken },
             body: JSON.stringify(body),
         };
+        request.signal = AbortSignal.timeout(TIMEOUT_MS);
         const failed = 'Something went wrong. Reload the page and try again.';
         let response;
         try {
             response = await fetch(options.base + path, request);
         } catch (e) {
-            return { ok: false, error: 'No connection. Check your network and try again.' };
+            return {
+                ok: false,
+                error: e.name === 'TimeoutError'
+                    ? 'The server took too long to answer.'
+                    : 'No connection. Check your network and try again.',
+            };
         }
         // A session that ended is answered by the login page.
         if (response.redirected) return { ok: false, error: 'Your session has ended. Sign in again.' };
@@ -99,45 +126,58 @@ function initAlbumSend(options) {
         };
     }
 
-    function queue(job) {
-        const done = chain.then(job);
-        chain = done.catch(function () {});
-        return done;
-    }
-
-    function save(path, body) {
+    // `choice` names what is being saved, for its message.
+    function save(choice, path, body) {
         saving += 1;
-        queue(async function () {
+        saveCount += 1;
+        saves = saves.then(async function () {
             const result = await call(path, body);
             saving -= 1;
             if (result.ok) {
                 outOfSync = false;
-                showError('');
+                errors.delete(choice);
+                if (choice === 'quality') qualityUnsaved = false;
                 if (!saving) apply(result.data);
             } else {
                 failures += 1;
                 outOfSync = true;
-                showError(result.error);
+                if (choice === 'quality') qualityUnsaved = true;
+                else errors.set(choice, choice + " wasn't saved. " + result.error);
                 read();  // Back to what is saved.
             }
-        });
+            showErrors();
+            showQuality();
+        }).catch(function () {});
     }
 
+    async function readOnce() {
+        if (saving) return;  // The save's answer is the album.
+        const before = saveCount;
+        const result = await call('');
+        if (before !== saveCount) return;
+        if (result.ok) {
+            outOfSync = false;
+            apply(result.data);
+        } else {
+            // Asked again later, never sooner than the server says.
+            pollDelay = Math.max(result.retryAfter * 1000, Math.min(pollDelay * 2, POLL_MOST_MS));
+            schedulePoll(true);
+        }
+    }
+
+    // One read at a time; one asked for meanwhile follows it.
     function read() {
-        if (readQueued) return;
-        readQueued = true;
-        queue(async function () {
-            readQueued = false;
-            const result = await call('');
-            if (result.ok) {
-                outOfSync = false;
-                if (!saving) apply(result.data);
-            } else {
-                // Asked again later, never sooner than the server says.
-                pollDelay = Math.max(result.retryAfter * 1000, Math.min(pollDelay * 2, POLL_MOST_MS));
-                schedulePoll(true);
-            }
-        });
+        readWanted = true;
+        if (!reading) {
+            reading = (async function () {
+                while (readWanted) {
+                    readWanted = false;
+                    await readOnce();
+                }
+                reading = null;
+            })();
+        }
+        return reading;
     }
 
     function apply(data) {
@@ -265,7 +305,7 @@ function initAlbumSend(options) {
         star.addEventListener('click', function () {
             state.cover = id;
             draw();
-            save('cover/', { file_id: id });
+            save('The cover', 'cover/', { file_id: id });
         });
         const label = element('span', 'absolute inset-x-0 bottom-0 bg-black/65 py-1 text-center text-xs text-white pointer-events-none');
         label.textContent = 'Cover';
@@ -358,6 +398,11 @@ function initAlbumSend(options) {
     function moved(container, items, info) {
         keyMoveUntil = 0;
         dragging = false;
+        if (dropMove) {
+            dropMove = false;
+            draw();  // Back to the order chosen since.
+            return;
+        }
         const ids = items.map(function (li) { return li.dataset.photo; });
         const wasManual = state.sort === 'manual';
         state.sort = 'manual';
@@ -368,7 +413,7 @@ function initAlbumSend(options) {
                 + 'The order is now manual.';
         }
         draw();
-        save('order/', { file_ids: ids });
+        save('The order', 'order/', { file_ids: ids });
     }
 
     function drawFiles() {
@@ -394,7 +439,7 @@ function initAlbumSend(options) {
         const low = ticked && state.quality === 'low';
         byId('send-album').value = ticked ? '1' : '';
         byId('send-album-quality').value = state.quality;
-        byId('send-label').textContent = ticked ? 'Send album' : 'Send';
+        byId('send-label').textContent = holding ? 'Saving...' : ticked ? 'Send album' : 'Send';
         maxDownloads.disabled = low;
         maxDownloads.classList.toggle('opacity-50', low);
         maxDownloads.placeholder = low ? 'No limit' : '';
@@ -414,13 +459,19 @@ function initAlbumSend(options) {
         const photos = currentPhotos();
         drawWarnings(photos);
         const busy = preparingCount(photos);
+        const uploading = files.some(function (f) { return f.active; });
+        const unfinished = files.some(function (f) { return !f.uploaded; });
         byId('album-count').textContent = photos.length
             ? photos.length + plural(photos.length, ' photo', ' photos')
-            : files.length
+            : files.length && !uploading
                 ? 'There are no photos to show. Add some, or untick Photo album.'
                 : 'Add photos to see them here.';
-        byId('album-busy').hidden = !busy;
-        byId('album-busy-text').textContent = 'Preparing ' + busy + '. You can send now.';
+        // "You can send now" only once every file has uploaded: the others would be left out.
+        const preparingText = busy ? 'Preparing ' + busy + '. ' : '';
+        byId('album-busy').hidden = !busy && !unfinished;
+        byId('album-busy-text').textContent = preparingText + (uploading
+            ? 'Files are still uploading.'
+            : unfinished ? "Some files haven't finished uploading." : 'You can send now.');
         byId('album-order').hidden = !photos.length;
         grid.hidden = !photos.length;
         byId('album-grid-help').hidden = !photos.length;
@@ -432,11 +483,14 @@ function initAlbumSend(options) {
             radio.checked = radio.value === state.quality;
         });
         const located = state.location_count;
-        byId('album-location').hidden = state.quality !== 'both' || !located;
-        byId('album-location-text').textContent = located
-            + plural(located, ' photo contains the place where it was taken.',
-                ' photos contain the place where they were taken.')
-            + ' Anyone who downloads the originals can see it.';
+        const found = located ? located + plural(located, ' photo contains the place where it was taken.',
+            ' photos contain the place where they were taken.') : '';
+        // A photo's place is only known once it has been prepared.
+        const checking = busy ? (located ? 'Others are' : 'Photos are')
+            + ' still being checked for the place where they were taken.' : '';
+        byId('album-location').hidden = state.quality !== 'both' || (!located && !busy);
+        byId('album-location-text').textContent = [found, checking,
+            'Anyone who downloads the originals can see it.'].filter(Boolean).join(' ');
     }
 
     // -- What the sender does -----------------------------------------------------------------
@@ -455,7 +509,7 @@ function initAlbumSend(options) {
             window.clearTimeout(pollTimer);
         }
         draw();
-        save('toggle/', { on: on });
+        save('The Photo album box', 'toggle/', { on: on });
     }
 
     box.disabled = false;
@@ -472,26 +526,40 @@ function initAlbumSend(options) {
     });
     section.querySelectorAll('[data-sort]').forEach(function (button) {
         button.addEventListener('click', function () {
-            if (state.sort === button.dataset.sort) return;
-            state.sort = button.dataset.sort;
+            const chosen = button.dataset.sort;
+            // An arrow-key move is reported a moment after the key: an order chosen since wins.
+            // Manual keeps the move, which is saved after it.
+            if (Date.now() < keyMoveUntil && chosen !== 'manual') {
+                dropMove = true;
+                keyMoveUntil = 0;
+            }
+            if (state.sort === chosen) {
+                draw();
+                return;
+            }
+            state.sort = chosen;
             draw();
-            save('sort/', { sort: state.sort });
+            save('The order', 'sort/', { sort: chosen });
         });
     });
+    // `click`, not `change`: choosing the one already shown is a choice too.
     section.querySelectorAll('input[name="album_quality_choice"]').forEach(function (radio) {
-        radio.addEventListener('change', function () {
+        radio.addEventListener('click', function () {
             state.quality = radio.value;
+            qualityUnsaved = false;
+            showQuality();
             draw();
-            save('quality/', { quality: radio.value });
+            save('quality', 'quality/', { quality: radio.value });
         });
     });
     byId('album-others-remove').addEventListener('click', async function () {
         const button = byId('album-others-remove');
         button.disabled = true;
-        for (const file of otherFiles()) {
-            if (!await options.removeFile(file.id)) break;
+        try {
+            await options.removeFiles(otherFiles().map(function (f) { return f.id; }));
+        } finally {
+            button.disabled = false;
         }
-        button.disabled = false;
         // The warning goes with the files, and the button that had the focus with it.
         (byId('album-others').hidden ? box : button).focus();
     });
@@ -499,10 +567,13 @@ function initAlbumSend(options) {
     grid.addEventListener('keydown', function (event) {
         if (event.key.indexOf('Arrow') === 0 && event.target.closest('[data-handle]')) {
             keyMoveUntil = Date.now() + KEY_MOVE_MS;
+            dropMove = false;
         }
     });
     grid.addEventListener('pointerdown', function (event) {
-        if (event.target.closest('[data-drag]')) dragging = true;
+        if (!event.target.closest('[data-drag]')) return;
+        dragging = true;
+        dropMove = false;
     });
     ['pointerup', 'dragend', 'drop', 'touchend'].forEach(function (name) {
         document.addEventListener(name, function () {
@@ -515,7 +586,9 @@ function initAlbumSend(options) {
 
     function filesChanged(list) {
         files = list;
-        const signature = JSON.stringify(list.map(function (f) { return [f.id, f.name, f.uploaded]; }));
+        const signature = JSON.stringify(list.map(function (f) {
+            return [f.id, f.name, f.uploaded, f.active];
+        }));
         if (signature === filesSignature) return;
         filesSignature = signature;
         if (list.some(function (f) { return !f.uploaded; })) {
@@ -526,7 +599,13 @@ function initAlbumSend(options) {
             fileBox.open = false;
         }
         draw();
-        // Several uploads finishing together are one read.
+        // Only a finished file, its name or a removal changes the album; several uploads finishing
+        // together are one read.
+        const uploaded = JSON.stringify(list.filter(function (f) { return f.uploaded; }).map(function (f) {
+            return [f.id, f.name];
+        }));
+        if (uploaded === uploadedSignature) return;
+        uploadedSignature = uploaded;
         if (started && ticked && !readTimer) {
             readTimer = window.setTimeout(function () {
                 readTimer = null;
@@ -543,28 +622,34 @@ function initAlbumSend(options) {
         }
         let last;
         do {
-            last = chain;
+            last = saves;
             await last;
-        } while (last !== chain);
+        } while (last !== saves);
     }
 
     async function beforeSubmit() {
-        if (sending) return false;
-        sending = true;
+        errors.delete('send');
+        showErrors();
         const before = failures;
         await settled();
-        if (outOfSync) {
-            read();
-            await settled();
+        if (outOfSync) await read();
+        if (ticked && qualityUnsaved) {
+            qualityError.scrollIntoView({ block: 'center' });
+            return false;
         }
-        sending = false;
         if (failures > before || outOfSync) {
-            showError("Your last change to the album wasn't saved, so nothing was sent. "
+            errors.set('send', "Your last change to the album wasn't saved, so nothing was sent. "
                 + 'Check the album and send again.');
+            showErrors();
             errorLine.scrollIntoView({ block: 'center' });
             return false;
         }
         return true;
+    }
+
+    function waiting(on) {
+        holding = on;
+        drawForm();
     }
 
     // The upload script reports the draft's files as it starts, after this returns.
@@ -577,5 +662,5 @@ function initAlbumSend(options) {
         }
     }, 0);
 
-    return { filesChanged: filesChanged, beforeSubmit: beforeSubmit };
+    return { filesChanged: filesChanged, beforeSubmit: beforeSubmit, waiting: waiting };
 }

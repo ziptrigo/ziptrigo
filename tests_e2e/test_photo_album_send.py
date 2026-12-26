@@ -136,7 +136,7 @@ def test_an_album_is_suggested_arranged_and_sent(
     assert errors == []
 
 
-def test_a_dismissed_suggestion_stays_away_and_a_failed_save_stops_the_send(
+def test_a_dismissed_suggestion_stays_away(
     page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
 ):
     receipts_server.login(page)
@@ -154,16 +154,170 @@ def test_a_dismissed_suggestion_stays_away_and_a_failed_save_stops_the_send(
 
     box.check()
     expect(page.locator('#album-grid img')).to_have_count(3)
-    page.wait_for_load_state('networkidle')
 
-    # Send while a choice is being saved; the save then fails.
+
+def _album(page: Page, server: ReceiptsServer, tmp_path: Path) -> Locator:
+    """A new send with three photos, ticked and ready; returns the grid."""
+    server.login(page)
+    page.goto(f'{server.url}/transfer/send/')
+    expect(page.locator('#album-on')).to_be_enabled()
+    page.set_input_files('#file-input', _photos(tmp_path))
+    page.get_by_role('button', name='Make it an album').click()
+    grid = page.locator('#album-grid')
+    expect(grid.locator('img')).to_have_count(3)
+    page.wait_for_load_state('networkidle')
+    return grid
+
+
+def _send(page: Page) -> None:
+    page.locator('#send-submit-btn').click()
+
+
+def _not_sent(page: Page) -> None:
+    page.wait_for_timeout(300)
+    assert '/sent/' not in page.url
+
+
+def test_a_failed_quality_save_holds_the_send_until_chosen_again(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    _album(page, receipts_server, tmp_path)
+    both = page.get_by_role('radio', name='Low and high res')
+    message = page.locator('#album-quality-error')
+
+    # A save that fails while Send waits for it.
     held = []
     page.route('**/album/quality/', held.append)
     page.get_by_role('radio', name='Low res only').check()
-    page.get_by_role('button', name='Send album').click()
-    page.wait_for_timeout(300)
-    assert '/sent/' not in page.url
+    _send(page)
+    expect(page.locator('#send-label')).to_have_text('Saving...')
+    _not_sent(page)
     held[0].abort()
-    expect(page.locator('#album-error')).to_contain_text("wasn't saved, so nothing was sent")
-    expect(page.get_by_role('radio', name='Low and high res')).to_be_checked()
-    assert '/sent/' not in page.url
+    expect(message).to_contain_text("wasn't saved. Choose again before sending.")
+    expect(both).to_be_checked()
+    expect(page.locator('#send-label')).to_have_text('Send album')
+
+    # Another choice saving doesn't clear it, and pressing Send later is still refused.
+    page.get_by_role('button', name='Use c.jpg as the cover').click()
+    page.wait_for_load_state('networkidle')
+    _send(page)
+    _not_sent(page)
+    expect(message).to_contain_text('Choose again')
+
+    # Clicking the choice already shown is choosing again.
+    page.unroute('**/album/quality/')
+    both.click()
+    expect(message).to_be_empty()
+    _send(page)
+    page.wait_for_url('**/transfer/sent/**')
+
+
+def test_another_failed_choice_keeps_its_message_and_does_not_hold_the_send(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    _album(page, receipts_server, tmp_path)
+    page.route('**/album/sort/', lambda route: route.abort())
+    page.get_by_role('button', name='File name').click()
+    error = page.locator('#album-error')
+    expect(error).to_contain_text("The order wasn't saved.")
+    page.get_by_role('button', name='Use c.jpg as the cover').click()
+    page.wait_for_load_state('networkidle')
+    expect(error).to_contain_text("The order wasn't saved.")
+    _send(page)
+    page.wait_for_url('**/transfer/sent/**')
+
+
+def test_a_hung_save_times_out_and_a_hung_read_holds_nothing(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    # The album's calls give up after 15 seconds: after 1 here.
+    page.add_init_script(
+        'const after = AbortSignal.timeout.bind(AbortSignal);'
+        'AbortSignal.timeout = (ms) => after(Math.min(ms, 1000));'
+    )
+    _album(page, receipts_server, tmp_path)
+    held = []
+    page.route('**/album/sort/', held.append)
+    page.get_by_role('button', name='File name').click()
+    _send(page)
+    expect(page.locator('#send-label')).to_have_text('Saving...')
+    expect(page.locator('#album-error')).to_contain_text('took too long to answer')
+    expect(page.locator('#album-error')).to_contain_text('nothing was sent')
+    _not_sent(page)
+
+    # A read that never answers: the new photo is "preparing", its place still unchecked, and
+    # Send doesn't wait for it.
+    page.route('**/album/', held.append)
+    Image.new('RGB', (32, 24), 'red').save(tmp_path / 'd.jpg')
+    page.set_input_files('#file-input', str(tmp_path / 'd.jpg'))
+    expect(page.locator('#album-location')).to_contain_text('still being checked')
+    expect(page.locator('#album-busy')).to_contain_text('Preparing 1. You can send now.')
+    _send(page)
+    page.wait_for_url('**/transfer/sent/**')
+
+
+def test_an_order_chosen_right_after_an_arrow_key_wins(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    grid = _album(page, receipts_server, tmp_path)
+    page.get_by_role('button', name='Move a.jpg. Use the arrow keys.').focus()
+    page.keyboard.press('ArrowRight')
+    page.get_by_role('button', name='File name').click()
+    page.wait_for_timeout(800)
+    page.wait_for_load_state('networkidle')
+    expect(page.get_by_role('button', name='File name')).to_have_attribute('aria-pressed', 'true')
+    _expect_names(grid, ['a.jpg', 'b.jpg', 'c.jpg'])
+
+
+def test_removing_the_other_files_is_waited_for(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    _album(page, receipts_server, tmp_path)
+    for name in ('one.txt', 'two.txt'):
+        (tmp_path / name).write_text(name)
+    page.set_input_files('#file-input', [str(tmp_path / 'one.txt'), str(tmp_path / 'two.txt')])
+    remove = page.get_by_role('button', name='Remove these files')
+    expect(page.locator('#album-others li')).to_have_count(2)
+
+    # A dropped connection: a message, the button comes back, and a Send waiting for it stops.
+    held = []
+    page.route('**/remove/', held.append)
+    remove.click()
+    _send(page)
+    _not_sent(page)
+    held[0].abort()
+    expect(page.locator('#upload-error')).to_contain_text('nothing was sent')
+    expect(remove).to_be_enabled()
+    _not_sent(page)
+
+    # Send waits for every one of them.
+    held.clear()
+    remove.click()
+    _send(page)
+    _not_sent(page)
+    held[0].continue_()
+    expect(page.locator('#album-others li')).to_have_count(1)
+    _not_sent(page)
+    held[1].continue_()
+    page.wait_for_url('**/transfer/sent/**')
+    expect(page.locator('[data-album-summary]')).not_to_contain_text('other file')
+
+
+def test_nothing_can_be_removed_while_the_send_is_on_its_way(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    _album(page, receipts_server, tmp_path)
+    held = []
+    page.route('**/submit/', held.append)
+    _send(page)
+    page.wait_for_timeout(300)
+    page.locator('#file-list-box summary').click()
+    page.get_by_role('button', name='Remove b.jpg').click()
+    expect(page.locator('#upload-error')).to_contain_text('already being sent')
+    expect(page.locator('#file-list li')).to_have_count(3)
+
+    # A refused send leaves the files removable again.
+    held[0].fulfill(status=422, content_type='text/html', body='<p>Refused.</p>')
+    expect(page.locator('#send-errors')).to_contain_text('Refused.')
+    page.get_by_role('button', name='Remove b.jpg').click()
+    expect(page.locator('#file-list li')).to_have_count(2)
