@@ -705,6 +705,14 @@ function initFileTransferUpload(options) {
     // request back while a removal is on its way or a file hasn't finished.
     const formEl = document.getElementById(options.formId || 'send-form');
     let holding = false;
+    // The form's request has gone, so leaving the page is what comes next.
+    let submitted = false;
+
+    // Files still waiting are only known to this page: a reload would forget them.
+    window.addEventListener('beforeunload', function (e) {
+        const active = Array.from(files.values()).some(function (f) { return f.queued || f.running; });
+        if (active && !submitted) e.preventDefault();
+    });
 
     // Whether the form may go: after the page's own `beforeSubmit` and the removals on their way.
     async function ready() {
@@ -739,6 +747,7 @@ function initFileTransferUpload(options) {
         }
         if (!ok) return;
         if (!options.confirmSubmit) sent = true;
+        submitted = true;
         e.detail.issueRequest(true);
     }
 
@@ -758,7 +767,9 @@ function initFileTransferUpload(options) {
         formEl.addEventListener('htmx:afterRequest', function (e) {
             // A send that goes through leaves the page; any other answer (a refusal, which htmx
             // counts as a success, or none) leaves the draft as it was.
-            if (e.detail.elt === formEl && !e.detail.xhr.getResponseHeader('HX-Redirect')) sent = false;
+            if (e.detail.elt !== formEl || e.detail.xhr.getResponseHeader('HX-Redirect')) return;
+            sent = false;
+            submitted = false;
         });
     }
 

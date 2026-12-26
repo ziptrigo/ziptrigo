@@ -34,6 +34,10 @@ def _too_many(route: Route) -> None:
     route.fulfill(status=429, headers={'Retry-After': '1'}, json={'error': 'Too many requests.'})
 
 
+#: Whether the page may be left without the browser asking first.
+_MAY_LEAVE = "window.dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+
+
 def test_three_files_upload_at_once_and_a_waiting_one_can_be_removed(
     page: Page, receipts_server: ReceiptsServer, tmp_path
 ):
@@ -50,6 +54,7 @@ def test_three_files_upload_at_once_and_a_waiting_one_can_be_removed(
     expect(rows.filter(has_text='Waiting')).to_have_count(3)
     page.wait_for_timeout(300)
     assert len(puts) == 3
+    assert page.evaluate(_MAY_LEAVE) is False
     page.get_by_role('button', name='Remove file5.txt').click()
     expect(rows).to_have_count(6)
 
@@ -64,6 +69,7 @@ def test_three_files_upload_at_once_and_a_waiting_one_can_be_removed(
     # Unrouting lets the held requests through.
     page.unroute('**/__e2e__/ft-s3/**')
     expect(rows.locator('.fa-check')).to_have_count(6)
+    assert page.evaluate(_MAY_LEAVE) is True
 
 
 @pytest.mark.parametrize('step', ['files/', 'parts/'])

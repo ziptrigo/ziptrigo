@@ -3087,7 +3087,7 @@ its parts never cross an untrusted network hop, so there's nothing for a checksu
   on a slow connection doesn't sit long enough to expire before it's used; the same batching (plus
   streaming the file a part at a time rather than holding it all in memory) applies to the CLI's
   upload, below. **At most 3 files upload at once** (the rest are listed as **Waiting** and are not on the server yet, so a
-  reload forgets them), and a 429 on add, parts, resume or complete is waited out (`Retry-After`, up to 3 times); a row that
+  reload forgets them: the browser asks before leaving while any is waiting or uploading), and a 429 on add, parts, resume or complete is waited out (`Retry-After`, up to 3 times); a row that
   still fails has **Retry**, which takes it up with the `File` in memory, never a second row (`test_file_transfer_upload_queue.py`).
   Only finished files are sent
   (`services.send.finalize_send`/`start_confirmation` only count `uploaded=True` files), so
