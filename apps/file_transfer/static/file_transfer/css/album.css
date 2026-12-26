@@ -12,5 +12,16 @@
   .photo-grid { --h: 118px; }
   .photo-tile { max-width: none; }
 }
+/* A photo's check box: with a mouse, only where the pointer or the focus is, until one is ticked. */
+.photo-pick {
+  position: absolute; left: 0; top: 0; width: 2.75rem; height: 2.75rem;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+@media (hover: hover) {
+  .photo-pick { opacity: 0; }
+  .photo-tile:hover .photo-pick, .photo-pick:focus-within, .is-selecting .photo-pick { opacity: 1; }
+}
+.photo-tile.is-selected { box-shadow: inset 0 0 0 4px rgb(var(--c-brand-300)); }
+.photo-tile.is-selected img { transform: scale(0.94); border-radius: 0.25rem; }
 /* The browser must not scroll or zoom the page under a finger on the photo: the viewer does. */
 .photo-stage { touch-action: none; }

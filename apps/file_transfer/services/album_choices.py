@@ -236,10 +236,15 @@ def draft_album(transfer: Transfer) -> DraftAlbum:
 
 
 def copy_url(
-    transfer: Transfer, file_id: object, size: str, *, storage: S3Storage | None = None
+    transfer: Transfer,
+    file_id: object,
+    size: str,
+    *,
+    save_as: str = '',
+    storage: S3Storage | None = None,
 ) -> str | None:
     """A short-lived address of a photo's copy, `size` being `thumb` or `low`; `None` while there is
-    none."""
+    none. `save_as`: to download under that name, instead of showing it."""
     key = {'thumb': album.thumb_key, 'low': album.low_key}[size]
     ready = AlbumPhoto.objects.filter(
         file__transfer=transfer, file_id=file_id, status=AlbumPhotoStatus.READY
@@ -248,8 +253,8 @@ def copy_url(
         return None
     return (storage or get_storage()).presigned_get_url(
         key(transfer.pk, file_id),
-        'photo.webp',
-        disposition='inline',
+        save_as or 'photo.webp',
+        disposition='attachment' if save_as else 'inline',
         content_type=album.CONTENT_TYPE,
     )
 

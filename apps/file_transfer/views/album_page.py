@@ -22,9 +22,11 @@ from .types import PublicHttpRequest
 _IMAGE_CACHE_SECONDS = 600
 
 
-def _album(request: PublicHttpRequest, slug: str) -> Transfer | HttpResponse:
-    """The album, for a visitor who may see it; else the response."""
-    limited = ratelimit.hit_ip(request, 'FT_ALBUM_VIEW_IP')
+def gate(
+    request: PublicHttpRequest, slug: str, rule: str = 'FT_ALBUM_VIEW_IP'
+) -> Transfer | HttpResponse:
+    """The album, for a visitor who may see it, once `rule` allows the call; else the response."""
+    limited = ratelimit.hit_ip(request, rule)
     if not limited.allowed:
         return ratelimit.json_response(limited)
     transfer = _password_gated_transfer(request, slug)
@@ -39,7 +41,7 @@ def _album(request: PublicHttpRequest, slug: str) -> Transfer | HttpResponse:
 
 @require_GET
 def album_state(request: PublicHttpRequest, slug: str) -> HttpResponse:
-    transfer = _album(request, slug)
+    transfer = gate(request, slug)
     if isinstance(transfer, HttpResponse):
         return transfer
     return _preview_headers(JsonResponse(album_page.state(transfer)))
@@ -48,7 +50,7 @@ def album_state(request: PublicHttpRequest, slug: str) -> HttpResponse:
 @require_GET
 def album_image(request: PublicHttpRequest, slug: str, file_id: str, size: str) -> HttpResponse:
     """A redirect to a photo's thumbnail or low-res copy; a 404 while it has none."""
-    transfer = _album(request, slug)
+    transfer = gate(request, slug)
     if isinstance(transfer, HttpResponse):
         return transfer
     url = album_choices.copy_url(transfer, file_id, size)

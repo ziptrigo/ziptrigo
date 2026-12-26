@@ -17,7 +17,9 @@ convenience, not new stored content the sender is being charged for.
 
 import logging
 import zipfile
-from datetime import timedelta
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Q
@@ -30,7 +32,8 @@ from apps.core.services.zip_stream import dedupe_entry_name as _dedupe_entry_nam
 from apps.core.services.zip_stream import safe_entry_name as _safe_entry_name
 
 from ..models import Transfer, ZipStatus
-from .storage import PART_SIZE_BYTES, get_storage
+from . import album
+from .storage import PART_SIZE_BYTES, S3Storage, get_storage
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +41,9 @@ logger = logging.getLogger(__name__)
 #: that died mid-build, say). Comfortably longer than any real build should ever take, but short
 #: enough that a genuinely stuck build doesn't poll forever (see `_try_claim_build`).
 BUILD_LEASE = timedelta(minutes=30)
+
+#: Where the zip of a photo album keeps the files that aren't photos.
+OTHER_FILES_FOLDER = 'Other files/'
 
 
 def zip_key(transfer_id: object) -> str:
@@ -74,6 +80,59 @@ def ensure_zip_build_started(transfer: Transfer) -> None:
         transaction.on_commit(lambda: build_zip.enqueue(transfer_id))
 
 
+@dataclass(frozen=True, slots=True)
+class ZipEntry:
+    """One file of a zip: the object at `key`, called `name` (made safe and unique) in `folder`."""
+
+    name: str
+    key: str
+    created_at: datetime | None
+    folder: str = ''
+
+
+def write_zip(storage: S3Storage, key: str, entries: Iterable[ZipEntry]) -> int:
+    """Stream `entries` into an uncompressed zip at `key`; returns its size. A failure leaves no
+    upload behind and is raised, one while starting it included."""
+    writer = _S3MultipartWriter(storage, key, part_size=PART_SIZE_BYTES)
+    try:
+        # `_S3MultipartWriter` deliberately doesn't structurally match any of `ZipFile`'s typed
+        # overloads (no `tell`/`seekable` -- see its docstring for why that's the point), so `ty`
+        # can't match this call against them.
+        with zipfile.ZipFile(  # ty: ignore[no-matching-overload]
+            writer, mode='w', compression=zipfile.ZIP_STORED, allowZip64=True
+        ) as zf:
+            used_names: set[str] = set()
+            for entry in entries:
+                name = _dedupe_entry_name(entry.folder + _safe_entry_name(entry.name), used_names)
+                date_time = (entry.created_at or timezone.now()).timetuple()[:6]
+                info = zipfile.ZipInfo(name, date_time=date_time)
+                info.compress_type = zipfile.ZIP_STORED
+                with zf.open(info, mode='w', force_zip64=True) as dest:
+                    _copy_stream(storage.get_object_stream(entry.key), dest)
+        writer.finish()
+    except Exception:
+        try:
+            writer.abort()
+        except Exception:
+            logger.exception('Failed to abort the zip upload %s', key)
+        raise
+    return writer.size
+
+
+def _entries(transfer: Transfer) -> list[ZipEntry]:
+    """Every file. An album's page doesn't show the files that aren't photos, so its zip keeps them
+    in a folder of their own (issue #491)."""
+    return [
+        ZipEntry(
+            name=file.name,
+            key=file.storage_key,
+            created_at=file.created_at,
+            folder=OTHER_FILES_FOLDER if transfer.is_album and not album.is_photo(file) else '',
+        )
+        for file in transfer.files.filter(uploaded=True).order_by('name')
+    ]
+
+
 @task
 def build_zip(transfer_id: str) -> None:
     """Build `transfer`'s "download all" zip and mark it `READY` (or `FAILED`, if anything goes
@@ -101,38 +160,10 @@ def build_zip(transfer_id: str) -> None:
 
     storage = get_storage()
     key = zip_key(transfer.id)
-    files = list(transfer.files.filter(uploaded=True).order_by('name'))
-
-    writer: _S3MultipartWriter | None = None
     try:
-        # The writer's own constructor (`create_multipart_upload`) is inside this `try` too: if
-        # *that* fails, there's nothing yet to abort, but `zip_status` must still come back out of
-        # `BUILDING` -- left outside the `try`, a failure here would leave it stuck exactly like
-        # the "stuck in BUILDING forever" problem `BUILD_LEASE` otherwise guards against, just
-        # immediately instead of after a crash.
-        writer = _S3MultipartWriter(storage, key, part_size=PART_SIZE_BYTES)
-        # `_S3MultipartWriter` deliberately doesn't structurally match any of `ZipFile`'s typed
-        # overloads (no `tell`/`seekable` -- see its docstring for why that's the point), so `ty`
-        # can't match this call against them.
-        with zipfile.ZipFile(  # ty: ignore[no-matching-overload]
-            writer, mode='w', compression=zipfile.ZIP_STORED, allowZip64=True
-        ) as zf:
-            used_names: set[str] = set()
-            for file in files:
-                entry_name = _dedupe_entry_name(_safe_entry_name(file.name), used_names)
-                date_time = (file.created_at or timezone.now()).timetuple()[:6]
-                info = zipfile.ZipInfo(entry_name, date_time=date_time)
-                info.compress_type = zipfile.ZIP_STORED
-                with zf.open(info, mode='w', force_zip64=True) as dest:
-                    _copy_stream(storage.get_object_stream(file.storage_key), dest)
-        writer.finish()
+        write_zip(storage, key, _entries(transfer))
     except Exception:
         logger.exception('Failed to build zip for transfer %s', transfer.pk)
-        if writer is not None:
-            try:
-                writer.abort()
-            except Exception:
-                logger.exception('Failed to abort zip upload for transfer %s', transfer.pk)
         Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING).update(
             zip_status=ZipStatus.FAILED
         )

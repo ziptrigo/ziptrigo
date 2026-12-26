@@ -1,5 +1,6 @@
 from .abuse_report import MAX_DETAILS_LENGTH, AbuseReport, AbuseReportReason, AbuseReportStatus
 from .album_photo import AlbumPhoto, AlbumPhotoStatus
+from .album_zip import AlbumZip, AlbumZipQuality
 from .blocked_sender import BlockedSender, BlockedSenderKind
 from .download_event import DownloadEvent
 from .request_invite import RequestInvite
@@ -29,6 +30,8 @@ __all__ = [
     'AbuseReportStatus',
     'AlbumPhoto',
     'AlbumPhotoStatus',
+    'AlbumZip',
+    'AlbumZipQuality',
     'AlbumQuality',
     'AlbumSort',
     'BlockedSender',

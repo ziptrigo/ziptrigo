@@ -10,8 +10,8 @@ NoindexPathsMiddleware` (issue #430), so a new route here needs nothing; plain `
 
 from django.urls import path
 
-from .views import album_page as album_views
 from .views import (
+    album_downloads,
     download_file,
     download_page,
     download_zip,
@@ -25,6 +25,7 @@ from .views import (
     unlock,
     zip_status,
 )
+from .views import album_page as album_views
 from .views import manage as manage_views
 
 app_name = 't'
@@ -47,6 +48,19 @@ urlpatterns = [
         album_views.album_image,
         {'size': 'low'},
         name='album-low',
+    ),
+    path(
+        't/<str:slug>/album/<uuid:file_id>/low/download/',
+        album_downloads.low_download,
+        name='album-low-download',
+    ),
+    path('t/<str:slug>/album/zip/', album_downloads.zip_request, name='album-zip-request'),
+    path('t/<str:slug>/album/zip/all/', album_downloads.zip_everything_state, name='album-zip-all'),
+    path('t/<str:slug>/album/zip/<uuid:zip_id>/', album_downloads.zip_state, name='album-zip'),
+    path(
+        't/<str:slug>/album/zip/<uuid:zip_id>/download/',
+        album_downloads.zip_download,
+        name='album-zip-download',
     ),
     path('t/<str:slug>/preview/<uuid:file_id>/', preview_file, name='preview'),
     path('t/<str:slug>/preview/<uuid:file_id>/status/', preview_status, name='preview-status'),
