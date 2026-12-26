@@ -5,6 +5,8 @@ bulk actions on `Transfer`/`AbuseReport` for takedown and "block this sender", e
 same two-step confirmation pattern as `apps.billing.admin`'s credit adjustment tool.
 """
 
+from typing import cast
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
@@ -24,6 +26,7 @@ from . import services
 from .models import (
     AbuseReport,
     AbuseReportStatus,
+    AlbumPhoto,
     BlockedSender,
     DownloadEvent,
     FileTransferSettings,
@@ -84,6 +87,12 @@ _TRANSFER_FIELDS = [
     'done_by_name',
     'upload_notice_due_at',
     'upload_notice_since',
+    # Photo albums (issue #491).
+    'is_album',
+    'album_quality',
+    'album_sort',
+    'cover_file',
+    'derived_bytes',
 ]
 
 
@@ -101,6 +110,7 @@ class TransferFileInline(admin.TabularInline):
         'preview_type',
         'preview_status',
         'preview_pages',
+        'photo_type',
         'uploaded',
         'uploaded_at',
         'created_at',
@@ -461,6 +471,61 @@ class TransferAdmin(_AbuseActionPermissionMixin, admin.ModelAdmin):
         )
 
 
+class AlbumPhotoAdmin(admin.ModelAdmin):
+    """Read-only, for support (issue #491): the state of each album photo's copies and what was
+    read from it. Never the object keys; `services.album` is the only writer."""
+
+    list_display = [
+        'id',
+        'file_name',
+        'transfer_link',
+        'status',
+        'attempts',
+        'has_location',
+        'thumb_bytes',
+        'low_bytes',
+    ]
+    list_filter = ['status', 'has_location']
+    search_fields = ['file__name', 'file__transfer__id', 'file__transfer__slug']
+    list_select_related = ['file']
+    fields = [
+        'file_name',
+        'transfer_link',
+        'status',
+        'attempts',
+        'queued_at',
+        'started_at',
+        'width',
+        'height',
+        'thumb_bytes',
+        'low_bytes',
+        'position',
+        'taken_at',
+        'info',
+        'has_location',
+    ]
+    readonly_fields = fields
+
+    @admin.display(description='File', ordering='file__name')
+    def file_name(self, obj: AlbumPhoto) -> str:
+        return cast(TransferFile, obj.file).name
+
+    @admin.display(description='Transfer')
+    def transfer_link(self, obj: AlbumPhoto) -> str:
+        transfer_id = cast(TransferFile, obj.file).transfer_id
+        url = reverse('custom_admin:file_transfer_transfer_change', args=[transfer_id])
+        return format_html('<a href="{}">{}</a>', url, transfer_id)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj=None) -> bool:
+        return False
+
+
 class DownloadEventAdmin(admin.ModelAdmin):
     list_display = ['id', 'transfer', 'file', 'ip', 'created_at']
     list_filter = ['created_at']
@@ -592,6 +657,7 @@ class BlockedSenderAdmin(admin.ModelAdmin):
 
 
 custom_admin_site.register(Transfer, TransferAdmin)
+custom_admin_site.register(AlbumPhoto, AlbumPhotoAdmin)
 custom_admin_site.register(DownloadEvent, DownloadEventAdmin)
 custom_admin_site.register(FileTransferSettings, FileTransferSettingsAdmin)
 custom_admin_site.register(AbuseReport, AbuseReportAdmin)

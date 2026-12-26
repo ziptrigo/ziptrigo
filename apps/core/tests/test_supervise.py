@@ -50,7 +50,19 @@ def test_build_commands_runs_one_worker_per_queue():
     assert len(workers) == 2
     default_worker, receipts_worker = workers
     assert '--queue-name' not in default_worker  # db_worker's own default queue is `default`
-    assert receipts_worker[-2:] == ['--queue-name', 'receipts']
+    # `photos` shares the receipts worker (no third process: the server has no memory for one).
+    assert receipts_worker[-2:] == ['--queue-name', 'receipts,photos']
+
+
+def test_every_queue_has_a_worker_here_and_in_compose(settings):
+    """A task on a queue nobody serves is never run."""
+    served = set()
+    for command in _worker_commands(supervise.build_commands({})):
+        served |= set(command[-1].split(',')) if '--queue-name' in command else {'default'}
+
+    assert served == set(settings.TASKS['default']['QUEUES'])
+    compose = (_REPO_ROOT / 'docker-compose.yml').read_text()
+    assert "'db_worker', '--queue-name', 'receipts,photos']" in compose
 
 
 @pytest.mark.parametrize('value', ['1', 'true', 'True'])

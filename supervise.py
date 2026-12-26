@@ -6,9 +6,11 @@ SIGTERM/SIGINT to them, and exits as soon as any child exits so Docker restarts 
 container. That coupling is deliberate (one recovery mechanism, Docker's restart policy), so a
 queue-worker crash also restarts gunicorn.
 
-There are two queue workers, one process per queue: `default` (emails, zip builds, deleting a
-transfer's objects) and `receipts` (AI extraction and PDF/image work, which can be slow), so a
-backlog of receipts never delays file transfer's emails.
+There are two queue workers: one for `default` (emails, zip builds, deleting a transfer's
+objects) and one for `receipts` (AI extraction and PDF/image work, which can be slow), so a backlog
+of receipts never delays file transfer's emails. The second also serves `photos` (the thumbnails
+and low-res copies of a photo album), whose tasks have a lower priority: a waiting receipt always
+goes first. It is one process on purpose (the server has no memory to spare for a third).
 
 Shutdown timing, each value strictly below the next: gunicorn's `graceful_timeout` (25 s, in
 `gunicorn.conf.py`) < this supervisor's `grace_seconds` (30 s, then SIGKILL) < the container's stop
@@ -64,7 +66,7 @@ def build_commands(env: Mapping[str, str] = os.environ) -> list[list[str]]:
     ]
     if env.get('RUN_TASK_WORKER', '1').lower() in ('true', '1'):
         commands.append(['python', 'manage.py', 'db_worker'])
-        commands.append(['python', 'manage.py', 'db_worker', '--queue-name', 'receipts'])
+        commands.append(['python', 'manage.py', 'db_worker', '--queue-name', 'receipts,photos'])
     return commands
 
 

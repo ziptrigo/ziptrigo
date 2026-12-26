@@ -218,7 +218,9 @@ def _reply_for(data: bytes, request: dict) -> dict:
     }
 
 
-def _child_main() -> None:
+def _child_main(reply_for=_reply_for) -> None:
+    """The child's side of the protocol: limits, the marker, then `reply_for(data, request)` as
+    one JSON document. `album_render` runs the same with its own `reply_for`."""
     _prefer_to_be_oom_killed()
     # Libraries log and warn about the file; the parent drops stderr anyway.
     logging.disable(logging.CRITICAL)
@@ -229,11 +231,12 @@ def _child_main() -> None:
     try:
         payload = sys.stdin.buffer.read()
         header, _, data = payload.partition(b'\n')
+        del payload  # `data` is a copy: don't hold the file twice under the memory budget
         request = json.loads(header)
         _limit_resources(request['memory_mb'], request['cpu_seconds'])
         reply_stream.write(STARTED_MARKER)
         reply_stream.flush()
-        out = json.dumps(_reply_for(data, request)).encode()
+        out = json.dumps(reply_for(data, request)).encode()
     except MemoryError:
         out = json.dumps({'error': 'too_complex', 'message': _OVER_MEMORY}).encode()
     except Exception as exc:  # a broken request or installation: nothing to do with the file

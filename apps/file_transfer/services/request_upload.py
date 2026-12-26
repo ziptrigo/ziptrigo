@@ -210,6 +210,7 @@ def complete_file(
                 uploaded_at=now,
                 upload_id='',
                 preview_type=fresh.preview_type,
+                photo_type=fresh.photo_type,
             )
             if not done:
                 gone = True

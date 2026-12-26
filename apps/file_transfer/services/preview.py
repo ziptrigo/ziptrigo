@@ -145,17 +145,21 @@ def _text_type(head: bytes, name: str) -> str:
     return 'text/markdown' if name.lower().endswith(MARKDOWN_EXTENSIONS) else 'text/plain'
 
 
-def sniff_stored_object(storage: S3Storage, key: str, size: int, name: str = '') -> str:
-    """Read the head of the stored object and `detect_preview_type` it. Never raises: a preview
-    is a nicety, so a storage hiccup (or an empty object) means `''`, not a failed upload."""
+def read_head(storage: S3Storage, key: str, size: int) -> bytes:
+    """The first `SNIFF_BYTES` of the stored object, what its type is read from. Never raises: a
+    storage hiccup (or an empty object) means `b''`, not a failed upload."""
     if size <= 0:
-        return ''
+        return b''
     try:
-        head = storage.get_object_range(key, 0, min(size, SNIFF_BYTES) - 1)
+        return storage.get_object_range(key, 0, min(size, SNIFF_BYTES) - 1)
     except Exception:
         logger.warning('Could not read the head of %s to choose its preview', key, exc_info=True)
-        return ''
-    return detect_preview_type(head, name)
+        return b''
+
+
+def sniff_stored_object(storage: S3Storage, key: str, size: int, name: str = '') -> str:
+    """`detect_preview_type` of the stored object's head."""
+    return detect_preview_type(read_head(storage, key, size), name)
 
 
 def render_markdown_preview(raw: bytes) -> dict:

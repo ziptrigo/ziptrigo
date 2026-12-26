@@ -430,7 +430,7 @@ Each app may import only from layers below it. Enforced by the import-linter con
   without `billing` knowing it exists. `file_transfer` listens for it to re-enable a user's
   suspended transfers (`apps/file_transfer/apps.py`). A suspended transfer is re-enabled only when
   the balance covers *its own* next day (`services.metering.daily_cost`: `ceil(price x size / GiB)`,
-  at least 1; several of a user's: oldest suspension first, running sum) -- the receiver, the daily
+  at least 1, `size` being `Transfer.billed_bytes`, see "Photo albums"; several of a user's: oldest suspension first, running sum) -- the receiver, the daily
   fallback and `reenable_transfer_action` all apply it, since a flat 1 credit would forgive the day
   it couldn't pay on every run (free storage). Re-enabling a *disabled* transfer needs a day's cost
   too, on purpose: it is the next charge the transfer incurs. The write is conditional on the status
@@ -3802,7 +3802,8 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
   `RLIMIT_AS` (Linux only), `RLIMIT_CPU`, a wall-clock timeout, own session, minimal environment, an unprivileged user when the worker is root,
   `oom_score_adj` 1000, the `#started` marker so exit 127 only counts as "over budget" from a child that started. Settings
   `FILE_TRANSFER_PREVIEW_SANDBOX` (off under pytest: unit tests reduce in-process with the same error mapping),
-  `_MEMORY_MB` (1024), `_CPU_SECONDS` (25), `_TIMEOUT_SECONDS` (60), `_CHILD_USER` (`nobody`). The container needs headroom for the worker plus
+  `_MEMORY_MB` (1024), `_CPU_SECONDS` (25), `_TIMEOUT_SECONDS` (60), `_CHILD_USER` (`nobody`). The parent side of that child
+  (`renditions.run_sandboxed`, `run_in_process`) is shared with photo albums. The container needs headroom for the worker plus
   that budget while a build runs. Over-budget deaths and the child's own `unreadable` / `too_complex` replies are `unavailable`; SIGKILL (the OOM
   killer), other signals, an ordinary non-zero exit, no or malformed reply, a timeout and a failure to start are `failed`.
 - *Queue.* `build_preview` runs on the **`default` queue**: each build is bounded (the budget above) and happens once per file, so no new worker
@@ -3862,6 +3863,48 @@ download (the owner's decision), but it isn't one: no `DownloadEvent`, nothing a
   gates, every deletion path, the purge job), `test_preview_full.py` (counts once, the guard, the last-download edge, text full), the sniffer tests in
   `apps/core/tests/test_sniff.py`, `tests_e2e/test_file_preview.py` (hint, keys, Markdown, downsized sample, "Preparing preview...", PDF pages,
   View full + one download in the database, the no-CORS fallback), AI cases FT-64, FT-65, FT-67 to FT-69 and ADM-64 (step 7).
+
+**Photo albums** (issue #491; **PR 1 of 5, "Processing": nothing is visible to a user**, and `FileTransferSettings.albums_enabled`
+is **off**). A send (signed in only; never anonymous, never a file request) can be a photo album: `services.album` (its docstring is the
+long version), `services/album_render.py`, `models/album_photo.py`, migration `0014`.
+- *Data.* `Transfer.is_album` (set on the **draft** with `album.set_album`, refused while the setting is off, once sent, anonymous or a
+  request), `album_quality` (`both` | `low`), `album_sort` (`taken` | `name` | `manual`), `cover_file`, `derived_bytes`;
+  `TransferFile.photo_type` (`sniff_image_type` of the same head `preview_type` is read from, set for **every** completed upload, file
+  requests included; `preview_type` is unchanged); `AlbumPhoto`, one per photo (status `pending|building|ready|failed|unavailable|deleted`,
+  `attempts`, `started_at`, `queued_at`, `width`/`height` of the original after orientation, `thumb_bytes`, `low_bytes`, `position`,
+  `taken_at` as the camera's wall clock in text, `info`, `has_location`; never coordinates or a serial number). A draft
+  `get_or_create_draft` hands out again is reset to no album (`album.forget_choices`), so an API client never sends one unasked (the
+  web page reloading an empty ticked draft then starts unticked).
+- *Copies.* `transfers/<id>/album/<file id>/low.webp` (longest side 1600, quality 85, never enlarged) and `thumb.webp` (480, 75): converted
+  to sRGB before the colour profile is dropped, orientation applied, no EXIF/XMP/ICC, alpha kept, a GIF's first frame. Made in the
+  previews' sandboxed child with its own memory budget, **`FILE_TRANSFER_ALBUM_MEMORY_MB`** (768), and limits of 50 MB a file and, by format,
+  100 MP (JPEG), 64 (HEIC), 50 (PNG, GIF) and 30 (WebP): `album_render.MAX_PIXELS` has the measurements. EXIF is untrusted text, cleaned in
+  the child and again by the parent.
+- *When.* A row is added and queued when a photo's upload completes on an album draft and when the box is ticked. Unticking stops the waiting
+  builds (the made copies stay); `finalize_send` without the box deletes them. Send doesn't wait. **The send fixes the photos**
+  (`album.add_for_sending`): under its lock, the files it counts in `size_bytes` get their rows, and no row is added afterwards.
+- *Retries.* A build that fails for a reason that isn't the file's (`failed`) is tried again 5 minutes, 30 minutes and 2 hours after the
+  start of the last one (`RETRY_DELAYS`), 4 builds in all; ticking the box again on a draft gives the `failed` ones their attempts back.
+  `unavailable` is a verdict about the file and is never retried.
+- *Queue.* `build_album_photo` is on the **`photos`** queue at **priority -10**, served by the `receipts` worker
+  (`db_worker --queue-name receipts,photos`), so anything else waiting there goes first; one task is one photo (see "Queue and scheduler").
+  `file_transfer.resume_album_photos` (every 5 minutes) adds a draft's missing rows, queues what is due a retry or lost its task, and fails
+  a build whose attempts are spent. A photo is queued again only when the queue holds no `READY` task for it (it reads
+  `django_tasks_db`'s rows, so a long backlog collects no duplicates) and it wasn't queued in the last 5 minutes (`REQUEUE_GRACE`: the task
+  is inserted after the commit).
+- *Billing.* Metering, `daily_cost` and the Costs page use **`Transfer.billed_bytes`** = `size_bytes + derived_bytes`; `size_bytes` still
+  means the uploaded files. `derived_bytes` is never incremented: `album.refresh_derived_bytes` sets it to the sum of the ready photos, under
+  the transfer's row lock, in the transaction that changes one.
+- *Locking*: **`Transfer`, then `TransferFile`, then `AlbumPhoto`** (`rename_file` locks in that order too). Every write to an album row or to
+  `derived_bytes` holds the transfer's lock.
+- *Deletion.* Removing a file takes its row and copies; ending a transfer deletes the prefix, marks the rows `deleted` (final: never built
+  or queued again; an `unavailable` one keeps its verdict) and zeroes `derived_bytes` (what was read from the photo stays with the record);
+  aborting a draft deletes the rows. Admin: read-only `AlbumPhotoAdmin`, no object keys.
+- *Still to come:* the send page (checkbox, warnings, thumbnails, order, cover, quality, location notice, dashboard, refusing an album with no
+  photos) in PR 2; the album page, full screen, photo info and links in PR 3; downloads, zips (`AlbumZip`, its purge job,
+  `DownloadEvent.photo_count`), counting and low-res only in PR 4; the email cover, API and CLI, data export, Costs wording, Privacy Policy and
+  website, then switching it on, in PR 5.
+- Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`); AI case ADM-86.
 
 **Recipients are optional** (issue #310) for the logged-in send flow: the web form (`Recipients (optional)`, not `required`), `SendOptions.recipients`
 (default empty; `validate_send_options` no longer refuses an empty list), `POST /api/ft/transfers/{id}/send` (`recipients` defaults to `[]`,
@@ -6093,9 +6136,9 @@ Layout like `file_transfer`: `models/`, `services/`, `jobs.py`, `admin.py`, `che
   kind) at `ReceiptsSettings.export_price_per_file`. It never exports the raw AI answer, the stripped `.eml`, the Gmail forwarding
   codes or S3 keys. See "Download your data" > "The exporters of PR 2". Tests: `tests/test_account_export.py`, AI cases RCPT-101
   to RCPT-104.
-- **Queue.** `TASKS['default']['QUEUES']` is `['default', 'receipts']`; every receipts task is
-  `@task(queue_name='receipts')`, served by its own `db_worker --queue-name receipts` process (see
-  "Queue and scheduler" and "Docker"). Tests: `ImmediateBackend` runs a task inline at
+- **Queue.** `TASKS['default']['QUEUES']` is `['default', 'receipts', 'photos']`; every receipts task is
+  `@task(queue_name='receipts')`, served by its own `db_worker --queue-name receipts,photos` process (`photos` is File
+  transfer's photo albums, at a lower priority; see "Queue and scheduler" and "Docker"). Tests: `ImmediateBackend` runs a task inline at
   `.enqueue()` and swallows its exceptions, so assert on database state and use
   `django_capture_on_commit_callbacks(execute=True)` around anything queued on commit; call a task
   as `<task>.call(...)` (or the underlying service function) in a test, not `<task>(...)`.
@@ -11829,16 +11872,18 @@ future app:
   `django_tasks_db.DatabaseBackend` normally and `ImmediateBackend` under pytest, so tests never
   need a worker. A function decorated `@task` (see `apps/file_transfer/services/emails.py`) is
   queued with `.enqueue(...)`, never called directly, and its arguments must be plain
-  strings/ids/etc (never model instances) since the backend serializes them. There are two queues,
-  `default` and `receipts` (`TASKS[...]['QUEUES']`): Receipts' AI/PDF/image work is slow and must
+  strings/ids/etc (never model instances) since the backend serializes them. There are three queues,
+  `default`, `receipts` and `photos` (`TASKS[...]['QUEUES']`), and two workers: Receipts' AI/PDF/image work is slow and must
   not delay file transfer's emails and zip builds, so it has its own queue and its own worker
-  process. **It is the queue for slow document work**: W-9 Tracker's reading of a W-9
+  process. **`photos`** (a photo album's copies, issue #491) is served by that same worker (`--queue-name receipts,photos`; there
+  is no third process, the server has no memory to spare for one) and its task has **priority -10**: `django_tasks_db` takes the
+  highest priority first, so everything else waiting there goes before a photo, and waits for at most the one being made. **It is the queue for slow document work**: W-9 Tracker's reading of a W-9
   (`apps.w9.services.processing.process_w9`, issue #360 phase 3b) runs there too, so it needed no
   worker of its own, and so do Notes' image shrink (issue #407) and To-do's (`apps.todo.services.shrinking.shrink_attachment_task`, issue #403:
   the work is `apps.core.services.image_shrink`, run in a child process of its own under `IMAGE_SHRINK_MEMORY_MB`, see "To-do" >
   "Shrinking images"; a burst of uploads queues ahead of Receipts' readings on this one worker; the container needs room for
   the worker plus the larger of the two child budgets). In the deployed image `supervise.py` runs `./manage.py db_worker` (the `default` queue)
-  *and* `./manage.py db_worker --queue-name receipts` as extra processes next to gunicorn (they
+  *and* `./manage.py db_worker --queue-name receipts,photos` as extra processes next to gunicorn (they
   install signal handlers, so they can't be threads); locally the `worker` and `worker-receipts`
   compose services run them. A task whose queue has no worker is never executed, so a new queue
   needs a worker added in both places.
@@ -11848,7 +11893,9 @@ future app:
   have room for (the child asks the OOM killer to pick it first, `oom_score_adj` 1000; set the
   container's memory limit in the `infra` compose to at least worker + that budget, or a legitimate
   big photo is OOM-killed and retried), and an over-budget child fails the receipt, never the
-  worker; a child that merely breaks (including one the OOM killer took) is retried.
+  worker; a child that merely breaks (including one the OOM killer took) is retried. A photo
+  album's child (`FILE_TRANSFER_ALBUM_MEMORY_MB`, 768) runs in the same worker, one at a time, so
+  it adds nothing to that budget.
 - **Scheduler**: `apps.core.scheduler` -- a `JobSpec` registry (name, callable, interval, lease)
   filled by each app's `AppConfig.ready()` (`core` can't import a product, so it never discovers
   jobs itself), a `ScheduledJob` row per job whose claim is one conditional `UPDATE` guarded by the
@@ -11910,7 +11957,7 @@ succeeded and failed alike, in batches; ready/running rows never) and `core.clea
 `SessionStore.clear_expired()`; nothing else purges `django_session`). A third daily one,
 `core.purge_old_notifications` (90 days, see "Notifications"), does the same for in-app notifications.
 
-`file_transfer`'s six jobs (`apps/file_transfer/jobs.py`; `send_request_notices` is under "File requests" and `purge_previews`, daily, under "File previews"): `meter_transfers` (daily -- charges at
+`file_transfer`'s seven jobs (`apps/file_transfer/jobs.py`; `send_request_notices` is under "File requests", `purge_previews`, daily, under "File previews" and `resume_album_photos`, every 5 minutes, under "Photo albums"): `meter_transfers` (daily -- charges at
 the shared `BillingSettings` storage price, suspends, re-enables as a fallback -- only transfers
 already suspended when the run started, never one it suspended itself --, deletes files past the
 suspension grace period),
@@ -12206,7 +12253,7 @@ serve static files with `DEBUG=False`. `.env.local` is mounted into `web`, `work
   It starts gunicorn (`config.wsgi`, `-c gunicorn.conf.py`, which starts the scheduler thread in
   each worker when `SCHEDULER_ENABLED`) and, unless `RUN_TASK_WORKER` is `0`/`false` (default on),
   two queue workers, `manage.py db_worker` (the `default` queue) and `manage.py db_worker
-  --queue-name receipts` (issue #98). It forwards SIGTERM/SIGINT to all its children, gives them 30
+  --queue-name receipts,photos` (issues #98 and #491). It forwards SIGTERM/SIGINT to all its children, gives them 30
   s to exit before SIGKILL, and exits as soon as any child exits (non-zero if one died on its own) so
   `restart: unless-stopped` recovers the whole container. This is how a deployment runs web,
   scheduler and queue worker in one container; the queue worker can't start before migrations
@@ -12227,7 +12274,7 @@ serve static files with `DEBUG=False`. `.env.local` is mounted into `web`, `work
   supervisor runs) and has a TCP healthcheck on port 8000 that the other two services key their
   startup off of.
 - Local compose only: `worker` runs `./manage.py db_worker`, `worker-receipts` runs `./manage.py
-  db_worker --queue-name receipts` and `scheduler` runs `./manage.py run_scheduler`, each its own
+  db_worker --queue-name receipts,photos` and `scheduler` runs `./manage.py run_scheduler`, each its own
   service/container. (A shell script backgrounding both
   with `&` was tried and never worked: `/bin/sh` in `python:3.14-slim` is dash, which has no
   `wait -n`, and `sh` as PID 1 doesn't forward `SIGTERM`; hence the Python supervisor above.)

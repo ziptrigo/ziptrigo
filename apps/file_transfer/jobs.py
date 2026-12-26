@@ -20,6 +20,7 @@ from .models import (
     TransferFile,
     TransferStatus,
 )
+from .services.album import resume as resume_albums
 from .services.emails import send_expires_soon_notification
 from .services.lifecycle import end_transfer, finish_deferred_deletion
 from .services.metering import (
@@ -232,6 +233,13 @@ def purge_previews() -> None:
     `renditions.PREVIEW_CACHE_DAYS` days and reset them, so the next click builds them again. A
     file that fails is logged and skipped inside `purge_unused`."""
     purge_unused_previews()
+
+
+def resume_album_photos() -> None:
+    """Every 5 minutes: queue the photo album builds that were lost, got stuck or are due a retry,
+    and fail those whose attempts are spent (issue #491). Errors are logged per transfer inside
+    `album.resume`."""
+    resume_albums()
 
 
 def send_request_notices() -> None:

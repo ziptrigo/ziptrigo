@@ -95,6 +95,22 @@ class UploadAudience(models.TextChoices):
     SELECTED = 'selected', 'Only these people'
 
 
+class AlbumQuality(models.TextChoices):
+    """What the recipients of a photo album may download (issue #491): the low-res copies and the
+    originals, or the low-res copies only."""
+
+    BOTH = 'both', 'Low and high res'
+    LOW = 'low', 'Low res only'
+
+
+class AlbumSort(models.TextChoices):
+    """The order a photo album shows its photos in, as the sender chose it."""
+
+    TAKEN = 'taken', 'Date taken'
+    NAME = 'name', 'File name'
+    MANUAL = 'manual', 'Manual'
+
+
 class Transfer(models.Model):
     """A WeTransfer-style file transfer: one message, a set of files, a public download link.
 
@@ -452,6 +468,53 @@ class Transfer(models.Model):
         ),
     )
 
+    # Photo albums (issue #491, `services.album`). All with a `db_default` (the #102 lesson).
+    is_album = cast(
+        bool,
+        models.BooleanField(
+            default=False,
+            db_default=False,
+            help_text='Whether this send is a photo album. Set on the draft, so the photos can be '
+            'processed before it is sent.',
+        ),
+    )
+    album_quality = cast(
+        str,
+        models.CharField(
+            max_length=8,
+            choices=AlbumQuality.choices,
+            default=AlbumQuality.BOTH,
+            db_default=AlbumQuality.BOTH,
+        ),
+    )
+    album_sort = cast(
+        str,
+        models.CharField(
+            max_length=8,
+            choices=AlbumSort.choices,
+            default=AlbumSort.TAKEN,
+            db_default=AlbumSort.TAKEN,
+        ),
+    )
+    cover_file = models.ForeignKey(
+        'file_transfer.TransferFile',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+        help_text="The album's cover; null is its first photo.",
+    )
+    cover_file_id: UUID | None
+    derived_bytes = cast(
+        int,
+        models.PositiveBigIntegerField(
+            default=0,
+            db_default=0,
+            help_text="The size of the album's thumbnails and low-res copies, billed with the "
+            'files (`billed_bytes`).',
+        ),
+    )
+
     class Meta:
         ordering = ['-created_at']
         indexes = [
@@ -479,6 +542,12 @@ class Transfer(models.Model):
 
     def __str__(self) -> str:
         return f'Transfer {self.id} ({self.status})'
+
+    @property
+    def billed_bytes(self) -> int:
+        """What is stored for this transfer and billed per day: the uploaded files (`size_bytes`)
+        and the copies a photo album made of them (`derived_bytes`)."""
+        return self.size_bytes + self.derived_bytes
 
     @property
     def is_request(self) -> bool:

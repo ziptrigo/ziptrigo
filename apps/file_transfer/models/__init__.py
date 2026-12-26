@@ -1,4 +1,5 @@
 from .abuse_report import MAX_DETAILS_LENGTH, AbuseReport, AbuseReportReason, AbuseReportStatus
+from .album_photo import AlbumPhoto, AlbumPhotoStatus
 from .blocked_sender import BlockedSender, BlockedSenderKind
 from .download_event import DownloadEvent
 from .request_invite import RequestInvite
@@ -6,6 +7,8 @@ from .settings import FileTransferSettings
 from .transfer import (
     ACTIONABLE_STATUSES,
     ENDED_STATUSES,
+    AlbumQuality,
+    AlbumSort,
     Transfer,
     TransferKind,
     TransferStatus,
@@ -24,6 +27,10 @@ __all__ = [
     'AbuseReport',
     'AbuseReportReason',
     'AbuseReportStatus',
+    'AlbumPhoto',
+    'AlbumPhotoStatus',
+    'AlbumQuality',
+    'AlbumSort',
     'BlockedSender',
     'BlockedSenderKind',
     'DownloadEvent',

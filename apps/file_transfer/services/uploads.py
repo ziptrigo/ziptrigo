@@ -16,9 +16,10 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from apps.core.services.filenames import EMPTY_NAME_MESSAGE, renamed
+from apps.core.services.sniff import sniff_image_type
 
 from ..models import FileTransferSettings, Transfer, TransferFile, TransferStatus
-from . import anon_limits, limits, preview, renditions
+from . import album, anon_limits, limits, preview, renditions
 from .storage import (
     PART_SIZE_BYTES,
     ObjectInfo,
@@ -58,7 +59,8 @@ def get_or_create_draft(owner: AbstractBaseUser) -> Transfer:
     to the 24h `cleanup_drafts` grace period. A draft that already has files is left alone and a
     fresh one is created instead -- the send page's file list is only tracked in the browser, so
     reusing one that already has files would silently attach new uploads to files the page has no
-    record of. Nor is one older than `DRAFT_REUSE_WINDOW`.
+    record of. Nor is one older than `DRAFT_REUSE_WINDOW`. A reused draft is not a photo album,
+    whatever was ticked on it.
     """
     existing = (
         Transfer.objects.filter(
@@ -71,7 +73,10 @@ def get_or_create_draft(owner: AbstractBaseUser) -> Transfer:
         .order_by('-created_at')
         .first()
     )
-    return existing or create_draft(owner)
+    if existing is None:
+        return create_draft(owner)
+    album.forget_choices(existing)
+    return existing
 
 
 def add_file(
@@ -239,20 +244,33 @@ def finish_upload_in_storage(
         raise ValidationError(
             f'Uploaded file size ({info.size}) does not match the declared size ({file.size}).'
         )
-    # What the file really is, read from its bytes (issue #311, see `services.preview`): left on
-    # the instance, not saved, for the caller's own database write. Best effort.
-    file.preview_type = preview.sniff_stored_object(storage, file.storage_key, info.size, file.name)
+    # What the file really is, read from its first bytes (issue #311, see `services.preview`, and
+    # #491 for `photo_type`): left on the instance, not saved, for the caller's own database write.
+    # Best effort.
+    head = preview.read_head(storage, file.storage_key, info.size)
+    file.preview_type = preview.detect_preview_type(head, file.name)
+    file.photo_type = sniff_image_type(head) or ''
     return info
 
 
 def mark_file_uploaded(file: TransferFile, info: ObjectInfo) -> None:
     """The database half of completing an upload: record the verified object on the row
-    (`finish_upload_in_storage` left the file's `preview_type` on the instance)."""
+    (`finish_upload_in_storage` left the file's `preview_type` and `photo_type` on the
+    instance)."""
     file.checksum = info.checksum_sha256
     file.uploaded = True
     file.uploaded_at = timezone.now()
     file.upload_id = ''
-    file.save(update_fields=['checksum', 'uploaded', 'uploaded_at', 'upload_id', 'preview_type'])
+    file.save(
+        update_fields=[
+            'checksum',
+            'uploaded',
+            'uploaded_at',
+            'upload_id',
+            'preview_type',
+            'photo_type',
+        ]
+    )
 
 
 def complete_file_upload(
@@ -268,6 +286,8 @@ def complete_file_upload(
     """
     info = finish_upload_in_storage(file, parts, storage=storage)
     mark_file_uploaded(file, info)
+    # A photo of an album draft gets its thumbnail and low-res copy (issue #491).
+    album.photo_uploaded(file)
     return file
 
 
@@ -358,7 +378,15 @@ def remove_file(file: TransferFile, *, storage: S3Storage | None = None) -> None
     if file.uploaded:
         storage.delete_object(file.storage_key)
         renditions.delete_renditions(file, storage=storage)
-    file.delete()
+    transfer_id, file_id = file.transfer_id, file.pk
+    with transaction.atomic():
+        # The album row and what it is billed for go with the file, under the transfer's lock
+        # (`services.album`'s lock order), so a build finishing now sees one or the other.
+        album.lock_transfer(transfer_id)
+        had_copies = album.forget_photo(transfer_id, file_id)
+        file.delete()
+    if had_copies:
+        album.delete_copies(transfer_id, file_id, storage=storage)
 
 
 def rename_file(file: TransferFile, name: str) -> TransferFile:
@@ -369,15 +397,12 @@ def rename_file(file: TransferFile, name: str) -> TransferFile:
     `ValidationError` for an empty name, a file still uploading, or a transfer no longer a draft.
     The same name changes nothing."""
     with transaction.atomic():
-        current = (
-            TransferFile.objects.select_for_update()
-            .select_related('transfer')
-            .filter(pk=file.pk)
-            .first()
-        )
-        if current is None:
+        # The transfer's row first, then the file's (`services.album`'s lock order).
+        transfer = album.lock_transfer(file.transfer_id)
+        current = TransferFile.objects.select_for_update().filter(pk=file.pk).first()
+        if current is None or transfer is None:
             raise ValidationError('This file is no longer in the transfer.')
-        if current.transfer.status != TransferStatus.DRAFT:
+        if transfer.status != TransferStatus.DRAFT:
             raise ValidationError('This transfer has already been sent.')
         if not current.uploaded:
             raise ValidationError('Wait for the file to finish uploading before renaming it.')
@@ -431,14 +456,16 @@ def abort_draft(
         )
         if only_if is not None:
             claim = claim.filter(only_if)
-        claimed = claim.update(status=TransferStatus.DELETED, deleted_at=now)
+        claimed = claim.update(status=TransferStatus.DELETED, deleted_at=now, derived_bytes=0)
         if not claimed:
             return False
         for file in transfer.files.all():
             if file.upload_id:
                 storage.abort_multipart_upload(file.storage_key, file.upload_id)
         storage.delete_prefix(transfer_prefix(transfer.id))
+        # Album rows go with their files.
         transfer.files.all().delete()
     transfer.status = TransferStatus.DELETED
     transfer.deleted_at = now
+    transfer.derived_bytes = 0
     return True
