@@ -1,5 +1,6 @@
 from . import (
     album,
+    album_choices,
     anon_limits,
     blocklist,
     limits,
@@ -96,6 +97,7 @@ __all__ = [
     'add_file',
     'add_recipients',
     'album',
+    'album_choices',
     'charge_recipient_emails',
     'anon_limits',
     'anonymous_expiry_choices',
