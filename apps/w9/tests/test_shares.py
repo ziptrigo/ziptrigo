@@ -481,10 +481,11 @@ class TestTask:
             claimed = person.last_sent_at.isoformat()
         shares.send_share_email.call(str(share.pk), email, claimed or '', **kwargs)
 
-    def test_it_sends_once_for_a_good_claim(self, share, sent_mail):
+    def test_it_sends_once_for_a_good_claim(self, share, funded_user, sent_mail):
         self.run(share)
 
         assert len(sent_mail) == 1
+        assert sent_mail[0]['sender_name'] == funded_user.name
 
     def test_a_claim_that_is_not_the_persons_any_more_sends_nothing(self, share, sent_mail):
         stale = share.recipients.get().last_sent_at.isoformat()

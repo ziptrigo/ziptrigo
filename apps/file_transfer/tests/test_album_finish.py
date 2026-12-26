@@ -199,6 +199,7 @@ class TestEmail:
         _other(sent)
         email = self._email(sent, sent_emails)
         assert email['subject'] == 'Algarve <b>2026</b>'
+        assert email['sender_name'] == sent.owner.name != ''
         html, text = email['html_body'], email['text_body']
         assert f'/t/{sent.slug}/cover.jpg"' in html and 'src="http' in html
         assert 'Algarve &lt;b&gt;2026&lt;/b&gt;' in html and 'Hi &amp; &lt;i&gt;' in html

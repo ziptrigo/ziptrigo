@@ -505,6 +505,7 @@ class TestTask:
     def test_it_sends(self, link, sent):
         self.queue(link)
         assert len(sent) == 1
+        assert sent[0]['sender_name'] == 'Alice Owner'
 
     @pytest.mark.parametrize('how', ['revoked', 'expired', 'deleted', 'unconfirmed', 'inactive'])
     def test_it_sends_nothing_when_the_link_no_longer_works(self, link, qrcode, owner, sent, how):

@@ -544,7 +544,11 @@ def send_delegation_invite_email(delegation_id: str, claimed_at: str) -> None:
         return
     subject, text_body, html_body = render_invite_email(delegation)
     send_email(
-        to=delegation.invited_email, subject=subject, text_body=text_body, html_body=html_body
+        to=delegation.invited_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        sender_name=delegation.grantor.name,
     )
 
 

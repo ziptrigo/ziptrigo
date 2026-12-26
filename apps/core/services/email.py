@@ -1,7 +1,10 @@
 """Email sending with multiple backend support, shared by every app."""
 
 import logging
+import unicodedata
 from dataclasses import dataclass
+from email.header import Header
+from email.utils import formataddr, parseaddr
 from typing import TYPE_CHECKING, Protocol
 
 import boto3
@@ -18,6 +21,40 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The longest personal name put in a From; a longer one is cut.
+SENDER_NAME_MAX = 64
+
+
+def sender_display_name(sender_name: str) -> str:
+    """`John Doe via ZipTrigo`, for an email sent on a person's behalf, or `''` for the plain
+    sender (issue #489).
+
+    The name is free text someone typed: control and format characters (line breaks, bidi
+    overrides) are dropped, white space is collapsed, it is cut to `SENDER_NAME_MAX`, and one
+    holding an `@` is not used at all, since an address in a From name reads as a forged sender
+    to people and to spam filters. `via ZipTrigo` is always added: the address stays ours, and
+    the name must not read as if the person's own mailbox had sent the email."""
+    name = ' '.join(sender_name.split())
+    name = ''.join(char for char in name if not unicodedata.category(char).startswith('C'))
+    name = ' '.join(name.split())[:SENDER_NAME_MAX].rstrip()
+    if not name or '@' in unicodedata.normalize('NFKC', name):
+        return ''
+    return f'{name} via ZipTrigo'
+
+
+def from_header(sender: str, sender_name: str = '') -> str:
+    """The From of an email: `sender` as configured or, with a usable `sender_name`,
+    `John Doe via ZipTrigo <the sender's address>`. The result is ASCII whatever the name is
+    (SES takes nothing else), provided `sender` is."""
+    display = sender_display_name(sender_name)
+    if not display:
+        return sender
+    address = parseaddr(sender)[1]
+    if display.isascii():
+        return formataddr((display, address))
+    # RFC 2047 encoded words, several for a long name; `linesep=''` keeps them on one line.
+    return f'{Header(display, "utf-8").encode(linesep="")} <{address}>'
+
 
 class EmailBackend(Protocol):
     """Protocol for sending a single email."""
@@ -28,6 +65,7 @@ class EmailBackend(Protocol):
         subject: str,
         text_body: str,
         html_body: str | None = None,
+        sender_name: str = '',
     ):
         """Send an email."""
 
@@ -47,6 +85,7 @@ class SesEmailBackend:
         subject: str,
         text_body: str,
         html_body: str | None = None,
+        sender_name: str = '',
     ):
         if html_body is None:
             # A text-only email still needs an HTML part for SES. Its text is plain text, often
@@ -59,7 +98,7 @@ class SesEmailBackend:
 
         try:
             client.send_email(
-                Source=self.sender,
+                Source=from_header(self.sender, sender_name),
                 Destination={'ToAddresses': [to]},
                 Message={
                     'Subject': {'Data': subject, 'Charset': 'UTF-8'},
@@ -86,8 +125,11 @@ class ConsoleEmailBackend:
         subject: str,
         text_body: str,
         html_body: str | None = None,
+        sender_name: str = '',
     ):
         print('=== Email ===')
+        if display := sender_display_name(sender_name):
+            print(f'From: {display}')
         print(f'To: {to}')
         print(f'Subject: {subject}')
         print('Text:')
@@ -143,8 +185,13 @@ def send_email(
     text_body: str,
     html_body: str | None = None,
     backend_classes: list[EmailBackendClass] | None = None,
+    sender_name: str = '',
 ) -> tuple[int, int]:
     """Send the same email using all configured backends.
+
+    `sender_name` is the person the email is sent for (an email to somebody else that they
+    asked for): the From then reads `<name> via ZipTrigo`, at our own address (see
+    `sender_display_name`).
 
     Returns a tuple of (success_count, failure_count).
     """
@@ -159,7 +206,13 @@ def send_email(
         backend_name = getattr(backend_cls, '__name__', str(backend_cls))
         try:
             backend = build_email_backend(backend_cls)
-            backend.send_email(to=to, subject=subject, text_body=text_body, html_body=html_body)
+            backend.send_email(
+                to=to,
+                subject=subject,
+                text_body=text_body,
+                html_body=html_body,
+                sender_name=sender_name,
+            )
             successes += 1
         except Exception:
             failures += 1

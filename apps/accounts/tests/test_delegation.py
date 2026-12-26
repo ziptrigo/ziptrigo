@@ -364,6 +364,7 @@ class TestTheEmail:
         service.send_delegation_invite_email.call(str(grant.pk), claim_of(grant))
 
         assert len(sent) == 1
+        assert sent[0]['sender_name'] == bea.name
 
     def test_the_task_ignores_an_unknown_grant(self, sent):
         service.send_delegation_invite_email.call('00000000-0000-0000-0000-000000000000', 'x')

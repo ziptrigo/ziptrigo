@@ -1,6 +1,8 @@
 """The six sender/recipient emails (spec section 8), all through `apps.core.services.email`, from
 and reply-to `no-reply@ziptrigo.com` (that's `AWS_SES_SENDER`'s default, and SES replies default
-to the From address when no Reply-To is set, so nothing extra is needed for that).
+to the From address when no Reply-To is set, so nothing extra is needed for that). The ones to other
+people name the account in the From (`John Doe via ZipTrigo`, issue #489); an anonymous sender has
+no name, so theirs don't.
 
 Each function is a `django.tasks` task -- call `<name>.enqueue(...)` from a view, service or job,
 never `<name>.call(...)` directly, so a slow send never blocks a request or a job run. Arguments
@@ -61,6 +63,7 @@ def send_transfer_notification(transfer_id: str, recipient_email: str) -> None:
         subject=subject,
         text_body=render_to_string(f'file_transfer/emails/{template}.txt', context),
         html_body=render_to_string(f'file_transfer/emails/{template}.html', context),
+        sender_name=transfer.owner.name if transfer.owner else '',
     )
 
 
@@ -301,6 +304,7 @@ def send_request_invite(transfer_id: str, email: str) -> None:
         subject="You've been asked to upload files",
         text_body=render_to_string('file_transfer/emails/request_invite.txt', context),
         html_body=render_to_string('file_transfer/emails/request_invite.html', context),
+        sender_name=transfer.owner.name if transfer.owner else '',
     )
 
 

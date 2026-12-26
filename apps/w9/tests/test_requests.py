@@ -527,6 +527,7 @@ class TestTheEmail:
 
         (mail,) = request_mail
         assert mail['to'] == 'ar@northwind.com'
+        assert mail['sender_name'] == funded_user.name
         assert mail['subject'] == 'A W-9 form was requested from you'
         assert 'Test User asked you for a W-9 form.' in mail['text_body']
         assert 'The request is for Northwind Studio.' in mail['text_body']
