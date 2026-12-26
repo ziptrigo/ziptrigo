@@ -6,13 +6,13 @@ by the `cleanup_drafts` job.
 
 import logging
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from botocore.exceptions import ClientError
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from apps.core.services.filenames import EMPTY_NAME_MESSAGE, renamed
@@ -120,6 +120,24 @@ def add_file(
     else:
         limits.validate_new_file(transfer, size, settings_row)
 
+    file = start_file(
+        transfer, name, size, client_last_modified=client_last_modified, storage=storage
+    )
+    touch_draft(transfer.pk)
+    return file
+
+
+def start_file(
+    transfer: Transfer,
+    name: str,
+    size: int,
+    *,
+    client_last_modified: int | None = None,
+    storage: S3Storage | None = None,
+    **uploader: object,
+) -> TransferFile:
+    """Create the row of a file the caller has checked, with its multipart upload started.
+    `uploader` is what a file request records about who uploads."""
     storage = storage or get_storage()
     file = TransferFile(
         transfer=transfer,
@@ -130,14 +148,23 @@ def add_file(
         # count/size is needed later (`presign_parts`, `resume_file`'s response) -- see the
         # field's own docstring for why that matters for an upload that spans a config change.
         part_size_bytes=PART_SIZE_BYTES,
+        **uploader,
     )
     # Keyed by file id only (not the filename): see `storage_key`'s docstring for why.
     key = storage_key(transfer.id, file.id)
     file.storage_key = key
     file.upload_id = storage.create_multipart_upload(key)
     file.save()
-    touch_draft(transfer.pk)
     return file
+
+
+def refresh_size(locked: Transfer) -> int:
+    """Keep `size_bytes`, which metering bills, equal to the sum of the *uploaded* files. The caller
+    holds the transfer's row lock."""
+    size = locked.files.filter(uploaded=True).aggregate(total=Sum('size'))['total'] or 0
+    Transfer.objects.filter(pk=locked.pk).update(size_bytes=size)
+    locked.size_bytes = size
+    return size
 
 
 def _max_part_number(file_size: int, part_size_bytes: int) -> int:
@@ -289,6 +316,31 @@ def complete_file_upload(
     # A photo of an album draft gets its thumbnail and low-res copy (issue #491).
     album.photo_uploaded(file)
     return file
+
+
+def record_upload(
+    locked: Transfer, file: TransferFile, upload_id: str, info: ObjectInfo, now: datetime
+) -> bool:
+    """The database half for a transfer whose files can change under it (a request, a sent transfer
+    being edited): under its row lock, flip the row of the very upload `finish_upload_in_storage`
+    completed. Returns whether it was still there."""
+    done = TransferFile.objects.filter(
+        pk=file.pk, transfer=locked, uploaded=False, upload_id=upload_id
+    ).update(
+        checksum=info.checksum_sha256,
+        uploaded=True,
+        uploaded_at=now,
+        upload_id='',
+        preview_type=file.preview_type,
+        photo_type=file.photo_type,
+    )
+    if not done:
+        return False
+    file.checksum = info.checksum_sha256
+    file.uploaded = True
+    file.uploaded_at = now
+    file.upload_id = ''
+    return True
 
 
 class UploadExpired(Exception):

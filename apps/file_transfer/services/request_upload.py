@@ -12,7 +12,7 @@ email when signed in).
 **S3 round trips stay out of the request's row lock** where they can: completing an upload
 (`CompleteMultipartUpload` + `HeadObject`) and the S3 side of a removal run outside it; the lock is
 taken only to re-check that the request is still open and that the file row is still there, and to
-write the database (`complete_file`, `_remove`). A file that finishes in S3 while the request is
+write the database (`complete_file`, `file_removal`). A file that finishes in S3 while the request is
 closed meanwhile has its object deleted again.
 
 `Transfer.size_bytes` is kept equal to the sum of the uploaded files, so the owner is billed for
@@ -20,7 +20,6 @@ what is stored. A finished upload by anyone but the owner also pushes back the d
 files" notice (`services.request_notices`).
 """
 
-import logging
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -29,16 +28,15 @@ from django.db.models import DateTimeField, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from ..models import FileTransferSettings, PreviewStatus, Transfer, TransferFile
-from . import limits, renditions, uploads
+from ..models import FileTransferSettings, Transfer, TransferFile
+from . import file_removal, limits, uploads
 from .actions import _require_actionable, _require_not_held
 from .blocklist import check_not_blocked
 from .downloads import is_available
 from .request_uploader import Uploader, own_files
-from .requests import NOT_ACCEPTING_MESSAGE, invalidate_zip, owner_can_be_told, refresh_size
-from .storage import PART_SIZE_BYTES, S3Storage, get_storage, storage_key
-
-logger = logging.getLogger(__name__)
+from .requests import NOT_ACCEPTING_MESSAGE, owner_can_be_told
+from .storage import S3Storage, get_storage
+from .zip import invalidate_zip
 
 #: How long after the last completed upload the owner's "new files" notice is sent: every finished
 #: upload resets it, so one batch of files is one notice.
@@ -110,22 +108,18 @@ def add_file(
         require_accepting(locked)
         _validate_new_file(locked, size, settings_row)
 
-        file = TransferFile(
-            transfer=locked,
-            name=name,
-            size=size,
+        file = uploads.start_file(
+            locked,
+            name,
+            size,
             client_last_modified=client_last_modified,
-            part_size_bytes=PART_SIZE_BYTES,
+            storage=storage,
             uploader_user=uploader.user,
             uploader_name=uploader.name,
             uploader_email=uploader.email,
             uploader_token_hash='' if uploader.user is not None else uploader.token_hash,
             uploader_ip=ip,
         )
-        key = storage_key(locked.id, file.id)
-        file.storage_key = key
-        file.upload_id = storage.create_multipart_upload(key)
-        file.save()
     return file
 
 
@@ -194,24 +188,10 @@ def complete_file(
             refused = exc
         if refused is None:
             now = timezone.now()
-            done = TransferFile.objects.filter(
-                pk=fresh.pk, transfer=locked, uploaded=False, upload_id=upload_id
-            ).update(
-                checksum=info.checksum_sha256,
-                uploaded=True,
-                uploaded_at=now,
-                upload_id='',
-                preview_type=fresh.preview_type,
-                photo_type=fresh.photo_type,
-            )
-            if not done:
+            if not uploads.record_upload(locked, fresh, upload_id, info, now):
                 gone = True
             else:
-                fresh.checksum = info.checksum_sha256
-                fresh.uploaded = True
-                fresh.uploaded_at = now
-                fresh.upload_id = ''
-                refresh_size(locked)
+                uploads.refresh_size(locked)
                 invalidate_zip(locked, storage=storage)
                 is_owner = uploader.user is not None and uploader.user.pk == locked.owner_id
                 if not is_owner:
@@ -226,7 +206,7 @@ def complete_file(
             TransferFile.objects.filter(pk=fresh.pk, transfer=locked, uploaded=False).delete()
 
     if refused is not None or gone:
-        _delete_object(fresh.storage_key, storage)
+        file_removal.delete_object(fresh.storage_key, storage)
         if refused is not None:
             raise refused
         raise ValidationError('This file is no longer being uploaded.')
@@ -240,7 +220,9 @@ def remove_own_file(
     again under the lock): the S3 object (or unfinished upload) and the row are deleted and
     `size_bytes` drops. No notice is sent."""
     require_accepting(transfer)
-    _remove(transfer, file, storage, uploader=True)
+    file_removal.remove(
+        transfer, file, check=lambda locked, _: require_accepting(locked), storage=storage
+    )
 
 
 def remove_file_as_owner(
@@ -249,53 +231,4 @@ def remove_file_as_owner(
     """The owner removes any file of their request, open or done (dashboard, API)."""
     _require_actionable(transfer)
     _require_not_held(transfer)
-    _remove(transfer, file, storage, uploader=False)
-
-
-def _delete_object(key: str, storage: S3Storage) -> None:
-    try:
-        storage.delete_object(key)
-    except Exception:
-        logger.exception('Could not delete the object %s', key)
-
-
-def _remove(
-    transfer: Transfer, file: TransferFile, storage: S3Storage | None, *, uploader: bool
-) -> None:
-    """Delete the file's row under the request's lock (re-reading it there, and re-checking that
-    the request is still open for an uploader), then its S3 side after the commit: the unfinished
-    multipart upload is aborted or the object deleted, best effort and logged. A failure leaves an
-    unbilled orphan that the request's prefix sweep removes when it ends (and the bucket's
-    lifecycle rule aborts unfinished uploads); the row is already gone, so the limits are freed."""
-    storage = storage or get_storage()
-    with transaction.atomic():
-        locked = Transfer.objects.select_for_update().get(pk=transfer.pk)
-        if uploader:
-            require_accepting(locked)
-        fresh = TransferFile.objects.filter(pk=file.pk, transfer=locked).first()
-        if fresh is None:
-            return
-        key, upload_id, uploaded = fresh.storage_key, fresh.upload_id, fresh.uploaded
-        previews = (
-            renditions.preview_prefix(locked.pk, fresh.pk)
-            if fresh.preview_status in (PreviewStatus.READY, PreviewStatus.BUILDING)
-            else ''
-        )
-        fresh.delete()
-        refresh_size(locked)
-        invalidate_zip(locked, storage=storage)
-    transfer.size_bytes = locked.size_bytes
-    if upload_id:
-        try:
-            storage.abort_multipart_upload(key, upload_id)
-        except Exception:
-            logger.exception('Could not abort the unfinished upload of %s', key)
-    if uploaded:
-        _delete_object(key, storage)
-    if previews:
-        # The downsized preview pages (a build still running deletes its own output when it finds
-        # the row gone, see `renditions.run_build`).
-        try:
-            storage.delete_prefix(previews)
-        except Exception:
-            logger.exception('Could not delete the preview pages under %s', previews)
+    file_removal.remove(transfer, file, storage=storage)

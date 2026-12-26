@@ -5,10 +5,11 @@ downloads, change/remove password, resend a recipient's email, add recipients, d
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Max, Min, Q
 from django.utils import timezone
 
 from apps.billing.services import InsufficientCreditsError, get_balance
@@ -18,10 +19,11 @@ from ..models import (
     ACTIONABLE_STATUSES,
     FileTransferSettings,
     Transfer,
+    TransferFile,
     TransferRecipient,
     TransferStatus,
 )
-from . import album_choices, limits
+from . import album, album_choices, limits
 from .blocklist import check_not_blocked
 from .emails import send_transfer_notification
 from .expiry_choices import resolve_expiry
@@ -276,6 +278,19 @@ def add_recipients(
     return created
 
 
+def _check_cooldown(
+    recipient: TransferRecipient,
+    message: str = 'This recipient was emailed recently; you can resend',
+) -> None:
+    if recipient.last_sent_at is None:
+        return
+    wait = recipient.last_sent_at + RESEND_COOLDOWN - timezone.now()
+    if wait > timedelta(0):
+        minutes = max(1, math.ceil(wait.total_seconds() / 60))
+        unit = 'minute' if minutes == 1 else 'minutes'
+        raise ValidationError(f'{message} in {minutes} {unit}.')
+
+
 def resend_recipient_email(
     recipient: TransferRecipient, *, ip: str | None = None, charge: ChargeEmails | None = None
 ) -> TransferRecipient:
@@ -291,17 +306,82 @@ def resend_recipient_email(
     _require_not_held(transfer)
     if transfer.owner is not None:
         check_not_blocked(email=transfer.owner.email, ip=ip)
-    if recipient.last_sent_at is not None:
-        wait = recipient.last_sent_at + RESEND_COOLDOWN - timezone.now()
-        if wait > timedelta(0):
-            minutes = max(1, math.ceil(wait.total_seconds() / 60))
-            unit = 'minute' if minutes == 1 else 'minutes'
-            raise ValidationError(
-                f'This recipient was emailed recently; you can resend in {minutes} {unit}.'
-            )
+    _check_cooldown(recipient)
     if charge is not None:
         charge(1)
     recipient.last_sent_at = timezone.now()
     recipient.save(update_fields=['last_sent_at'])
     send_transfer_notification.enqueue(str(recipient.transfer_id), recipient.email)
     return recipient
+
+
+@dataclass(frozen=True, slots=True)
+class Unannounced:
+    """Files added since some recipients were last emailed. `latest` changes with every addition."""
+
+    count: int
+    #: `photo` when all of them are photos of an album, else `file`.
+    noun: str
+    recipients: int
+    latest: datetime
+
+
+def _not_told(transfer: Transfer, newest: datetime):
+    return transfer.recipients.filter(last_sent_at__lt=newest)
+
+
+def _newest_file(transfer: Transfer) -> datetime | None:
+    return transfer.files.filter(uploaded=True).aggregate(at=Max('uploaded_at'))['at']
+
+
+def unannounced(transfer: Transfer) -> Unannounced | None:
+    """What was added after sending and not every recipient has been emailed about, or `None`."""
+    newest = _newest_file(transfer)
+    if newest is None:
+        return None
+    told = _not_told(transfer, newest).aggregate(first=Min('last_sent_at'))['first']
+    if told is None:
+        return None
+    added = list(
+        TransferFile.objects.filter(transfer=transfer, uploaded=True, uploaded_at__gt=told)
+    )
+    photos = transfer.is_album and all(album.is_photo(file) for file in added)
+    return Unannounced(
+        count=len(added),
+        noun='photo' if photos else 'file',
+        recipients=_not_told(transfer, newest).count(),
+        latest=newest,
+    )
+
+
+def email_recipients_again(
+    transfer: Transfer, *, ip: str | None = None, charge: ChargeEmails | None = None
+) -> int:
+    """Email the transfer again to every recipient not emailed since the newest file was added; how
+    many. The refusals of `resend_recipient_email`: while one of them was emailed less than
+    `RESEND_COOLDOWN` ago nobody is, so nobody gets it twice from pressing again later."""
+    _require_actionable(transfer)
+    _require_not_held(transfer)
+    if transfer.owner is not None:
+        check_not_blocked(email=transfer.owner.email, ip=ip)
+    newest = _newest_file(transfer)
+    recipients = list(_not_told(transfer, newest)) if newest else []
+    if not recipients:
+        raise ValidationError('Everyone has already been emailed about these files.')
+    _check_cooldown(
+        max(recipients, key=lambda recipient: recipient.last_sent_at),
+        'They were emailed recently; you can email them again',
+    )
+    if charge is not None:
+        charge(len(recipients))
+    sent = 0
+    now = timezone.now()
+    for recipient in recipients:
+        # Claimed on the time that was read, so pressing twice emails once.
+        claimed = TransferRecipient.objects.filter(
+            pk=recipient.pk, last_sent_at=recipient.last_sent_at
+        ).update(last_sent_at=now)
+        if claimed:
+            send_transfer_notification.enqueue(str(transfer.id), recipient.email)
+            sent += 1
+    return sent

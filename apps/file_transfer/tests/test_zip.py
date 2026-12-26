@@ -20,7 +20,7 @@ from ..services.zip import (
     _S3MultipartWriter,
     build_zip,
     ensure_zip_build_started,
-    zip_key,
+    invalidate_zip,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
@@ -48,7 +48,7 @@ def test_build_zip_produces_a_valid_zip_with_the_right_contents(funded_user, fak
 
     transfer.refresh_from_db()
     assert transfer.zip_status == ZipStatus.READY
-    assert transfer.zip_key == zip_key(transfer.id)
+    assert transfer.zip_key.startswith(f'transfers/{transfer.id}/all-')
 
     zip_bytes = fake_storage.objects[transfer.zip_key]
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
@@ -261,7 +261,41 @@ def test_orphaned_zip_object_is_deleted_if_transfer_ends_mid_build(
     transfer.refresh_from_db()
     assert transfer.zip_status == ZipStatus.NONE
     assert transfer.zip_key == ''
-    assert zip_key(transfer.id) not in fake_storage.objects
+    assert not [key for key in fake_storage.objects if key.endswith('.zip')]
+
+
+def test_a_build_replaced_while_it_ran_leaves_the_new_one_alone(
+    funded_user, fake_storage, monkeypatch
+):
+    """The files changed under a build and another one was asked for and finished meanwhile: the old
+    one, which holds a file that is no longer there, neither wins nor deletes the new zip."""
+    transfer = _make_active_transfer(
+        funded_user, fake_storage, files={'a.txt': b'hello', 'b.txt': b'world'}
+    )
+    ensure_zip_build_started(transfer)
+    b_file = transfer.files.get(name='b.txt')
+    original_get_stream = fake_storage.get_object_stream
+    replaced = []
+
+    def _replace_while_reading(key):
+        stream = original_get_stream(key)
+        if key == b_file.storage_key and not replaced:
+            replaced.append(key)
+            b_file.delete()
+            invalidate_zip(transfer, storage=fake_storage)
+            ensure_zip_build_started(transfer)
+            build_zip.enqueue(str(transfer.id))
+        return stream
+
+    monkeypatch.setattr(fake_storage, 'get_object_stream', _replace_while_reading)
+    build_zip.enqueue(str(transfer.id))
+
+    transfer.refresh_from_db()
+    assert transfer.zip_status == ZipStatus.READY
+    zips = [key for key in fake_storage.objects if key.endswith('.zip')]
+    assert zips == [transfer.zip_key]
+    with zipfile.ZipFile(io.BytesIO(fake_storage.objects[transfer.zip_key])) as zf:
+        assert zf.namelist() == ['a.txt']
 
 
 def test_build_zip_recovers_if_the_writer_itself_fails_to_start(funded_user, fake_storage):

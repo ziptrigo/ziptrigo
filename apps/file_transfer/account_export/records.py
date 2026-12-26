@@ -273,18 +273,20 @@ def _downloads(context: registry.ExportContext) -> Iterator[registry.Record]:
         .exclude(Q(transfer__status=TransferStatus.DELETED, transfer__completed_at__isnull=True))
         .select_related('file')
         # Never the `ip` column: nothing here reads it.
-        .only('transfer', 'created_at', 'photo_count', 'file', 'file__name')
+        .only('transfer', 'created_at', 'photo_count', 'file_name', 'file', 'file__name')
         .order_by('created_at', 'pk')
     )
     for event in queryset.iterator(chunk_size=1000):
         yield {
             'transfer_id': str(event.transfer_id),
             'file_id': str(event.file_id) if event.file_id else None,
-            'file_name': event.file.name if event.file_id and event.file else None,
-            # The log keeps a null file for "Download all" and also for a file removed since
-            # (`SET_NULL`), and the row can't tell them apart: say only what is known.
+            'file_name': event.file.name
+            if event.file_id and event.file
+            else event.file_name or None,
+            # A file removed since leaves its name; before that was kept (2026-12-26) it left nothing,
+            # like "Download all", and such a row can't tell which it was.
             'kind': DOWNLOAD_FILE
-            if event.file_id
+            if event.file_id or event.file_name
             else DOWNLOAD_PHOTOS
             if event.photo_count
             else DOWNLOAD_ZIP_OR_REMOVED,
@@ -442,7 +444,9 @@ DOWNLOAD_SCHEMA = s.obj(
         'transfer_id': s.uuid(
             description='A transfer or a request (transfers.json, requests.json).'
         ),
-        'file_id': s.uuid(nullable=True, description='Null unless kind is file.'),
+        'file_id': s.uuid(
+            nullable=True, description='Null unless kind is file, and for a file removed since.'
+        ),
         'file_name': s.string(
             nullable=True,
             description='The name of the file; null unless kind is file.',
@@ -451,8 +455,8 @@ DOWNLOAD_SCHEMA = s.obj(
             enum=[DOWNLOAD_FILE, DOWNLOAD_PHOTOS, DOWNLOAD_ZIP_OR_REMOVED],
             description='"file": one file was downloaded. "photos_zip": a zip of photos chosen from '
             'an album. "zip_or_removed_file": the log has no '
-            'file for it, which is either "Download all" (every file as one zip) or a file the '
-            'owner removed from a request afterwards: the log cannot tell them apart.',
+            'file for it, which is "Download all" (every file as one zip) or, in entries from '
+            'before December 2026, a file removed afterwards.',
         ),
         'photo_count': s.integer(
             nullable=True, description='How many photos, when kind is photos_zip.'

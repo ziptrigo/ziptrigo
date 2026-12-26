@@ -4,7 +4,10 @@
 
 {% block title %}Send files - ZipTrigo{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'file_transfer/css/message.css' %}">{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'file_transfer/css/message.css' %}">
+{% if settings.albums_enabled %}<link rel="stylesheet" href="{% static 'file_transfer/css/album_edit.css' %}">{% endif %}
+{% endblock %}
 
 {% block content %}
 <div class="container mx-auto px-4 py-8 max-w-3xl">
@@ -107,12 +110,18 @@
         </button>
         <p id="send-hint" class="text-xs text-gray-500 dark:text-gray-400">Add at least one file that has finished uploading.</p>
     </form>
+    {% if settings.albums_enabled %}
+    {% include 'file_transfer/partials/album_overlays.html' %}
+    {% include 'file_transfer/partials/remove_dialog.html' %}
+    {% endif %}
 </div>
 
 {{ existing_files|json_script:"existing-files-data" }}
 {% if settings.albums_enabled %}
 {{ album_state|json_script:"album-state-data" }}
 {% include 'core/partials/sortable_script.html' %}
+<script src="{% static 'file_transfer/js/remove_dialog.js' %}"></script>
+<script src="{% static 'file_transfer/js/album_editor.js' %}"></script>
 <script src="{% static 'file_transfer/js/album_send.js' %}"></script>
 {% endif %}
 <script src="{% static 'core/js/markdown_field.js' %}"></script>

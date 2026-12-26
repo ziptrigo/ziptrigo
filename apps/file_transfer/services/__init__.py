@@ -5,6 +5,7 @@ from . import (
     album_zip,
     anon_limits,
     blocklist,
+    editing,
     limits,
     request_access,
     request_invites,
@@ -18,6 +19,7 @@ from .actions import (
     charge_recipient_emails,
     delete_transfer_now,
     disable_transfer,
+    email_recipients_again,
     reenable_transfer_action,
     remove_password,
     resend_recipient_email,
@@ -26,6 +28,7 @@ from .actions import (
     set_max_downloads,
     set_notify_on_download,
     set_password,
+    unannounced,
 )
 from .album import set_album
 from .anon_cookie import new_cookie_id, read_cookie_id, set_cookie
@@ -123,6 +126,8 @@ __all__ = [
     'disable_transfer',
     'dismiss_report',
     'download_url',
+    'editing',
+    'email_recipients_again',
     'end_transfer',
     'ensure_zip_build_started',
     'finalize_send',
@@ -158,6 +163,7 @@ __all__ = [
     'remove_password',
     'requires_password',
     'record_download',
+    'unannounced',
     'unavailable_reason',
     'resend_confirmation',
     'resend_recipient_email',

@@ -258,7 +258,15 @@ class TestTransfers:
         assert next(r for r in sent if r['kind'] != 'file')['file_name'] is None
         assert 'is_zip' not in file_row
 
-    def test_a_download_of_a_file_removed_since_is_not_called_the_zip(self, user, bucket, stocked):
+    def test_a_download_of_a_file_removed_since_keeps_its_name(self, user, bucket, stocked):
+        DownloadEvent.objects.create(transfer=stocked['request'], file_name='gone.jpg')
+        rows = built(user, bucket, 'file_transfer').json('file_transfer/downloads.json')
+        (removed,) = [r for r in rows if r['file_name'] == 'gone.jpg']
+        assert (removed['kind'], removed['file_id']) == ('file', None)
+
+    def test_an_old_download_of_a_file_removed_since_is_not_called_the_zip(
+        self, user, bucket, stocked
+    ):
         gone = add_file(stocked['request'], 'gone.jpg')
         DownloadEvent.objects.create(transfer=stocked['request'], file=gone, ip='203.0.113.77')
         gone.delete()  # DownloadEvent.file is SET_NULL
@@ -276,7 +284,7 @@ class TestTransfers:
             if r.name == 'downloads'
         )
         description = schema['properties']['kind']['description']
-        assert 'removed' in description and 'cannot tell them apart' in description
+        assert 'in entries from before December 2026, a file removed afterwards' in description
 
     def test_nothing_secret_or_staff_is_in_the_export(self, user, bucket, stocked):
         zipped = built(user, bucket, 'file_transfer', json=True, xlsx=True)

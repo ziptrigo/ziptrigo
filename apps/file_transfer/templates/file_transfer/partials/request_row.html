@@ -271,7 +271,7 @@
                         {% for event in events %}
                         <li class="flex items-center justify-between gap-2 text-gray-500 dark:text-gray-400">
                             <span>{% local_time event.created_at 'iso' %}</span>
-                            <span class="truncate">{% if event.file %}{{ event.file.name }}{% else %}All files (zip){% endif %}</span>
+                            <span class="truncate">{% if event.file %}{{ event.file.name }}{% elif event.file_name %}{{ event.file_name }} (removed){% else %}All files (zip){% endif %}</span>
                             <span>{{ event.ip|default:"-" }}</span>
                         </li>
                         {% endfor %}

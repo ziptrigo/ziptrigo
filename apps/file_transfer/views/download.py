@@ -163,6 +163,7 @@ def _context(request: PublicHttpRequest, transfer: Transfer, password_form: Down
     context = {
         'owner_viewing': owner,
         'owner_has_password': owner and services.requires_password(transfer),
+        'unannounced': services.unannounced(transfer) if owner else None,
         'transfer': transfer,
         'unlocked': unlocked,
         'password_form': password_form,

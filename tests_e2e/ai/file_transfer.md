@@ -44,6 +44,7 @@ The `apps/file_transfer` web UI, against the real local S3 (Floci) and real emai
 - the transfers, requests and download log in "Download your data" (metadata only, no files: FT-74);
 - the sender **viewing the recipients' page** from the dashboard and the sent page, uncounted (issue #437: FT-75);
 - **editing** a sent transfer's title and message, and the password box's show / hide eye (FT-76);
+- **editing a sent transfer**: adding and removing files, an album's order and cover, and emailing the recipients again (FT-81);
 - **photo albums** on the send page: the suggestion, the warnings, order, cover, what recipients can download, sending and the
   dashboard row (issue #491: FT-77; switched off by default);
 - **many files at once**: three upload at a time and Send asks about unfinished ones (FT-78);
@@ -1429,7 +1430,7 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | 1 | Open the dialog, tick **Also download files**. | **File Transfer** is **not** in the list of apps ("From which apps"): it has no files, only its data. |
 | 2 | Read `file_transfer/transfers.json`. | One object per send you made, the deleted and ended ones included (flagged by `status` and `deleted_at` / `ended_at`), never a draft (nor one `cleanup_drafts` abandoned: `deleted` and never sent) or another user's. `id`, `status`, `title`, `display_name`, `message` (Markdown **as typed**), `recipients` (`id`, `email`, `last_sent_at`), `files` (`id`, `name`, `size`, `uploaded_at` and `photo`: **details only**; `photo` is `null` except in a photo album, where it has `width`, `height`, `taken_at`, `has_location` (yes or no, never the place) and the camera's details), `album` (`null`, or a photo album's `quality`, `sort`, `cover_file_id` and `copies_bytes`), `expires_at`, `max_downloads`, `downloads_remaining`, `download_count` (the dashboard's number), `has_password: true` (**never the password or a hash**), `notify_on_download`, `size_bytes`, `credits_charged`, `download_url` (`<site>/t/<slug>/`, the whole address) and `slug`, `held_for_review`, `taken_down` and `takedown_reason` (the reason the row on the dashboard shows; nothing else staff wrote), `created_at`, `sent_at`, `ended_at`, `deleted_at`. |
 | 3 | Read `file_transfer/requests.json`. | One object per file request: the settings of FT-54 (`upload_audience`, `max_files`, `max_total_size_bytes`, the effective limits), `is_open`, `done_at` and `done_by` (the name of the person who marked it done), `invites` (`id`, `email`, `last_sent_at`), `url` and `slug`, and `files`: the **uploaded** files only (not one still in progress) with `uploader_name` and `uploader_email` as the dashboard row shows them (the signed-in uploader's account name and email, an anonymous one's typed name and an empty email). `file_count`, `uploader_count` and `download_count` match the row. |
-| 4 | Read `file_transfer/downloads.json`. | One object per entry of the dashboard's download logs (and the older ones, beyond the 20 the page shows): `transfer_id`, `file_id`, `file_name` (`null` when there is no file), `photo_count` (a number only for `photos_zip`), `kind` (`file`, `photos_zip` for photos chosen from an album (FT-80), or `zip_or_removed_file` for "Download all" **and** for a file the owner removed from a request afterwards: the log can't tell them apart) and `created_at`. **No `ip`, no visitor identity.** |
+| 4 | Read `file_transfer/downloads.json`. | One object per entry of the dashboard's download logs (and the older ones, beyond the 20 the page shows): `transfer_id`, `file_id`, `file_name` (`null` when there is no file), `photo_count` (a number only for `photos_zip`), `kind` (`file`, `photos_zip` for photos chosen from an album (FT-80), or `zip_or_removed_file` for "Download all"; a file removed since is `file` with its name and no `file_id`) and `created_at`. **No `ip`, no visitor identity.** |
 | 5 | Search the three files for the visitor's IP address (the `Download log` of the dashboard shows it), for the password you set, for `pbkdf2`, for the storage bucket's key (`transfers/<id>/`) and for a checksum. | Nowhere. |
 | 6 | Look at the zip's entries. | `file_transfer/` has the three `.json` files, `schemas/` and (XLSX ticked) `file_transfer.xlsx` with the sheets `transfers`, `requests` and `downloads`; no `files/` folder, no stored file. `manifest.json`'s `apps.file_transfer` has no `files` entry and the `files` list has none of kind `current` or `original` for it. |
 | 7 | Read `README.txt`. | Under "HELD BUT NOT EXPORTED": `- File Transfer: the files themselves: File transfer deletes them when a transfer ends, ... Download live files from the dashboard while the transfer is available.`, `- File Transfer: reports other people made ...`, `- File Transfer: the IP addresses of the people who downloaded your transfers or uploaded to your requests ...` and the line about password hashes and storage locations. |
@@ -1443,7 +1444,7 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Open `/transfer/`. Look at the row of the send, next to **Copy link**. | A **View page** button (eye icon). An ended transfer's row has none. |
-| 2 | Click **View page**. | It opens in a **new tab** at `/t/<slug>/`. A sage banner at the top: "This is the page your recipients see. Downloads you make here aren't counted and nobody is notified." and "Recipients are asked for the password first; you aren't.", with **Back to your transfers**. No password form: each file has a **Download** button. No **Report this transfer** at the bottom. |
+| 2 | Click **View page**. | It opens in a **new tab** at `/t/<slug>/`. A sage banner at the top: "This is the page your recipients see. Downloads you make here aren't counted and nobody is notified." and "Recipients are asked for the password first; you aren't.", with **Back to your transfers** and, on the right, **Edit files**. No password form: each file has a **Download** button. No **Report this transfer** at the bottom. |
 | 3 | Click **Download** on one file, then **Download all** (and its link). If a file can be previewed: **Preview** it, click **View full** and read the line under the preview. | The files download. The dialog says "Not counted: you sent this transfer." (never "This counted as a download."). Back on the dashboard (reload) the row still says **Downloads: 0 / 1 (1 left)**, status **ACTIVE**, and the **Download log** has no entry. No "file downloaded" email arrives (`/__e2e__/mail/`). |
 | 4 | In the Visitor window open the same link. | The normal page, **no banner**, the password form and **Report this transfer**. After the password the visitor can download once; the transfer then ends (FT-20 to FT-22). |
 | 5 | In the owner's window **Disable** a (new) transfer from the dashboard and reload its page `/t/<slug>/`. | The "This transfer is no longer available" page, status 404, with the banner "This transfer is disabled, so the link shows this page to everyone. Only you see this note." and **Back to your transfers**. The Visitor window shows the same page **without** the banner and without any reason. |
@@ -1480,11 +1481,11 @@ Some **bold** text, a [link](https://example.com) and <script>document.title='PW
 |---|---|---|
 | 1 | Session B: `/transfer/send/`. | No **Photo album** box anywhere (the setting is off). |
 | 2 | Session A: `/admin/file_transfer/filetransfersettings/1/change/`, tick "Albums enabled", Save. Session B: reload, add the three photos. | A **Photo album** box, unticked. A line: "All 3 files are photos. Send them as a photo album?" with **Make it an album** and **No, thanks**. |
-| 3 | Click **Make it an album**. | The box is ticked and focused, the file list closes to "3 files". Below: "3 photos", **Order** (Date taken selected), thumbnails `a`, `b`, `c` each with a handle and a star, `a` marked **Cover**; "Recipients can download" (Low and high res selected). The button reads **Send album**; under Max downloads: "Only high res downloads count. A zip counts as one." |
+| 3 | Click **Make it an album**. | The box is ticked and focused, the file list closes to "3 files". Below: "3 photos", **Order** (Date taken selected), a **Cover** block showing `a`, "It's the first photo until you choose one." and **Change cover**; thumbnails `a`, `b`, `c` each with a tick box and a handle, `a` marked **Cover**; "Recipients can download" (Low and high res selected). The button reads **Send album**; under Max downloads: "Only high res downloads count. A zip counts as one." |
 | 4 | Add `notes.txt`. | An amber box: "1 file is not a photo and won't be shown in the album." "It is only included when someone downloads all the originals.", `notes.txt`, **Remove these files**. |
 | 5 | Pick **Low res only**. | The box now says "With low res only, it won't be sent to recipients." Max downloads is disabled, "Low res downloads are not counted, so there is nothing to limit." |
 | 6 | Tab to the handle of `a.jpg` and press the Right arrow. | `a` moves after `b`, the handle keeps the focus, **Manual** is selected. |
-| 7 | Click the star of `c.jpg`, then reload the page. | Ticked, Manual, order `b`, `a`, `c`, `c` marked Cover, Low res only: all kept. |
+| 7 | **Change cover**, click `c`, **Use as cover** (the dialog shows it at the top of the album and in the email), then reload the page. | Ticked, Manual, order `b`, `a`, `c`, `c` marked Cover, Low res only: all kept. |
 | 8 | Drag `c`'s thumbnail onto `b`'s. | `c` moves first; still Manual. |
 | 9 | Click **Remove these files**, then add `notes.txt` again. | The box goes and comes back. |
 | 10 | In a second tab open the same address (`?resume=...`), pick **Low and high res** there, then click **Send album** in the first tab. | A red box: "The photo album choices changed in another tab. Reload the page and try again." Nothing is sent. |
@@ -1545,6 +1546,29 @@ ticked, and a second one with **Low res only**. A signed-out window; a real phon
 | 8 | On the phone, open a photo of the second album (its link), the download button, **Save to Photos**. | The share sheet opens with the photo, at once or after "Ready: save to Photos", and Photos takes it. |
 | 9 | Second link on a computer. | "The sender shares these photos in low res only."; **Download all** with one size; with photos selected the bar has one button, **Download low res** with its size; no **High res** anywhere and no word of other files. |
 | 10 | For the second album, open `/t/<slug>/zip/` and `/t/<slug>/files/<a photo's id>/`, signed out and as Session B. | "No longer available" each time: no original, for the sender neither. |
+
+### FT-81 Changing the files of a sent transfer
+
+**Purpose:** the sender adds, removes and arranges files after sending, and can tell the recipients (`/transfer/<id>/edit/`).
+**Preconditions:** albums switched on (FT-77, step 2; switch them off at the end); Session B (`qa.user`) sends an album `Algarve` to `RCPT1` with
+`b.jpg`, `a.jpg`, `c.jpg` and `notes.txt`, and an ordinary transfer with `one.txt`; one more photo `d.jpg`; a signed-out window. A real phone, or
+DevTools' phone mode, for step 9.
+
+| # | Action | Expected result |
+|---|---|---|
+| 1 | Session B: open the album's link, click **Edit album**. | "Editing this album", **Saved** and **Done**; the cover with **Change cover**; the photos with a tick box and a handle each; "1 other file", `notes.txt`. The signed-out window has no **Edit album**. |
+| 2 | Drag `d.jpg` onto the page's drop area. | A tile with its progress, then the photo marked **New**; "4 photos". Reload the signed-out window: four photos. |
+| 3 | Drag `d` onto the first photo; then **File name**; then Tab to a handle and press an arrow key. | It moves and **Manual** is selected; then by name; then Manual again, the handle keeping the focus. **Saved** each time. |
+| 4 | Point at `b`, **Set as cover**. Then **Change cover**, pick `c`, **Use as cover**. | The band "Cover" and the picture at the top follow both times. The signed-out window shows `c` at the top after a reload. |
+| 5 | Tick `a` and `b`, **To end**; tick them again, **Remove**, **Cancel**, **Remove**, **Remove**. | "2 selected"; they move last; "Remove 2 photos ... deleted for good. Anyone who already downloaded them keeps them."; two photos are left. |
+| 6 | Tick both that are left, **Remove**. | "These are all the photos ... An album needs at least one photo." with **Close** only. |
+| 7 | **Edit title & message**, change both, **Save changes**. | Both change in place, with no reload. |
+| 8 | **Done**. More than 10 minutes after sending, click **Email them again**. | The page recipients see, and "You added 1 photo. 1 recipient hasn't been emailed about it." Then "Emailed 1 recipient again.", the card is gone, and `/__e2e__/mail/?to=<RCPT1>` has a second email with the new cover. Pressed earlier: "They were emailed recently; you can email them again in N minutes." and no email. |
+| 9 | On the phone, open the edit page and tap a photo. | It is ticked, and **Set as cover**, **To start**, **To end** and **Remove** are in the bar at the bottom. The handle drags; elsewhere the page scrolls. |
+| 10 | `/transfer/`, **Edit files** on the ordinary transfer; remove `one.txt`. | "This is the only file ... A transfer needs at least one file." with **Close** only. |
+| 11 | Signed out, download `one.txt`. Session B: add `two.txt`, remove `one.txt`, **Done**; then **Manage** on its dashboard row. | The page lists `two.txt` only. The log says "one.txt (removed)". |
+| 12 | **Disable** it, then open its `/transfer/<id>/edit/`. | Back on the dashboard: "Files can only be changed while the transfer is active." The row has no **Edit files**. |
+| 13 | Open the album's edit address as another account. | 404. |
 
 ## Out of scope
 

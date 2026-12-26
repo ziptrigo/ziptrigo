@@ -1,0 +1,21 @@
+/* An album's photos being arranged (the send page and the edit page): what utilities can't say. */
+/* The scripts hide parts with the attribute, which a utility such as `flex` would win over. */
+#album-grid [hidden], #cover-grid [hidden], #album-bar [hidden] { display: none; }
+.arrange-tile { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 0.5rem; }
+.arrange-tile.is-cover { box-shadow: 0 0 0 2px var(--arrange-gap, #fff), 0 0 0 4px rgb(var(--c-brand-300)); }
+.dark .arrange-tile { --arrange-gap: rgb(var(--c-gray-900)); }
+.arrange-tile.is-selected::after {
+  content: ''; position: absolute; inset: 0; border: 4px solid rgb(var(--c-brand-300)); border-radius: inherit; pointer-events: none;
+}
+.arrange-tile.is-selected img { transform: scale(0.92); border-radius: 0.25rem; }
+/* A photo's own buttons: with a mouse where the pointer or the focus is. By touch, they are in the bar of a
+   ticked photo. */
+.arrange-actions { opacity: 0; pointer-events: none; }
+.arrange-tile:focus-within .arrange-actions { opacity: 1; pointer-events: auto; }
+@media (hover: hover) {
+  .arrange-tile:hover .arrange-actions { opacity: 1; pointer-events: auto; }
+  .arrange-tile:hover .arrange-new { visibility: hidden; }
+}
+.arrange-tile:focus-within .arrange-new { visibility: hidden; }
+/* On a photo, whatever the theme. */
+.dark .arrange-corner input[type='checkbox']:not(.sr-only) { border-color: #fff; }

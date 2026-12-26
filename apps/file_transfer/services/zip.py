@@ -1,7 +1,12 @@
 """Building the "download all" zip lazily (spec section 5): the first request for it claims the
 build, a queued task streams every uploaded file straight into a single S3 object at
-`transfers/<transfer_id>/all.zip` (spec section 11), and the download page polls a status
-partial until it's ready.
+`transfers/<transfer_id>/all-<build>.zip`, and the download page polls a status partial until it's
+ready.
+
+**Each build has a key of its own** (`Transfer.zip_key`, set by the claim), because a transfer's files
+can change after it was sent (`services.editing`) and a request's any time: `invalidate_zip` forgets
+the zip whatever its state, a build that finds it was replaced deletes what it wrote, and it can never
+touch the object of the build that replaced it.
 
 Streamed both ways, so this never holds a whole file -- let alone the whole zip -- in memory
 (the streaming helpers moved to `apps.core.services.zip_stream` so Receipts' exports share them):
@@ -20,6 +25,7 @@ import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import Q
@@ -46,9 +52,9 @@ BUILD_LEASE = timedelta(minutes=30)
 OTHER_FILES_FOLDER = 'Other files/'
 
 
-def zip_key(transfer_id: object) -> str:
-    """The S3 key for a transfer's "download all" zip (spec section 11)."""
-    return f'transfers/{transfer_id}/all.zip'
+def new_zip_key(transfer_id: object) -> str:
+    """A key for one build of a transfer's "download all" zip."""
+    return f'transfers/{transfer_id}/all-{uuid4().hex}.zip'
 
 
 def _try_claim_build(transfer: Transfer) -> bool:
@@ -67,7 +73,11 @@ def _try_claim_build(transfer: Transfer) -> bool:
         Q(zip_status__in=[ZipStatus.NONE, ZipStatus.FAILED])
         | Q(zip_status=ZipStatus.BUILDING, zip_build_started_at__lte=stale_cutoff),
         pk=transfer.pk,
-    ).update(zip_status=ZipStatus.BUILDING, zip_build_started_at=now)
+    ).update(
+        zip_status=ZipStatus.BUILDING,
+        zip_build_started_at=now,
+        zip_key=new_zip_key(transfer.pk),
+    )
     return updated == 1
 
 
@@ -78,6 +88,26 @@ def ensure_zip_build_started(transfer: Transfer) -> None:
     if _try_claim_build(transfer):
         transfer_id = str(transfer.id)
         transaction.on_commit(lambda: build_zip.enqueue(transfer_id))
+
+
+def invalidate_zip(transfer: Transfer, *, storage: S3Storage | None = None) -> None:
+    """Forget the "download all" zip: the files changed, so the next request for it builds a new one.
+    A finished zip's object is deleted once the surrounding transaction commits; a build still
+    running finds it was replaced and deletes its own."""
+    row = Transfer.objects.filter(pk=transfer.pk)
+    key = row.filter(zip_status=ZipStatus.READY).values_list('zip_key', flat=True).first()
+    row.exclude(zip_status=ZipStatus.NONE).update(zip_status=ZipStatus.NONE, zip_key='')
+    transfer.zip_status = ZipStatus.NONE
+    transfer.zip_key = ''
+    if key:
+
+        def _delete() -> None:
+            try:
+                (storage or get_storage()).delete_object(key)
+            except Exception:
+                logger.exception('Could not delete the stale zip %s', key)
+
+        transaction.on_commit(_delete)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,23 +189,26 @@ def build_zip(transfer_id: str) -> None:
         return
 
     storage = get_storage()
-    key = zip_key(transfer.id)
+    key = transfer.zip_key
+    if not key:
+        # Claimed by a release that didn't choose the key when claiming.
+        key = new_zip_key(transfer.pk)
+        Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING, zip_key='').update(
+            zip_key=key
+        )
+    mine = Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING, zip_key=key)
     try:
         write_zip(storage, key, _entries(transfer))
     except Exception:
         logger.exception('Failed to build zip for transfer %s', transfer.pk)
-        Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING).update(
-            zip_status=ZipStatus.FAILED
-        )
+        mine.update(zip_status=ZipStatus.FAILED)
         return
 
-    updated = Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING).update(
-        zip_status=ZipStatus.READY, zip_key=key
-    )
+    mine.update(zip_status=ZipStatus.READY)
     fresh = Transfer.objects.get(pk=transfer.pk)
-    if updated == 0 or fresh.is_ended or fresh.files_deleted_at:
-        # Either this call's own status flip lost the race (a concurrent reset/reclaim already
-        # moved `zip_status` away from `BUILDING`), or the transfer ended while this build was
+    if fresh.zip_key != key or fresh.is_ended or fresh.files_deleted_at:
+        # Either this build was replaced (the files changed, or it outlived its lease and another
+        # one was claimed), or the transfer ended while this build was
         # running: `services.lifecycle.delete_transfer_files`'s prefix sweep runs at end-of-life,
         # but an in-progress multipart upload isn't an object yet, so a sweep that ran *before*
         # `writer.finish()` completed it above finds nothing here to delete -- leaving this

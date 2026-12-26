@@ -1,0 +1,49 @@
+{% comment %}What `album_editor.js` shows over the page: the bar for the selected photos and the cover dialog, whose two
+   previews are the album page's header and the recipients' email.{% endcomment %}
+<div id="album-bar-space" class="h-36 sm:h-20" hidden></div>
+<div id="album-bar" hidden class="fixed inset-x-0 bottom-0 z-30 p-3 sm:p-5 pointer-events-none">
+    <div role="region" aria-label="Selected photos" class="pointer-events-auto mx-auto max-w-3xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl px-4 py-3 flex flex-wrap items-center gap-2">
+        <p id="album-bar-count" class="mr-auto text-sm font-semibold" role="status"></p>
+        <button type="button" data-bar="clear" class="btn px-3 py-1.5 text-sm hover:underline">Clear</button>
+        <div class="flex w-full flex-wrap gap-2 [&>button]:flex-1 sm:w-auto sm:[&>button]:flex-none">
+            <button type="button" data-bar="cover" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap"><i class="far fa-star mr-1.5" aria-hidden="true"></i>Set as cover</button>
+            <button type="button" data-bar="start" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap"><i class="fas fa-angles-left mr-1.5" aria-hidden="true"></i>To start</button>
+            <button type="button" data-bar="end" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap">To end<i class="fas fa-angles-right ml-1.5" aria-hidden="true"></i></button>
+            <button type="button" data-bar="remove" class="btn px-3 py-1.5 rounded-lg text-sm whitespace-nowrap bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-100"><i class="fas fa-trash mr-1.5" aria-hidden="true"></i>Remove</button>
+        </div>
+    </div>
+</div>
+
+<dialog id="cover-dialog" aria-labelledby="cover-dialog-title" class="m-auto w-[calc(100%-1.5rem)] max-w-4xl max-h-[92vh] rounded-2xl bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-2xl backdrop:bg-black/50 dark:backdrop:bg-black/70">
+    <div class="flex max-h-[92vh] flex-col">
+        <div class="px-5 pt-5 sm:px-6">
+            <p id="cover-dialog-title" class="text-lg font-semibold">Choose the cover</p>
+            <p class="text-sm text-gray-600 dark:text-gray-400">Pick a photo and see how it looks before you save.</p>
+        </div>
+        <div class="flex min-h-0 flex-1 flex-col-reverse gap-5 px-5 py-4 sm:flex-row sm:px-6">
+            <ul id="cover-grid" class="grid min-h-0 flex-1 auto-rows-min grid-cols-4 gap-2 overflow-y-auto p-1 sm:max-h-[30rem]"></ul>
+            <div class="grid shrink-0 grid-cols-[1.6fr_1fr] gap-4 sm:w-80 sm:grid-cols-1 sm:content-start">
+                <div class="min-w-0">
+                    <p class="mb-1.5 text-xs font-medium text-gray-600 dark:text-gray-400">At the top of the album</p>
+                    <div class="relative aspect-[16/8] sm:aspect-[16/6.5] overflow-hidden rounded-lg bg-gray-900 text-white">
+                        <img id="cover-page-image" alt="" class="absolute inset-0 h-full w-full object-cover">
+                        <div class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3"><p data-cover-title class="truncate text-sm font-semibold"></p></div>
+                    </div>
+                </div>
+                <div class="min-w-0">
+                    <p class="mb-1.5 text-xs font-medium text-gray-600 dark:text-gray-400">In the email</p>
+                    <div id="cover-email" class="overflow-hidden rounded-lg border border-gray-200 bg-white p-2 sm:p-3">
+                        <img id="cover-email-image" alt="" class="w-full rounded object-cover">
+                        <p data-cover-title class="mt-2 hidden truncate text-xs font-semibold text-gray-900 sm:block"></p>
+                        <span class="mt-2 hidden rounded bg-[#8fa89e] px-2 py-1 text-[11px] font-medium text-[#1a1f1d] sm:inline-block">View the album</span>
+                    </div>
+                    <p id="cover-no-email" hidden class="text-sm rounded-lg px-3 py-2 bg-sage-50 text-sage-800 border border-sage-200 dark:bg-sage-900/40 dark:text-sage-100 dark:border-sage-700">This album has a password, so its email has no picture.</p>
+                </div>
+            </div>
+        </div>
+        <div class="flex justify-end gap-3 border-t border-gray-200 dark:border-gray-700 px-5 py-4 sm:px-6">
+            <button type="button" id="cover-cancel" class="btn px-4 py-2 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Cancel</button>
+            <button type="button" id="cover-save" class="btn px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap bg-brand-primary text-gray-900 hover:bg-sage-400">Use as cover</button>
+        </div>
+    </div>
+</dialog>

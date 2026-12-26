@@ -19,25 +19,24 @@
         <ul id="album-no-preview-list" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"></ul>
     </div>
 
-    <div>
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <p class="text-sm font-semibold text-gray-900 dark:text-gray-100"><span id="album-count"></span>
-                <span id="album-busy" class="ml-2 font-normal text-gray-500 dark:text-gray-400" hidden><i class="fas fa-circle-notch fa-spin mr-1" aria-hidden="true"></i><span id="album-busy-text"></span></span></p>
-            <div id="album-order">
-                <div class="flex items-center gap-2 text-sm">
-                    <span id="album-order-label" class="sr-only sm:not-sr-only text-gray-500 dark:text-gray-400">Order</span>
-                    <div role="group" aria-labelledby="album-order-label" class="segmented inline-flex rounded-lg bg-gray-100 dark:bg-gray-900 p-0.5">
-                        <button type="button" data-sort="taken" aria-pressed="false" class="whitespace-nowrap rounded-md px-2.5 py-1 text-sm">Date taken</button>
-                        <button type="button" data-sort="name" aria-pressed="false" class="whitespace-nowrap rounded-md px-2.5 py-1 text-sm">File name</button>
-                        <button type="button" data-sort="manual" aria-pressed="false" class="whitespace-nowrap rounded-md px-2.5 py-1 text-sm">Manual</button>
-                    </div>
-                </div>
+    <div id="album-cover-block">
+        <div class="mb-3 flex items-end justify-between gap-3">
+            <div>
+                <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">Cover</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">At the top of the album and in the email.<span id="album-cover-auto"> It's the first photo until you choose one.</span></p>
+            </div>
+            <button type="button" data-change-cover class="btn px-3 py-1.5 rounded-lg text-sm whitespace-nowrap border border-sage-300 text-sage-800 bg-white hover:bg-sage-50 dark:bg-gray-800 dark:text-sage-100 dark:border-sage-600 dark:hover:bg-gray-700"><i class="fas fa-image mr-1.5" aria-hidden="true"></i>Change cover</button>
+        </div>
+        <div class="relative overflow-hidden rounded-xl bg-gray-900 text-white">
+            <img id="album-cover-image" alt="" class="absolute inset-0 h-full w-full object-cover" hidden>
+            <div class="relative flex min-h-[11rem] flex-col justify-end bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5">
+                <p id="album-cover-title" class="text-2xl font-semibold tracking-tight break-words"></p>
+                <p id="album-cover-count" class="mt-1 text-sm text-white/90"></p>
             </div>
         </div>
-        <ul id="album-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2 max-h-[30rem] overflow-y-auto p-1"></ul>
-        <p id="album-grid-help" class="mt-2 text-xs text-gray-500 dark:text-gray-400">Drag photos to reorder them, or use the arrow keys on a handle. The star picks the cover.</p>
-        <p id="album-status" class="sr-only" role="status"></p>
     </div>
+
+    {% include 'file_transfer/partials/album_arrange.html' with grid_class='sm:grid-cols-5 max-h-[30rem] overflow-y-auto' %}
 
     <fieldset>
         <legend class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Recipients can download</legend>
