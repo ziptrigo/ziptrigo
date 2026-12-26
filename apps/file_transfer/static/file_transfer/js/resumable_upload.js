@@ -27,6 +27,11 @@
  * shown beside the box: `apps.core.services.filenames`), saved with `.../files/<id>/rename/`. The
  * box has no `name` and Enter is caught, so it is never sent with the send form it sits in. A paused
  * upload can't be renamed: resuming matches the re-picked file by name and size.
+ *
+ * Photo albums (issue #491, `send.html`): `onChange(files)` hears every change to the list
+ * (`[{id, name, size, uploaded, isPhoto}]`, `isPhoto` being what the server read from the file's
+ * bytes), `beforeSubmit()` is a promise of whether the send form may go (waited for before the
+ * paused-files prompt), and the returned `removeFile(id)` removes a file as its bin button does.
  */
 function getCookie(name) {
     const value = `; ${document.cookie}`;
@@ -55,6 +60,16 @@ function initFileTransferUpload(options) {
     // twice within one file-picker batch, and is reset if the resume attempt it triggered fails,
     // so the same file can be re-selected and tried again.
     const resumeCandidates = [];
+
+    function changed() {
+        if (typeof options.onChange !== 'function') return;
+        options.onChange(Array.from(files, function (item) {
+            return {
+                id: item[0], name: item[1].name, size: item[1].size,
+                uploaded: item[1].uploaded, isPhoto: !!item[1].isPhoto,
+            };
+        }));
+    }
 
     function hasPausedFiles() {
         return Array.from(files.values()).some(function (f) { return f.resumable && !f.uploaded; });
@@ -150,6 +165,7 @@ function initFileTransferUpload(options) {
     }
 
     function renderRow(fileId, entry) {
+        changed();
         let li = document.getElementById('file-row-' + fileId);
         if (!li) {
             li = document.createElement('li');
@@ -420,7 +436,9 @@ function initFileTransferUpload(options) {
             body: JSON.stringify({ parts: finalParts }),
         });
         if (completeResp.ok) {
+            const done = await completeResp.json().catch(function () { return {}; });
             const entry = files.get(fileId);
+            entry.isPhoto = !!done.is_photo;
             entry.uploaded = true;
             entry.resumable = false;
             entry.error = '';
@@ -571,6 +589,7 @@ function initFileTransferUpload(options) {
             name: existing.name,
             size: existing.size,
             uploaded: existing.uploaded,
+            isPhoto: existing.is_photo,
             progress: existing.uploaded ? 100 : 0,
             clientLastModified: existing.client_last_modified,
             resumable: !existing.uploaded,
@@ -598,6 +617,25 @@ function initFileTransferUpload(options) {
         renderRow(fileId, entry);
     });
 
+    // Whether the file was removed.
+    async function removeFile(fileId) {
+        const removeResp = await fetch(base + '/files/' + fileId + '/remove/', {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrftoken },
+        });
+        if (!removeResp.ok && removeResp.status !== 404) {
+            const err = await removeResp.json().catch(function () { return {}; });
+            showPageError('Could not remove the file: ' + (err.error || removeResp.status));
+            return false;
+        }
+        files.delete(fileId);
+        const row = document.getElementById('file-row-' + fileId);
+        if (row) row.remove();
+        updateSubmitState();
+        changed();
+        return true;
+    }
+
     fileListEl.addEventListener('click', async function (e) {
         const btn = e.target.closest('button[data-remove]');
         if (!btn) return;
@@ -607,19 +645,7 @@ function initFileTransferUpload(options) {
             const ok = await options.confirmRemove(entry ? entry.name : '');
             if (!ok) return;
         }
-        const removeResp = await fetch(base + '/files/' + fileId + '/remove/', {
-            method: 'POST',
-            headers: { 'X-CSRFToken': csrftoken },
-        });
-        if (!removeResp.ok && removeResp.status !== 404) {
-            const err = await removeResp.json().catch(function () { return {}; });
-            showPageError('Could not remove the file: ' + (err.error || removeResp.status));
-            return;
-        }
-        files.delete(fileId);
-        const row = document.getElementById('file-row-' + fileId);
-        if (row) row.remove();
-        updateSubmitState();
+        await removeFile(fileId);
     });
 
     // Both send pages' options form posts through htmx (`#send-form`, `hx-post`). A paused
@@ -642,16 +668,33 @@ function initFileTransferUpload(options) {
             });
         });
     } else if (formEl) {
-        formEl.addEventListener('htmx:confirm', function (e) {
-            if (!hasPausedFiles()) return;
-            e.preventDefault();
+        const confirmPaused = function (e) {
             const proceed = window.confirm(
                 "Some files haven't finished uploading and will be left out of this transfer. "
                 + 'Send anyway?'
             );
             if (proceed) e.detail.issueRequest(true);
+        };
+        formEl.addEventListener('htmx:confirm', function (e) {
+            const gate = options.beforeSubmit;
+            // With a gate, only the form's own request: the message preview inside it isn't a send.
+            if (gate ? e.detail.elt !== formEl : !hasPausedFiles()) return;
+            e.preventDefault();
+            if (!gate) {
+                confirmPaused(e);
+                return;
+            }
+            gate().then(function (ok) {
+                if (!ok) return;
+                if (hasPausedFiles()) confirmPaused(e);
+                else e.detail.issueRequest(true);
+            });
         });
     }
 
-    return { handleFileSelection: handleFileSelection, hasPausedFiles: hasPausedFiles };
+    return {
+        handleFileSelection: handleFileSelection,
+        hasPausedFiles: hasPausedFiles,
+        removeFile: removeFile,
+    };
 }

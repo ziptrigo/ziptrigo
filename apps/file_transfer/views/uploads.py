@@ -133,7 +133,7 @@ def complete_file(request: AuthenticatedHttpRequest, draft_id: str, file_id: str
     except ValidationError as exc:
         return JsonResponse({'error': exc.messages[0]}, status=422)
 
-    return JsonResponse({'ok': True})
+    return JsonResponse({'ok': True, 'is_photo': services.album.is_photo(file)})
 
 
 @login_required
