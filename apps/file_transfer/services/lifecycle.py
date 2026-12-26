@@ -17,6 +17,7 @@ from ..models import (
     TransferStatus,
     ZipStatus,
 )
+from . import album
 from .emails import send_files_deleted_notification
 from .storage import S3Storage, get_storage, transfer_prefix
 
@@ -38,6 +39,10 @@ def delete_transfer_files(transfer: Transfer, *, storage: S3Storage | None = Non
     (`transfers/<id>/previews/...`), so they are deleted with everything else; the files' preview
     states go back to `NONE` for the same reason as the zip's, and a preview build racing this
     deletion deletes what it wrote when it finishes.
+
+    A photo album's copies (`services.album`, `transfers/<id>/album/...`) go the same way: their
+    rows are reset and `derived_bytes` is 0, under the transfer's row lock, so a build finishing now
+    records nothing.
     """
     storage = storage or get_storage()
     storage.delete_prefix(transfer_prefix(transfer.id))
@@ -45,9 +50,13 @@ def delete_transfer_files(transfer: Transfer, *, storage: S3Storage | None = Non
     TransferFile.objects.filter(
         transfer=transfer, preview_status__in=[PreviewStatus.READY, PreviewStatus.BUILDING]
     ).update(preview_status=PreviewStatus.NONE, preview_pages=0, preview_total_pages=0)
-    Transfer.objects.filter(pk=transfer.pk).update(
-        files_deleted_at=now, zip_status=ZipStatus.NONE, zip_key=''
-    )
+    with transaction.atomic():
+        album.lock_transfer(transfer.pk)
+        album.reset_photos(transfer.pk)
+        Transfer.objects.filter(pk=transfer.pk).update(
+            files_deleted_at=now, zip_status=ZipStatus.NONE, zip_key='', derived_bytes=0
+        )
+    transfer.derived_bytes = 0
     transfer.files_deleted_at = now
     transfer.zip_status = ZipStatus.NONE
     transfer.zip_key = ''

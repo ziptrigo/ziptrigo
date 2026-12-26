@@ -1,4 +1,5 @@
 from . import (
+    album,
     anon_limits,
     blocklist,
     limits,
@@ -23,6 +24,7 @@ from .actions import (
     set_notify_on_download,
     set_password,
 )
+from .album import set_album
 from .anon_cookie import new_cookie_id, read_cookie_id, set_cookie
 from .anon_session import can_view_sent_page, mark_confirmed_via_link, owns_draft
 from .anonymous import (
@@ -93,6 +95,7 @@ __all__ = [
     'abort_draft',
     'add_file',
     'add_recipients',
+    'album',
     'charge_recipient_emails',
     'anon_limits',
     'anonymous_expiry_choices',
@@ -154,6 +157,7 @@ __all__ = [
     'resolve_expiry',
     'restart_upload',
     'set_cookie',
+    'set_album',
     'set_details',
     'set_expiry',
     'set_max_downloads',

@@ -1283,6 +1283,10 @@ FILE_TRANSFER_PREVIEW_TIMEOUT_SECONDS = float(
     os.getenv('FILE_TRANSFER_PREVIEW_TIMEOUT_SECONDS', '60')
 )
 FILE_TRANSFER_PREVIEW_CHILD_USER = os.getenv('FILE_TRANSFER_PREVIEW_CHILD_USER', 'nobody')
+# The photos of an album (issue #491, `apps.file_transfer.services.album`) are processed by the same
+# kind of child, with the settings above except for its memory: the server is tight, and the pixel
+# limits of `album_render` were measured to fit under this.
+FILE_TRANSFER_ALBUM_MEMORY_MB = int(os.getenv('FILE_TRANSFER_ALBUM_MEMORY_MB', '768'))
 
 RECEIPTS_S3_BUCKET = os.getenv('RECEIPTS_S3_BUCKET', '')
 RECEIPTS_S3_REGION = os.getenv('RECEIPTS_S3_REGION', AWS_REGION)
@@ -1375,8 +1379,10 @@ if os.getenv('ENVIRONMENT') == 'prod':
 # backend; Django core only ships the Immediate/Dummy backends). One `worker` container runs
 # `./manage.py db_worker` to execute queued tasks (emails, zip building, deleting a transfer's
 # objects). Receipts has its own `receipts` queue, served by a second `db_worker --queue-name
-# receipts`, so slow AI/PDF work can't delay file transfer's emails and zip builds. Tests run
-# everything inline via `ImmediateBackend` so they don't depend on a worker.
+# receipts,photos`, so slow AI/PDF work can't delay file transfer's emails and zip builds. `photos`
+# (the copies a photo album makes) shares that worker at a lower priority, so a receipt never waits
+# for more than one photo. Tests run everything inline via `ImmediateBackend` so they don't depend
+# on a worker.
 TASKS = {
     'default': {
         'BACKEND': (
@@ -1384,7 +1390,7 @@ TASKS = {
             if _RUNNING_TOOLING
             else 'django_tasks_db.DatabaseBackend'
         ),
-        'QUEUES': ['default', 'receipts'],
+        'QUEUES': ['default', 'receipts', 'photos'],
     }
 }
 
@@ -1512,6 +1518,7 @@ JAZZMIN_SETTINGS = {
         'feedback.Feedback': 'fas fa-comment-dots',
         'file_transfer.Transfer': 'fas fa-paper-plane',
         'file_transfer.DownloadEvent': 'fas fa-download',
+        'file_transfer.AlbumPhoto': 'fas fa-images',
         'file_transfer.FileTransferSettings': 'fas fa-sliders-h',
         'receipts.Receipt': 'fas fa-receipt',
         'receipts.ReceiptsAccount': 'fas fa-inbox',

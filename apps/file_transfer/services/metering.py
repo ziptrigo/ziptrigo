@@ -50,13 +50,16 @@ _BILLING_PERIOD = timedelta(hours=24)
 
 def daily_cost(transfer: Transfer, price_per_gb_per_day: Decimal | None = None) -> int:
     """The balance an owner needs to re-enable `transfer`: one day of its storage in whole credits,
-    rounded up, at least `MIN_BALANCE_TO_REENABLE`."""
+    rounded up, at least `MIN_BALANCE_TO_REENABLE`. What is stored is `billed_bytes`: the files and,
+    for a photo album, the copies made of them."""
     if price_per_gb_per_day is None:
         price_per_gb_per_day = get_storage_price_per_gb_per_day()
     # `storage_day_cost` already returns at least 1, so the `max` is redundant today. It stays on
     # purpose: `MIN_BALANCE_TO_REENABLE` is spec section 7's own floor, and keeping it here means
     # this function can't drop below it if the shared formula's minimum ever changes.
-    return max(storage_day_cost(transfer.size_bytes, price_per_gb_per_day), MIN_BALANCE_TO_REENABLE)
+    return max(
+        storage_day_cost(transfer.billed_bytes, price_per_gb_per_day), MIN_BALANCE_TO_REENABLE
+    )
 
 
 def suspended_notice_key(transfer_id: object) -> str:
@@ -112,7 +115,7 @@ def meter_transfer(
 
         next_billed_at = (locked.last_billed_at or now) + _BILLING_PERIOD
         whole_credits, remainder = storage_charge(
-            locked.accrued, locked.size_bytes, price_per_gb_per_day
+            locked.accrued, locked.billed_bytes, price_per_gb_per_day
         )
         billed_days = locked.billed_days + 1
 

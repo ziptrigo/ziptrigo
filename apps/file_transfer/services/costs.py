@@ -50,10 +50,12 @@ def cost_section(user: User) -> CostSection:
     totals = Transfer.objects.filter(owner=user).aggregate(
         billed=Count('pk', filter=is_billed),
         size=Sum('size_bytes', filter=is_billed),
+        # A photo album's thumbnails and low-res copies (`Transfer.billed_bytes`).
+        derived=Sum('derived_bytes', filter=is_billed),
         suspended=Count('pk', filter=Q(status=TransferStatus.SUSPENDED)),
     )
     if totals['billed']:
-        size = totals['size'] or 0
+        size = (totals['size'] or 0) + (totals['derived'] or 0)
         rate = daily_storage_rate(size, get_storage_price_per_gb_per_day())
         usage = [
             f'You have {plural(totals["billed"], "active transfer or request", "active transfers and requests")} '

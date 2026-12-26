@@ -12,7 +12,7 @@ from django.utils import timezone
 from apps.billing.services import InsufficientCreditsError, get_balance
 
 from ..models import FileTransferSettings, Transfer, TransferRecipient, TransferStatus
-from . import limits
+from . import album, limits
 from .blocklist import check_not_blocked
 from .emails import send_sender_copy, send_transfer_notification
 from .expiry_choices import resolve_expiry
@@ -98,6 +98,9 @@ def finalize_send(transfer: Transfer, options: SendOptions, *, ip: str | None = 
         locked.password_hash = hash_password(options.password) if options.password else ''
         locked.notify_on_download = options.notify_on_download
         locked.size_bytes = sum(f.size for f in locked.files.filter(uploaded=True))
+        if not locked.is_album:
+            # Unticked before sending: whatever was made for the album is deleted (issue #491).
+            album.drop_album(locked)
         locked.status = TransferStatus.ACTIVE
         locked.completed_at = now
         locked.last_billed_at = now

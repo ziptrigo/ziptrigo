@@ -97,6 +97,20 @@ class TransferFile(models.Model):
         ),
     )
 
+    photo_type = cast(
+        str,
+        models.CharField(
+            max_length=20,
+            blank=True,
+            default='',
+            db_default='',
+            help_text='The image type read from the first bytes when the upload completed '
+            '(`image/jpeg`, `image/heic`, ...; `apps.core.services.sniff.sniff_image_type`), empty '
+            'for a file that is not a photo. What a photo album processes. Separate from '
+            '`preview_type`, which has no HEIC.',
+        ),
+    )
+
     # The downsized preview of an image or PDF (issue #311; `services.renditions`): WebP pages at
     # `transfers/<transfer id>/previews/<file id>/<n>.webp`, built on the first Preview click and
     # reused. Not billed and not part of `size_bytes`. All with database defaults (the #102 lesson).

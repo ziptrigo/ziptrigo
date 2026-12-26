@@ -103,13 +103,14 @@ services:
 
   worker-receipts:
     # The second `django_tasks_db` queue worker, for the `receipts` queue (AI extraction, PDF and
-    # image work). Its own service so slow receipts never delay the `default` queue's emails and zip
-    # builds, mirroring the two `db_worker` processes `supervise.py` starts in the deployed image.
+    # image work) and the lower-priority `photos` queue (photo album copies). Its own service so
+    # slow receipts never delay the `default` queue's emails and zip builds, mirroring the two
+    # `db_worker` processes `supervise.py` starts in the deployed image.
     build:
       context: .
       dockerfile: Dockerfile
     container_name: ziptrigo-worker-receipts
-    command: ['python', 'manage.py', 'db_worker', '--queue-name', 'receipts']
+    command: ['python', 'manage.py', 'db_worker', '--queue-name', 'receipts,photos']
     environment: *worker_environment
     env_file:
       - .env.local

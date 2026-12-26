@@ -54,6 +54,17 @@ class FileTransferSettings(models.Model):
         ),
     )
 
+    # Photo albums (issue #491).
+    albums_enabled = cast(
+        bool,
+        models.BooleanField(
+            default=False,
+            db_default=False,
+            help_text='Whether signed-in senders can send a transfer as a photo album. Off stops '
+            'new ones; albums already made are unaffected.',
+        ),
+    )
+
     # Metering (spec section 7). The per-GB storage price is shared by every product and lives in
     # `apps.billing.models.BillingSettings.storage_price_per_gb_per_day` (issue #98).
     suspension_grace_days = cast(

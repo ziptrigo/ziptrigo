@@ -79,7 +79,7 @@ ROOT_URLCONF = 'tests_e2e.receipts_urls'
 TASKS = {
     'default': {
         'BACKEND': 'django.tasks.backends.immediate.ImmediateBackend',
-        'QUEUES': ['default', 'receipts'],
+        'QUEUES': ['default', 'receipts', 'photos'],
     }
 }
 

@@ -17,8 +17,8 @@ status endpoint (`views.download.preview_status`) until it is `ready`. Everythin
 duplicate task finds the file no longer `building` and does nothing.
 
 **Untrusted input, bounded resources.** The bytes come from a stranger, so decoding runs in a child
-process under a memory, CPU and wall-clock budget (`render_in_child`; settings
-`FILE_TRANSFER_PREVIEW_*`), exactly the pattern of Receipts' document preparation
+process under a memory, CPU and wall-clock budget (`render_in_child`, on `run_sandboxed`, which
+photo albums share; settings `FILE_TRANSFER_PREVIEW_*`), exactly the pattern of Receipts' document preparation
 (`apps.receipts.services.documents`, whose docstring has the long reasoning): the child is
 `rendition_render.py` run as a script with the bytes on stdin and JSON on stdout, in its own
 session with a minimal environment, as an unprivileged user when the worker is root, asking the OOM
@@ -52,6 +52,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -291,6 +292,10 @@ def _delete_written(storage: S3Storage, keys: list[str]) -> None:
 
 
 # -- Reducing (the child process) ----------------------------------------------------------------
+#
+# The runner is shared with photo albums (`services.album`, issue #491): `run_sandboxed` is the
+# parent side of `rendition_render`'s protocol for any child script, `run_in_process` the same error
+# mapping without a child.
 
 #: Exit statuses that mean "over the budget", but only from a child that had started (see
 #: `rendition_render.STARTED_MARKER`): 127 is glibc's loader giving up when the address space is
@@ -312,26 +317,34 @@ _CHILD_ENV_KEYS = ('PATH', 'LANG', 'LC_ALL', 'LD_LIBRARY_PATH', 'SYSTEMROOT')
 _warned_missing_user = False
 
 
+def sandbox_is_on() -> bool:
+    return getattr(settings, 'FILE_TRANSFER_PREVIEW_SANDBOX', True)
+
+
+def sandbox_budget() -> dict:
+    """The child's budget from the settings, as `run_sandboxed`'s keyword arguments."""
+    return {
+        'memory_mb': getattr(settings, 'FILE_TRANSFER_PREVIEW_MEMORY_MB', 1024),
+        'cpu_seconds': getattr(settings, 'FILE_TRANSFER_PREVIEW_CPU_SECONDS', 25),
+        'timeout': getattr(settings, 'FILE_TRANSFER_PREVIEW_TIMEOUT_SECONDS', 60),
+        'child_user': getattr(settings, 'FILE_TRANSFER_PREVIEW_CHILD_USER', 'nobody'),
+    }
+
+
 def render_pages(data: bytes, kind: str) -> tuple[list[bytes], int]:
     """The WebP pages of `data` (an image or a PDF by `kind`) and the real page count, under the
     resource budget -- in a child process unless `FILE_TRANSFER_PREVIEW_SANDBOX` is off (pytest),
     where it runs in-process with the same error mapping. Raises `RenditionUnavailable` or
     `RenditionFailed`."""
-    if not getattr(settings, 'FILE_TRANSFER_PREVIEW_SANDBOX', True):
-        return _render_in_process(data, kind)
-    return render_in_child(
-        data,
-        kind,
-        memory_mb=getattr(settings, 'FILE_TRANSFER_PREVIEW_MEMORY_MB', 1024),
-        cpu_seconds=getattr(settings, 'FILE_TRANSFER_PREVIEW_CPU_SECONDS', 25),
-        timeout=getattr(settings, 'FILE_TRANSFER_PREVIEW_TIMEOUT_SECONDS', 60),
-        child_user=getattr(settings, 'FILE_TRANSFER_PREVIEW_CHILD_USER', 'nobody'),
-    )
+    if not sandbox_is_on():
+        return run_in_process(lambda: rendition_render.render(kind, data))
+    return render_in_child(data, kind, **sandbox_budget())
 
 
-def _render_in_process(data: bytes, kind: str) -> tuple[list[bytes], int]:
+def run_in_process[T](reduce: Callable[[], T]) -> T:
+    """Run `reduce` in this process, raising what the child's death would have meant."""
     try:
-        return rendition_render.render(kind, data)
+        return reduce()
     except rendition_render.RenderError as exc:
         raise RenditionUnavailable(str(exc)) from exc
     except MemoryError as exc:
@@ -370,46 +383,45 @@ def _describe_exit(returncode: int) -> str:
     return f'exit status {returncode}'
 
 
-def _parse_reply(stdout: bytes) -> dict | None:
+def _parse_reply(stdout: bytes, ok_is_valid: Callable[[object], bool]) -> dict | None:
     """The child's answer if it is well formed, else `None` (the reply is untrusted)."""
     try:
         reply = json.loads(stdout)
-    except ValueError:
+    except ValueError, RecursionError:
         return None
     if not isinstance(reply, dict):
         return None
     ok = reply.get('ok')
     if ok is None and reply.get('error') in ('unreadable', 'too_complex', 'failed'):
         return reply
-    if (
-        isinstance(ok, dict)
-        and isinstance(ok.get('pages'), list)
-        and all(isinstance(page, str) for page in ok['pages'])
-        and isinstance(ok.get('total_pages'), int)
-    ):
+    if ok_is_valid(ok):
         return reply
     return None
 
 
-def render_in_child(
+def run_sandboxed(
     data: bytes,
-    kind: str,
+    request: dict,
     *,
+    script: str,
+    what: str,
+    ok_is_valid: Callable[[object], bool],
     memory_mb: int,
     cpu_seconds: float,
     timeout: float,
     child_user: str = '',
     command: list[str] | None = None,
-) -> tuple[list[bytes], int]:
-    """Run `rendition_render` in a child process under the budget (see the module docstring).
-    `command` replaces the child's command line (tests only)."""
-    request = {
-        'kind': kind,
-        'max_pages': MAX_PREVIEW_PAGES,
-        'memory_mb': memory_mb,
-        'cpu_seconds': cpu_seconds,
-    }
-    command = command or [sys.executable, '-I', str(Path(rendition_render.__file__).resolve())]
+) -> dict:
+    """Run `script` (a `rendition_render`-protocol child) on `data` under the budget (see the
+    module docstring) and return its `ok` answer, which `ok_is_valid` must accept; `what` names
+    the file's kind in the logs. `command` replaces the child's command line (tests only).
+
+    Raises:
+        RenditionUnavailable: a verdict about the file.
+        RenditionFailed: anything that says nothing about the file.
+    """
+    request = request | {'memory_mb': memory_mb, 'cpu_seconds': cpu_seconds}
+    command = command or [sys.executable, '-I', str(Path(script).resolve())]
     # Only what the interpreter and its libraries need: no keys or database credentials in a
     # process that decodes files strangers sent.
     env = {key: os.environ[key] for key in _CHILD_ENV_KEYS if key in os.environ}
@@ -445,7 +457,7 @@ def render_in_child(
             )
             result = run({})
     except subprocess.TimeoutExpired as exc:
-        logger.error('Reducing a %s took more than %s s; child killed', kind, timeout)
+        logger.error('Reducing a %s took more than %s s; child killed', what, timeout)
         raise RenditionFailed('Reducing the file took too long.') from exc
     except OSError as exc:  # could not even start it
         logger.error('Could not start the preview child: %s', type(exc).__name__)
@@ -455,7 +467,7 @@ def render_in_child(
     started = stdout.startswith(STARTED_MARKER)
     if started:
         stdout = stdout[len(STARTED_MARKER) :]
-    reply = _parse_reply(stdout) if result.returncode == 0 else None
+    reply = _parse_reply(stdout, ok_is_valid) if result.returncode == 0 else None
     if reply is None:
         description = _describe_exit(result.returncode)
         if (result.returncode < 0 and -result.returncode in _BUDGET_SIGNALS) or (
@@ -463,7 +475,7 @@ def render_in_child(
         ):
             logger.warning(
                 'The child reducing a %s (%d bytes) ended with %s: over its budget (%d MB, %s CPU s)',
-                kind,
+                what,
                 len(data),
                 description,
                 memory_mb,
@@ -472,7 +484,7 @@ def render_in_child(
             raise RenditionUnavailable('The file needs more memory or time than is allowed.')
         logger.error(
             'The child reducing a %s (%d bytes) ended with %s and no usable answer',
-            kind,
+            what,
             len(data),
             description,
         )
@@ -480,18 +492,54 @@ def render_in_child(
 
     ok = reply.get('ok')
     if ok is not None:
-        try:
-            pages = [base64.b64decode(page, validate=True) for page in ok['pages']]
-        except ValueError as exc:  # invalid base64 (`binascii.Error` is one)
-            logger.error('The child reducing a %s sent undecodable data', kind)
-            raise RenditionFailed('Reducing the file failed.') from exc
-        if not pages or len(pages) > MAX_PREVIEW_PAGES:
-            raise RenditionFailed('Reducing the file failed.')
-        return pages, ok['total_pages']
+        return ok
     if reply['error'] == 'failed':
         logger.error('The preview child reported a failure: %s', str(reply.get('message'))[:200])
         raise RenditionFailed('Reducing the file failed.')
     raise RenditionUnavailable(str(reply.get('message', 'The file could not be read.')))
+
+
+def _is_pages_reply(ok: object) -> bool:
+    return (
+        isinstance(ok, dict)
+        and isinstance(ok.get('pages'), list)
+        and all(isinstance(page, str) for page in ok['pages'])
+        and isinstance(ok.get('total_pages'), int)
+    )
+
+
+def render_in_child(
+    data: bytes,
+    kind: str,
+    *,
+    memory_mb: int,
+    cpu_seconds: float,
+    timeout: float,
+    child_user: str = '',
+    command: list[str] | None = None,
+) -> tuple[list[bytes], int]:
+    """Run `rendition_render` in a child process under the budget (see the module docstring).
+    `command` replaces the child's command line (tests only)."""
+    ok = run_sandboxed(
+        data,
+        {'kind': kind, 'max_pages': MAX_PREVIEW_PAGES},
+        script=rendition_render.__file__,
+        what=kind,
+        ok_is_valid=_is_pages_reply,
+        memory_mb=memory_mb,
+        cpu_seconds=cpu_seconds,
+        timeout=timeout,
+        child_user=child_user,
+        command=command,
+    )
+    try:
+        pages = [base64.b64decode(page, validate=True) for page in ok['pages']]
+    except ValueError as exc:  # invalid base64 (`binascii.Error` is one)
+        logger.error('The child reducing a %s sent undecodable data', kind)
+        raise RenditionFailed('Reducing the file failed.') from exc
+    if not pages or len(pages) > MAX_PREVIEW_PAGES:
+        raise RenditionFailed('Reducing the file failed.')
+    return pages, ok['total_pages']
 
 
 # -- Deleting ------------------------------------------------------------------------------------

@@ -120,6 +120,19 @@ class FileTransferConfig(AppConfig):
         )
         register_job(
             JobSpec(
+                name='file_transfer.resume_album_photos',
+                func=jobs.resume_album_photos,
+                description=(
+                    'Makes the thumbnails and low-res copies of photo albums that were left '
+                    'behind: queues photos whose task was lost, got stuck or failed, and gives up '
+                    'on a photo after 3 attempts.'
+                ),
+                interval=timedelta(minutes=5),
+                lease=timedelta(minutes=10),
+            )
+        )
+        register_job(
+            JobSpec(
                 name='file_transfer.send_request_notices',
                 func=jobs.send_request_notices,
                 description=(

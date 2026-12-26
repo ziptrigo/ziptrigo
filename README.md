@@ -180,7 +180,7 @@ expiry, cleanup) and queued emails need the worker processes too, in separate te
 ```bash
 python manage.py run_scheduler    # apps.core.scheduler: the four file_transfer jobs
 python manage.py db_worker        # django_tasks_db: queued emails, deleting a transfer's objects
-python manage.py db_worker --queue-name receipts   # Receipts' AI/PDF work, its own queue
+python manage.py db_worker --queue-name receipts,photos   # AI/PDF work and photo albums
 ```
 
 ### Docker
@@ -191,7 +191,7 @@ docker compose up --build         # http://localhost:8000
 ```
 
 Brings up all five services: `web` (the site), `worker` (`db_worker`), `worker-receipts`
-(`db_worker --queue-name receipts`), `scheduler`
+(`db_worker --queue-name receipts,photos`), `scheduler`
 (`run_scheduler`, see [Queue and scheduler in CLAUDE.md](CLAUDE.md#queue-and-scheduler)) and `db`
 (this stack's own Postgres). The workers and `scheduler` wait for `web`'s healthcheck before starting,
 since only `web` applies migrations. `web`'s `DATABASE_URL` defaults to that `db` service; override
@@ -784,7 +784,7 @@ nginx on the VPS; the deployment itself lives in the `infra` repo (`apps/ziptrig
 - **Media files**: a host volume for now.
 - **Background jobs**: one container runs everything. `supervise.py` (the image's `CMD`) starts
   gunicorn, whose workers each run the scheduler as a thread, plus two `db_worker` queue workers
-  (`default` and `receipts`; see [Queue and scheduler in CLAUDE.md](CLAUDE.md#queue-and-scheduler)). Set
+  (`default`, and `receipts` with `photos`; see [Queue and scheduler in CLAUDE.md](CLAUDE.md#queue-and-scheduler)). Set
   `SCHEDULER_ENABLED=1` and leave `RUN_TASK_WORKER` at its default (`1`); without the scheduler
   flag, file transfer's metering, expiry and cleanup jobs never run (`supervise.py` logs a
   warning at start when `ENVIRONMENT=prod` and the flag is off).
