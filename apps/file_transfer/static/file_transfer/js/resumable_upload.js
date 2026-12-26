@@ -42,6 +42,11 @@
  * what the server read from the file's bytes), `beforeSubmit()` is a promise of whether the send
  * form may go, `onWaiting(true|false)` marks the time the form is held back, and the returned
  * `removeFiles(ids)` removes files as their bin buttons do.
+ *
+ * The edit page of a sent transfer (`transfer_edit.js`) draws the files itself, from the rest of what
+ * `onChange` says: `isNew` (chosen in this page load), `type` (the browser's), `sizeText`, `status`,
+ * `progress`, `error` and `action` (`retry` or `choose`, what the returned `retry(id)` will do; empty
+ * when there is nothing to do) and `removing` (its removal is on its way).
  */
 function getCookie(name) {
     const value = `; ${document.cookie}`;
@@ -86,9 +91,38 @@ function initFileTransferUpload(options) {
         options.onChange(Array.from(files.values(), function (f) {
             return {
                 id: f.serverId || f.key, name: f.name, size: f.size, uploaded: f.uploaded,
-                active: f.queued || f.running, isPhoto: !!f.isPhoto,
+                active: !!(f.queued || f.running), isPhoto: !!f.isPhoto,
+                isNew: f.key.indexOf('new-') === 0, type: f.file ? f.file.type : '',
+                sizeText: formatSize(f.size), status: statusText(f), progress: f.progress || 0,
+                error: f.uploaded ? '' : f.error || '', action: actionOf(f),
+                removing: !!f.removing,
             };
         }));
+    }
+
+    function statusText(entry) {
+        return entry.queued || entry.waiting ? 'Waiting'
+            : entry.resumable ? 'Paused' : (entry.error ? 'Failed' : (entry.progress || 0) + '%');
+    }
+
+    // What takes an unfinished file up again: with the `File` in memory, or once it is chosen again.
+    function actionOf(entry) {
+        if (entry.uploaded || entry.queued || entry.running) return '';
+        if (entry.error) return entry.action;
+        return entry.resumable ? 'choose' : '';
+    }
+
+    function retry(id) {
+        const entry = Array.from(files.values()).find(function (f) {
+            return f.key === id || f.serverId === id;
+        });
+        if (!entry) return;
+        if (actionOf(entry) === 'retry') {
+            enqueue(entry);
+            return;
+        }
+        const input = document.getElementById('file-input');
+        if (input) input.click();
     }
 
     function unfinishedCount() {
@@ -205,8 +239,7 @@ function initFileTransferUpload(options) {
         if (entry.uploaded) {
             statusSpan.innerHTML = '<i class="fa-solid fa-check text-green-600" title="Done"></i>';
         } else {
-            statusSpan.textContent = entry.queued || entry.waiting ? 'Waiting'
-                : entry.resumable ? 'Paused' : (entry.error ? 'Failed' : pct + '%');
+            statusSpan.textContent = statusText(entry);
         }
 
         const removeBtn = document.createElement('button');
@@ -240,14 +273,7 @@ function initFileTransferUpload(options) {
             pick.type = 'button';
             pick.className = 'underline font-medium';
             pick.textContent = entry.action === 'retry' ? 'Retry' : 'Choose the file';
-            pick.addEventListener('click', function () {
-                if (entry.action === 'retry') {
-                    enqueue(entry);
-                    return;
-                }
-                const input = document.getElementById('file-input');
-                if (input) input.click();
-            });
+            pick.addEventListener('click', function () { retry(entry.key); });
             message.appendChild(pick);
             li.appendChild(message);
         }
@@ -687,14 +713,26 @@ function initFileTransferUpload(options) {
     // Remove several files, one after the other, stopping at the first that fails. The whole run
     // is one removal the send form waits for.
     function removeFiles(ids) {
+        const leaving = Array.from(files.values()).filter(function (f) {
+            return ids.includes(f.key) || ids.includes(f.serverId);
+        });
+        leaving.forEach(function (f) { f.removing = true; });
         const job = (async function () {
-            for (const id of ids) {
-                if (!await removeOne(id)) return false;
+            try {
+                for (const id of ids) {
+                    if (!await removeOne(id)) return false;
+                }
+                return true;
+            } finally {
+                leaving.forEach(function (f) { f.removing = false; });
             }
-            return true;
         })();
         removals.add(job);
-        job.finally(function () { removals.delete(job); });
+        job.finally(function () {
+            removals.delete(job);
+            changed();
+        });
+        changed();
         return job;
     }
 
@@ -725,7 +763,10 @@ function initFileTransferUpload(options) {
 
     // Files still waiting are only known to this page: a reload would forget them.
     window.addEventListener('beforeunload', function (e) {
-        const active = Array.from(files.values()).some(function (f) { return f.queued || f.running; });
+        // A removal cut short would leave a file its owner believes is gone.
+        const active = Array.from(files.values()).some(function (f) {
+            return f.queued || f.running || f.removing;
+        });
         if (active && !submitted) e.preventDefault();
     });
 
@@ -791,5 +832,6 @@ function initFileTransferUpload(options) {
     return {
         handleFileSelection: handleFileSelection,
         removeFiles: removeFiles,
+        retry: retry,
     };
 }

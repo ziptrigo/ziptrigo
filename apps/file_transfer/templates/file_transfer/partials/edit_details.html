@@ -1,0 +1,30 @@
+{% load ft_ui %}{% comment %}The message of a transfer being edited, and the form for it and the title. A save answers this again, with the
+   new heading out of band: the page is never reloaded, as files may be uploading.{% endcomment %}
+<div id="edit-details" class="mb-6" x-data="{ writing: false, close() { $refs.form.reset(); $refs.msg.replaceChildren(); this.writing = false; $nextTick(() => $refs.edit.focus()); } }"
+     {% if saved %}x-init="$nextTick(() => $refs.edit.focus())"{% endif %}>
+    <div x-show="!writing">
+        {% if transfer.message %}<div class="ft-message max-w-2xl" data-transfer-message>{{ transfer.message|render_message }}</div>{% endif %}
+        <button type="button" x-ref="edit" data-edit-details @click="writing = true; $nextTick(() => $refs.title.focus())" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap{% if transfer.message %} mt-3{% endif %}"><i class="fas fa-pen mr-1.5" aria-hidden="true"></i>Edit title &amp; message</button>
+        {% if saved %}<p role="status" class="sr-only">Title and message saved.</p>{% endif %}
+    </div>
+    <form x-ref="form" x-show="writing" style="display: none" method="post" action="{% url 'file_transfer:edit-details' transfer.id %}"
+          hx-post="{% url 'file_transfer:edit-details' transfer.id %}" hx-target="#edit-details" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]"
+          @keydown.escape="if (!$event.isComposing) close()"
+          class="max-w-2xl space-y-4 bg-white dark:bg-gray-800 shadow-sm rounded-xl p-5 border border-gray-200 dark:border-gray-700">
+        {% csrf_token %}
+        <div>
+            <div id="edit-details-msg" x-ref="msg"></div>
+            <label for="edit-title-field" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Title (optional)</label>
+            <input type="text" id="edit-title-field" name="title" x-ref="title" maxlength="{% title_max_length %}" value="{{ transfer.title }}" autocomplete="off" class="mt-1 block w-full text-sm rounded-lg border px-3 py-2 border-gray-300 dark:bg-gray-700 dark:border-gray-600">
+        </div>
+        <div>
+            <label for="message-edit" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Message (optional)</label>
+            {% url 'file_transfer:message-preview' as preview_url %}{% include 'file_transfer/partials/message_field.html' with field=None raw_value=transfer.message uid='edit' bordered=True %}
+        </div>
+        <div class="flex justify-end gap-3">
+            <button type="button" @click="close()" class="btn px-4 py-2 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Cancel</button>
+            <button type="submit" class="btn px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap bg-brand-primary text-gray-900 hover:bg-sage-400 disabled:opacity-50">Save changes</button>
+        </div>
+    </form>
+</div>
+{% if saved %}<span hx-swap-oob="innerHTML:#edit-title">{{ heading }}</span>{% endif %}

@@ -1,9 +1,10 @@
 """File transfer's send page, photo albums (issue #491): the suggestion, the warning about files that
-aren't photos, ordering by keyboard, the cover, "Low res only", a reload keeping the choices, and
+aren't photos, ordering by keyboard, ticking several photos, the cover, "Low res only", a reload keeping the choices, and
 sending. Runs on the server of `receipts_server`, where file transfer's S3 is an in-memory fake and
 tasks run inline, so a photo's thumbnail exists as soon as its upload completes.
 """
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -44,6 +45,14 @@ def _expect_names(grid: Locator, names: list[str]) -> None:
     expect(grid.locator('img')).to_have_count(len(names))
     for index, name in enumerate(names):
         expect(grid.locator('li').nth(index).locator('img')).to_have_attribute('alt', name)
+
+
+def _set_cover(page: Page, name: str) -> None:
+    """With the photo's own button, which shows where the pointer is."""
+    tile = page.locator('#album-grid li').filter(has=page.get_by_alt_text(name, exact=True))
+    tile.hover()
+    tile.get_by_role('button', name=f'Set {name} as the cover').click()
+    expect(tile).to_have_class(re.compile('is-cover'))
 
 
 def test_an_album_is_suggested_arranged_and_sent(
@@ -99,9 +108,23 @@ def test_an_album_is_suggested_arranged_and_sent(
     expect(handle).to_be_focused()
     expect(page.locator('#album-status')).to_contain_text('The order is now manual.')
 
-    star = page.get_by_role('button', name='Use c.jpg as the cover')
-    star.click()
-    expect(star).to_have_attribute('aria-pressed', 'true')
+    # The cover is the first photo until one is chosen, here in the dialog with its previews.
+    block = page.locator('#album-cover-block')
+    expect(block).to_contain_text("It's the first photo until you choose one.")
+    page.get_by_label('Title (optional)').fill('Lisbon')
+    expect(page.locator('#album-cover-title')).to_have_text('Lisbon')
+    block.get_by_role('button', name='Change cover').click()
+    dialog = page.get_by_role('dialog', name='Choose the cover')
+    expect(dialog.get_by_role('button', name='b.jpg')).to_have_attribute('aria-pressed', 'true')
+    dialog.get_by_role('button', name='c.jpg').click()
+    expect(dialog.get_by_text('Lisbon').first).to_be_visible()
+    for preview in ('#cover-page-image', '#cover-email-image'):
+        expect(page.locator(preview)).not_to_have_js_property('naturalWidth', 0)
+    dialog.get_by_role('button', name='Use as cover').click()
+    expect(dialog).to_be_hidden()
+    cover = grid.locator('li.is-cover img')
+    expect(cover).to_have_attribute('alt', 'c.jpg')
+    expect(page.locator('#album-cover-auto')).to_be_hidden()
     max_downloads = page.get_by_label('Max downloads')
     expect(max_downloads).to_be_disabled()
 
@@ -111,7 +134,7 @@ def test_an_album_is_suggested_arranged_and_sent(
     expect(box).to_be_checked()
     _expect_names(grid, ['b.jpg', 'a.jpg', 'c.jpg'])
     expect(manual).to_have_attribute('aria-pressed', 'true')
-    expect(star).to_have_attribute('aria-pressed', 'true')
+    expect(cover).to_have_attribute('alt', 'c.jpg')
     expect(page.get_by_role('radio', name='Low res only')).to_be_checked()
     expect(max_downloads).to_be_disabled()
 
@@ -198,7 +221,7 @@ def test_a_failed_quality_save_holds_the_send_until_chosen_again(
     expect(page.locator('#send-label')).to_have_text('Send album')
 
     # Another choice saving doesn't clear it, and pressing Send later is still refused.
-    page.get_by_role('button', name='Use c.jpg as the cover').click()
+    _set_cover(page, 'c.jpg')
     page.wait_for_load_state('networkidle')
     _send(page)
     _not_sent(page)
@@ -220,7 +243,7 @@ def test_another_failed_choice_keeps_its_message_and_does_not_hold_the_send(
     page.get_by_role('button', name='File name').click()
     error = page.locator('#album-error')
     expect(error).to_contain_text("The order wasn't saved.")
-    page.get_by_role('button', name='Use c.jpg as the cover').click()
+    _set_cover(page, 'c.jpg')
     page.wait_for_load_state('networkidle')
     expect(error).to_contain_text("The order wasn't saved.")
     _send(page)
@@ -287,6 +310,31 @@ def test_an_order_chosen_right_after_an_arrow_key_wins(
     _expect_names(grid, ['a.jpg', 'b.jpg', 'c.jpg'])
 
 
+def test_several_photos_are_moved_and_removed_together(
+    page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
+):
+    grid = _album(page, receipts_server, tmp_path)
+    bar = page.get_by_role('region', name='Selected photos')
+    expect(bar).to_be_hidden()
+    page.get_by_role('checkbox', name='Select b.jpg').check()
+    page.get_by_role('checkbox', name='Select c.jpg').check()
+    expect(bar).to_contain_text('2 selected')
+    expect(bar.get_by_role('button', name='Set as cover')).to_be_hidden()
+    bar.get_by_role('button', name='To start').click()
+    _expect_names(grid, ['b.jpg', 'c.jpg', 'a.jpg'])
+    expect(bar).to_be_hidden()
+
+    page.get_by_role('checkbox', name='Select b.jpg').check()
+    page.get_by_role('checkbox', name='Select c.jpg').check()
+    bar.get_by_role('button', name='Remove').click()
+    dialog = page.locator('#remove-dialog')
+    expect(dialog).to_contain_text('Remove 2 photos')
+    expect(dialog).to_contain_text('the first photo becomes the cover')
+    dialog.get_by_role('button', name='Remove').click()
+    _expect_names(grid, ['a.jpg'])
+    expect(page.locator('#file-list li')).to_have_count(1)
+
+
 def test_removing_the_other_files_is_waited_for(
     page: Page, receipts_server: ReceiptsServer, albums_on, tmp_path
 ):
@@ -330,12 +378,12 @@ def test_nothing_can_be_removed_while_the_send_is_on_its_way(
     _send(page)
     page.wait_for_timeout(300)
     page.locator('#file-list-box summary').click()
-    page.get_by_role('button', name='Remove b.jpg').click()
+    page.locator('#file-list').get_by_role('button', name='Remove b.jpg').click()
     expect(page.locator('#upload-error')).to_contain_text('already being sent')
     expect(page.locator('#file-list li')).to_have_count(3)
 
     # A refused send leaves the files removable again.
     held[0].fulfill(status=422, content_type='text/html', body='<p>Refused.</p>')
     expect(page.locator('#send-errors')).to_contain_text('Refused.')
-    page.get_by_role('button', name='Remove b.jpg').click()
+    page.locator('#file-list').get_by_role('button', name='Remove b.jpg').click()
     expect(page.locator('#file-list li')).to_have_count(2)

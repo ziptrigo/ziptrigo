@@ -1,10 +1,10 @@
 from .album import (
+    album_copy,
     album_cover,
     album_order,
     album_quality,
     album_sort,
     album_state,
-    album_thumbnail,
     album_toggle,
 )
 from .dashboard import (
@@ -37,12 +37,12 @@ from .uploads import add_file, complete_file, part_urls, remove_file, rename_fil
 __all__ = [
     'anon_message_preview',
     'add_file',
+    'album_copy',
     'album_cover',
     'album_order',
     'album_quality',
     'album_sort',
     'album_state',
-    'album_thumbnail',
     'album_toggle',
     'add_recipients',
     'complete_file',

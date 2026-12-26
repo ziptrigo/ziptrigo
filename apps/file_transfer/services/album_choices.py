@@ -3,8 +3,8 @@ about an album.
 
 The order, the cover and what recipients can download are saved on the draft as each is chosen, so
 a reload keeps them. Every write is made under the transfer's row lock (`album`'s lock order), on a
-ticked draft only, while albums are switched on. The photos, their order and the cover are fixed
-once it is sent.
+ticked draft only, while albums are switched on. After it is sent, the order and the cover are
+changed through `editing`, which applies the same `apply_*` functions.
 
 `ordered_photos` is the one place an album's order is decided. Choosing Manual writes the order
 shown at that moment into `AlbumPhoto.position`, which a later upload joins at the end.
@@ -58,13 +58,15 @@ class Tile:
 
 
 @dataclass(frozen=True, slots=True)
-class DraftAlbum:
-    """A draft's album: the choices made, and its photos in order."""
+class ArrangedAlbum:
+    """An album as its sender arranges it: the choices made, and its photos in order. `cover` is the
+    photo shown as the cover, `cover_chosen` whether the sender picked it."""
 
     album: bool
     quality: str
     sort: str
     cover: UUID | None
+    cover_chosen: bool
     photos: list[Tile]
     location_count: int
 
@@ -161,32 +163,44 @@ def _place(photos: Iterable[AlbumPhoto]) -> None:
 
 def set_sort(transfer: Transfer, sort: str) -> None:
     """Choose the order. Manual keeps the order shown at this moment."""
+    with _ticked_draft(transfer) as locked:
+        apply_sort(locked, sort)
+
+
+def apply_sort(locked: Transfer, sort: str) -> None:
     if sort not in AlbumSort.values:
         raise ValidationError('Choose an order.')
-    with _ticked_draft(transfer) as locked:
-        if sort == AlbumSort.MANUAL and locked.album_sort != AlbumSort.MANUAL:
-            _place(ordered_photos(locked))
-        Transfer.objects.filter(pk=locked.pk).update(album_sort=sort)
+    if sort == AlbumSort.MANUAL and locked.album_sort != AlbumSort.MANUAL:
+        _place(ordered_photos(locked))
+    Transfer.objects.filter(pk=locked.pk).update(album_sort=sort)
 
 
 def set_order(transfer: Transfer, file_ids: list[UUID]) -> None:
     """Put the photos in the order of `file_ids` and make the order Manual. An id that is no photo
     of the album is ignored; photos left out keep their order, after the listed ones."""
     with _ticked_draft(transfer) as locked:
-        photos = ordered_photos(locked)
-        by_file = {photo.file_id: photo for photo in photos}
-        listed = [by_file.pop(file_id) for file_id in file_ids if file_id in by_file]
-        _place(listed + [photo for photo in photos if photo.file_id in by_file])
-        Transfer.objects.filter(pk=locked.pk).update(album_sort=AlbumSort.MANUAL)
+        apply_order(locked, file_ids)
+
+
+def apply_order(locked: Transfer, file_ids: list[UUID]) -> None:
+    photos = ordered_photos(locked)
+    by_file = {photo.file_id: photo for photo in photos}
+    listed = [by_file.pop(file_id) for file_id in file_ids if file_id in by_file]
+    _place(listed + [photo for photo in photos if photo.file_id in by_file])
+    Transfer.objects.filter(pk=locked.pk).update(album_sort=AlbumSort.MANUAL)
 
 
 def set_cover(transfer: Transfer, file_id: UUID | None) -> None:
     """Choose the cover: a photo of this album, or `None` for the first one."""
     with _ticked_draft(transfer) as locked:
-        photos = AlbumPhoto.objects.filter(file__transfer=locked)
-        if file_id is not None and not photos.filter(file_id=file_id).exists():
-            raise ValidationError(NOT_A_PHOTO_MESSAGE)
-        Transfer.objects.filter(pk=locked.pk).update(cover_file_id=file_id)
+        apply_cover(locked, file_id)
+
+
+def apply_cover(locked: Transfer, file_id: UUID | None) -> None:
+    photos = AlbumPhoto.objects.filter(file__transfer=locked)
+    if file_id is not None and not photos.filter(file_id=file_id).exists():
+        raise ValidationError(NOT_A_PHOTO_MESSAGE)
+    Transfer.objects.filter(pk=locked.pk).update(cover_file_id=file_id)
 
 
 def set_quality(transfer: Transfer, quality: str) -> None:
@@ -212,8 +226,8 @@ def tile_state(photo: AlbumPhoto) -> str:
     return 'none'
 
 
-def draft_album(transfer: Transfer) -> DraftAlbum:
-    """A draft as the send page shows it. A photo with no row yet (the box is not ticked, or its
+def arranged_album(transfer: Transfer) -> ArrangedAlbum:
+    """The album as the send page and the edit page show it. A photo with no row yet (the box is not ticked, or its
     upload has just completed) is listed last, as preparing."""
     files = list(transfer.files.filter(uploaded=True).order_by('created_at', 'id'))
     photos = ordered_photos(transfer)
@@ -225,11 +239,12 @@ def draft_album(transfer: Transfer) -> DraftAlbum:
         if album.is_photo(file) and file.pk not in listed
     ]
     cover = cover_photo(transfer, photos)
-    return DraftAlbum(
+    return ArrangedAlbum(
         album=transfer.is_album,
         quality=transfer.album_quality,
         sort=transfer.album_sort,
         cover=cover.file_id if cover else (tiles[0].file_id if tiles else None),
+        cover_chosen=transfer.cover_file_id is not None,
         photos=tiles,
         location_count=sum(
             photo.status == AlbumPhotoStatus.READY and photo.has_location for photo in photos

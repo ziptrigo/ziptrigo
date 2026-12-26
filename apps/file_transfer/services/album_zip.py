@@ -178,6 +178,18 @@ def _start(found: AlbumZip, now: datetime) -> None:
         enqueue_after_commit(build_album_zip, str(found.pk), key)
 
 
+def forget_with_file(
+    locked: Transfer, file_id: object, *, storage: S3Storage | None = None
+) -> None:
+    """Remove every zip that holds this photo, which is being removed from the album: also one just
+    asked for, since its photo is no longer to be had. A build still running finds its row gone and
+    deletes what it wrote. The caller holds the transfer's row lock."""
+    for found in AlbumZip.objects.filter(transfer=locked):
+        if str(file_id) in found.file_ids:
+            found.delete()
+            transaction.on_commit(lambda key=found.key: _delete_object(key, storage=storage))
+
+
 # -- Building --------------------------------------------------------------------------------------
 
 

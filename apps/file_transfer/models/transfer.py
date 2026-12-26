@@ -615,15 +615,17 @@ class Transfer(models.Model):
         its own to name it by, so its label is its title ("Untitled request" without one), as
         its owner-only emails always named it.
 
-        Deliberately `self.files.first()` rather than `self.files.order_by(...).first()`:
-        `TransferFile.Meta.ordering` already sorts by `('created_at', 'id')`, and an explicit
-        `.order_by()` call would clone the queryset, bypassing any `prefetch_related('files')`
-        cache the caller set up (e.g. the dashboard list, `apps.file_transfer.views.dashboard`)
-        and re-querying per transfer.
+        A file still uploading only names it when there is no other: recipients can't have it.
+
+        Deliberately `self.files.all()`, picked from in Python: `TransferFile.Meta.ordering` already
+        sorts by `('created_at', 'id')`, and `.filter()` or `.order_by()` would clone the queryset,
+        bypassing any `prefetch_related('files')` cache the caller set up (e.g. the dashboard list,
+        `apps.file_transfer.views.dashboard`) and re-querying per transfer.
         """
         if self.is_request:
             return self.title or 'Untitled request'
-        first = self.files.first()
+        files = list(self.files.all())
+        first = next((file for file in files if file.uploaded), files[0] if files else None)
         return first.name if first else 'Untitled transfer'
 
     @property

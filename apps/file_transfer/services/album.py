@@ -11,8 +11,9 @@ the decoding, in the sandboxed child `renditions.run_sandboxed` starts; ordinary
 **When they are made.** A row is added, and its build queued, when a photo's upload completes on an
 album draft (`photo_uploaded`) and when the box is ticked (`set_album`). Unticking stops the waiting
 ones (a build refuses a transfer that is not an album) and keeps what is made; sending without the
-box deletes it (`drop_album`). **The send fixes the photos** (`add_for_sending`): under the lock it
-holds, the files it counts in `size_bytes` get their rows, and no row is added afterwards.
+box deletes it (`drop_album`). **The send counts the photos** (`add_for_sending`): under the lock it
+holds, the files it counts in `size_bytes` get their rows. Afterwards only `services.editing` adds
+rows (`add_to_sent`), under the same lock and together with `size_bytes`.
 
 **The queue.** `build_album_photo` is on the `photos` queue at priority `PRIORITY` (below 0): the
 `receipts` queue's worker serves both, so a receipt, a W-9 or an image shrink waiting there always
@@ -237,14 +238,8 @@ def delete_copies(
 
 
 def _waiting_for_rows() -> Q:
-    """Uploaded photos of a draft that have no row: a filter on `TransferFile`. A sent transfer has
-    none to add: `add_for_sending` fixed its photos."""
-    return Q(
-        uploaded=True,
-        photo_type__in=PHOTO_TYPES,
-        album_photo__isnull=True,
-        transfer__status=TransferStatus.DRAFT,
-    )
+    """Uploaded photos that have no row: a filter on `TransferFile`."""
+    return Q(uploaded=True, photo_type__in=PHOTO_TYPES, album_photo__isnull=True)
 
 
 def _add_rows(transfer: Transfer, only: Q | None = None) -> None:
@@ -278,6 +273,20 @@ def _queue(photos: QuerySet, now: datetime) -> None:
     AlbumPhoto.objects.filter(pk__in=[pk for pk, _ in queued]).update(queued_at=now)
     for _, file_id in queued:
         enqueue_after_commit(build_album_photo, str(file_id))
+
+
+def add_to_sent(locked: Transfer) -> None:
+    """A sent album whose files changed: a row, queued, for each of its photos that lacks one. The
+    caller holds the row lock and sets `size_bytes` in the same transaction."""
+    if not locked.is_album:
+        return
+    _add_rows(locked)
+    _queue(
+        AlbumPhoto.objects.filter(
+            file__transfer=locked, status=AlbumPhotoStatus.PENDING, queued_at__isnull=True
+        ),
+        timezone.now(),
+    )
 
 
 def add_for_sending(locked: Transfer, files: list[TransferFile]) -> None:
@@ -627,6 +636,8 @@ def resume(*, now: datetime | None = None, storage: S3Storage | None = None) -> 
     due = _due(now) & ~Q(file_id__in=_files_waiting_in_queue())
     missing = TransferFile.objects.filter(
         _waiting_for_rows(),
+        # A draft's only: a sent album gets its rows with its files (`add_to_sent`).
+        transfer__status=TransferStatus.DRAFT,
         transfer__is_album=True,
         transfer__files_deleted_at__isnull=True,
     )
@@ -652,7 +663,8 @@ def _resume_transfer(transfer_id: object, due: Q, now: datetime, storage: S3Stor
         transfer = lock_transfer(transfer_id)
         if transfer is None or not makes_copies(transfer):
             return
-        _add_rows(transfer)
+        if transfer.status == TransferStatus.DRAFT:
+            _add_rows(transfer)
         rows = AlbumPhoto.objects.filter(due, file__transfer=transfer)
         spent = rows.filter(attempts__gte=MAX_ATTEMPTS)
         for file_id in list(spent.values_list('file_id', flat=True)):

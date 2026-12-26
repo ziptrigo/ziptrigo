@@ -14,8 +14,8 @@ from PIL import Image
 
 from .. import services
 from ..models import DownloadEvent, PreviewStatus, Transfer, TransferFile, TransferStatus
+from ..services import file_removal, preview, rendition_render, renditions, request_upload
 from ..services import password as password_service
-from ..services import preview, rendition_render, renditions, request_upload
 from ..services import requests as requests_service
 from ..services import uploads as uploads_service
 from ..services.lifecycle import delete_transfer_files, end_transfer
@@ -833,7 +833,7 @@ class TestDeletion:
         )
         file = _build(TransferFile.objects.get(pk=file.pk), fake_storage)
 
-        request_upload._remove(transfer, file, fake_storage, uploader=True)
+        file_removal.remove(transfer, file, storage=fake_storage)
 
         assert _previews(fake_storage) == []
 

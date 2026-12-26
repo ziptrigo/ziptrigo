@@ -11,7 +11,7 @@ from django.utils import timezone
 from ..models import AbuseReportReason, AbuseReportStatus, TransferStatus, ZipStatus
 from ..services.reports import create_report
 from ..services.takedown import take_down_transfer
-from ..services.zip import zip_key
+from ..services.zip import new_zip_key
 
 pytestmark = [pytest.mark.django_db, pytest.mark.unit]
 
@@ -41,7 +41,7 @@ def test_take_down_transfer_deletes_s3_objects_including_zip(
     draft_transfer, uploaded_file, admin_user, fake_storage
 ):
     _active(draft_transfer)
-    key = zip_key(draft_transfer.id)
+    key = new_zip_key(draft_transfer.id)
     fake_storage.objects[key] = b'zip bytes'
     draft_transfer.zip_status = ZipStatus.READY
     draft_transfer.zip_key = key

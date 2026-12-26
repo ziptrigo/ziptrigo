@@ -792,7 +792,8 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     'FT_ANON_CONFIRM_CODE_IP': (20, 10 * 60),
     'FT_ANON_CONFIRM_LINK_IP': (30, 10 * 60),
     # -- file_transfer: logged-in sending --
-    # Generous: a real multi-file upload legitimately calls this often in a short span.
+    # Generous: a real multi-file upload legitimately calls this often in a short span. Adding
+    # files to a transfer already sent (`views.edit`) spends it too.
     'FT_UPLOAD_USER': (120, 60),
     # Emails sent from an *existing* transfer, web dashboard and `/api/ft/` sharing one budget:
     # "Resend" to one recipient and "Add recipients". Both email the sender's free-text message,
@@ -804,7 +805,8 @@ RATELIMIT_RULES: dict[str, tuple[int, int]] = {
     # handful of addresses per transfer. How many go to *one* address is bounded separately, by
     # the resend cooldown (`services.actions.RESEND_COOLDOWN`).
     'FT_RECIPIENT_EMAIL_USER': (30, 60 * 60),
-    # -- file_transfer: a draft's photo album (issue #491), all per user --
+    # -- file_transfer: arranging a photo album (issue #491), a draft's or a sent one's, all per
+    # user --
     # Ticking and unticking the box. Strict: unticking and ticking again gives the photos whose
     # copies failed a new set of builds, and nobody changes their mind more often than this.
     'FT_ALBUM_TOGGLE_USER': (12, 10 * 60),

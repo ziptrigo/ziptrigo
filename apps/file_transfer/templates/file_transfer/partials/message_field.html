@@ -1,12 +1,12 @@
 {% load ft_ui markdown_field %}{% comment %}The Markdown message box with a Write / Preview switch (issue #356; the switch is core's `{% markdown_field %}`, issue #436).
    Needs `preview_url` (where the text is posted to be rendered: `file_transfer:message-preview`, or `anon-message-preview`
    for the anonymous send page) and either `field` (a bound form field, rendered with its own widget) or `raw_value` + `uid`
-   (a plain textarea named `message`, for a form the page builds by hand). `hint` is an optional extra line. The component is
+   (a plain textarea named `message`, for a form the page builds by hand). `hint` is an optional extra line; `bordered` draws the plain textarea's border. The component is
    core's `markdownField` (core/js/markdown_field.js, which the page must load as a classic script); its `hx-params` keeps
    every other field of the form out of the preview request. Without JavaScript the switch stays hidden and the textarea works.{% endcomment %}
 {% markdown_field preview_url=preview_url param='message' view_label='Message view' preview_label='Message preview' %}
         {% if field %}{{ field }}{% else %}<textarea name="message" id="message-{{ uid }}" rows="3" maxlength="{% message_max_length %}"
-                  class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600">{{ raw_value }}</textarea>{% endif %}
+                  class="mt-1 block w-full text-sm rounded-lg{% if bordered %} border px-3 py-2{% endif %} border-gray-300 dark:bg-gray-700 dark:border-gray-600">{{ raw_value }}</textarea>{% endif %}
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
             Markdown: <code>**bold**</code>, <code>*italic*</code>, <code>[links](https://...)</code>, <code>- lists</code>, <code>`code`</code> and <code>&gt; quotes</code>.{% if hint %} {{ hint }}{% endif %}
         </p>

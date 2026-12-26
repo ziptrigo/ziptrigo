@@ -72,7 +72,7 @@ APPS: tuple[WebApp, ...] = (
             ),
             Feature(
                 title='Your link, your rules',
-                text='Set an expiry date, a download limit or a password. Disable, re-enable or delete it at any time.',
+                text='Set an expiry date, a download limit or a password. Add or remove files after sending, or delete it all at any time.',
             ),
             Feature(
                 title='Previews before downloading',
@@ -84,7 +84,7 @@ APPS: tuple[WebApp, ...] = (
             ),
             Feature(
                 title='Photo albums',
-                text='Send photos as an album: recipients browse them full screen, pick the ones they want and download them in low or high res.',
+                text='Send photos as an album: recipients browse them full screen, pick the ones they want and download them in low or high res. Choose the cover and the order, before or after sending.',
             ),
             Feature(
                 title='A log of every download',

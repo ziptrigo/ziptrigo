@@ -198,8 +198,9 @@ def record_download(
         locked_transfer = Transfer.objects.select_for_update().get(pk=transfer.pk)
         if not is_available(locked_transfer):
             raise ValidationError('This transfer is no longer available.')
-        if file is not None and file.transfer_id != locked_transfer.id:
-            raise ValidationError('File does not belong to this transfer.')
+        # Asked again under the lock: its owner may have removed it since the page was opened.
+        if file is not None and not locked_transfer.files.filter(pk=file.pk).exists():
+            raise ValidationError('This file is not part of this transfer.')
         if not album_choices.allows_originals(locked_transfer):
             raise ValidationError(album_zip.NO_ORIGINALS_MESSAGE)
         if photos_zip is not None:

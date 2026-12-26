@@ -2,7 +2,7 @@ from django.urls import path
 
 from . import views
 from .views import anonymous as anon_views
-from .views import request_owner
+from .views import edit, request_owner
 
 app_name = 'file_transfer'
 
@@ -47,8 +47,15 @@ urlpatterns = [
     path('send/<uuid:draft_id>/album/quality/', views.album_quality, name='send-album-quality'),
     path(
         'send/<uuid:draft_id>/album/thumb/<uuid:file_id>/',
-        views.album_thumbnail,
+        views.album_copy,
+        {'size': 'thumb'},
         name='send-album-thumb',
+    ),
+    path(
+        'send/<uuid:draft_id>/album/low/<uuid:file_id>/',
+        views.album_copy,
+        {'size': 'low'},
+        name='send-album-low',
     ),
     # The Markdown message's live preview (issue #356).
     path('message/preview/', views.message_preview, name='message-preview'),
@@ -66,6 +73,62 @@ urlpatterns = [
         views.resend_recipient,
         name='resend-recipient',
     ),
+    # Changing a sent transfer: its files, title and message, and an album's order and cover.
+    path('<uuid:transfer_id>/edit/', edit.edit_page, name='edit'),
+    path('<uuid:transfer_id>/edit/details/', edit.edit_details, name='edit-details'),
+    path('<uuid:transfer_id>/edit/files/', edit.edit_add_file, name='edit-add-file'),
+    path(
+        '<uuid:transfer_id>/edit/files/<uuid:file_id>/parts/',
+        edit.edit_part_urls,
+        name='edit-part-urls',
+    ),
+    path(
+        '<uuid:transfer_id>/edit/files/<uuid:file_id>/complete/',
+        edit.edit_complete_file,
+        name='edit-complete-file',
+    ),
+    path(
+        '<uuid:transfer_id>/edit/files/<uuid:file_id>/resume/',
+        edit.edit_resume_file,
+        name='edit-resume-file',
+    ),
+    path(
+        '<uuid:transfer_id>/edit/files/<uuid:file_id>/remove/',
+        edit.edit_remove_file,
+        name='edit-remove-file',
+    ),
+    path('<uuid:draft_id>/edit/album/', views.album_state, {'sent': True}, name='edit-album'),
+    path(
+        '<uuid:draft_id>/edit/album/sort/',
+        views.album_sort,
+        {'sent': True},
+        name='edit-album-sort',
+    ),
+    path(
+        '<uuid:draft_id>/edit/album/order/',
+        views.album_order,
+        {'sent': True},
+        name='edit-album-order',
+    ),
+    path(
+        '<uuid:draft_id>/edit/album/cover/',
+        views.album_cover,
+        {'sent': True},
+        name='edit-album-cover',
+    ),
+    path(
+        '<uuid:draft_id>/edit/album/thumb/<uuid:file_id>/',
+        views.album_copy,
+        {'size': 'thumb', 'sent': True},
+        name='edit-album-thumb',
+    ),
+    path(
+        '<uuid:draft_id>/edit/album/low/<uuid:file_id>/',
+        views.album_copy,
+        {'size': 'low', 'sent': True},
+        name='edit-album-low',
+    ),
+    path('<uuid:transfer_id>/email-again/', edit.email_again, name='email-again'),
     # File requests (issue #306), the owner's side: create one, the "created" page, and the
     # dashboard row's own actions (disable, re-enable and delete now are the transfer actions
     # above, which answer a request's row too).

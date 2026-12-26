@@ -43,6 +43,13 @@ def gb_input(num_bytes: int | None) -> str:
 
 
 @register.filter
+def uploaded_count(transfer: Transfer) -> int:
+    """How many files a transfer has, without the uploads that aren't finished (from the prefetched
+    files, so a list adds no query)."""
+    return sum(file.uploaded for file in transfer.files.all())
+
+
+@register.filter
 def album_summary(transfer: Transfer) -> album_choices.AlbumSummary | None:
     """What a sent photo album holds (issue #491); `None` for any other transfer."""
     return album_choices.summary(transfer)

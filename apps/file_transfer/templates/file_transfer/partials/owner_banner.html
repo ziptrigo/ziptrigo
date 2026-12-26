@@ -1,8 +1,32 @@
-{% comment %}What a sender sees above their recipients' page (issue #437), a download or an album.{% endcomment %}
+{% comment %}What a sender sees above their recipients' page (issue #437), a download or an album: how to change it and,
+   while some recipients haven't been emailed about files added since, how to tell them.{% endcomment %}
 {% if owner_viewing %}
-<div role="status" id="owner-banner" data-owner-banner class="text-sm rounded-lg px-3 py-2 mb-4 bg-sage-50 text-sage-800 border border-sage-200 dark:bg-sage-900/40 dark:text-sage-100 dark:border-sage-700">
-    <p><i class="fas fa-eye mr-1.5" aria-hidden="true"></i>This is the page your recipients see. Downloads you make here aren't counted and nobody is notified.</p>
-    {% if owner_has_password %}<p class="mt-1">Recipients are asked for the password first; you aren't.</p>{% endif %}
-    <p class="mt-1"><a href="{% url 'file_transfer:dashboard' %}" class="underline hover:text-sage-900 dark:hover:text-white">Back to your transfers</a></p>
+<div role="status" id="owner-banner" data-owner-banner class="text-sm rounded-lg px-3 py-2 mb-4 bg-sage-50 text-sage-800 border border-sage-200 dark:bg-sage-900/40 dark:text-sage-100 dark:border-sage-700 flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div class="min-w-0 flex-1">
+        <p><i class="fas fa-eye mr-1.5" aria-hidden="true"></i>This is the page your recipients see. Downloads you make here aren't counted and nobody is notified.</p>
+        {% if owner_has_password %}<p class="mt-1">Recipients are asked for the password first; you aren't.</p>{% endif %}
+        <p class="mt-1"><a href="{% url 'file_transfer:dashboard' %}" class="underline hover:text-sage-900 dark:hover:text-white">Back to your transfers</a></p>
+    </div>
+    <a href="{% url 'file_transfer:edit' transfer.id %}" data-edit-transfer
+       class="btn self-start sm:self-auto px-3 py-1.5 rounded-lg text-sm whitespace-nowrap border border-sage-300 text-sage-800 bg-white hover:bg-sage-50 dark:bg-gray-800 dark:text-sage-100 dark:border-sage-600 dark:hover:bg-gray-700"><i class="fas fa-pen mr-1.5" aria-hidden="true"></i>{% if transfer.is_album %}Edit album{% else %}Edit files{% endif %}</a>
 </div>
+{% if unannounced %}
+<div data-unannounced data-key="zt-told-{{ transfer.id }}" data-latest="{{ unannounced.latest.isoformat }}"
+     x-data="{
+         shown: true,
+         init() { try { this.shown = localStorage.getItem($root.dataset.key) !== $root.dataset.latest; } catch (e) { /* no storage */ } },
+         dismiss() {
+             this.shown = false;
+             try { localStorage.setItem($root.dataset.key, $root.dataset.latest); } catch (e) { /* no storage */ }
+         },
+     }" x-show="shown"
+     class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center text-sm">
+    <p class="flex-1"><span class="font-medium">You added {{ unannounced.count }} {{ unannounced.noun }}{{ unannounced.count|pluralize }}.</span> {{ unannounced.recipients }} recipient{{ unannounced.recipients|pluralize }} {{ unannounced.recipients|pluralize:"hasn't,haven't" }} been emailed about it.</p>
+    <form method="post" action="{% url 'file_transfer:email-again' transfer.id %}" class="flex gap-2">
+        {% csrf_token %}
+        <button type="button" @click="dismiss()" class="btn px-3 py-1.5 rounded-lg text-sm hover:underline">Dismiss</button>
+        <button type="submit" class="btn px-3 py-1.5 rounded-lg text-sm whitespace-nowrap bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Email them again</button>
+    </form>
+</div>
+{% endif %}
 {% endif %}

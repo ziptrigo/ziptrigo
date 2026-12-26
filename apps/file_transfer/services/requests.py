@@ -28,7 +28,7 @@ from decimal import Decimal
 from botocore.exceptions import ClientError
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.template.defaultfilters import filesizeformat
 from django.urls import reverse
 from django.utils import timezone
@@ -47,7 +47,6 @@ from ..models import (
     TransferKind,
     TransferStatus,
     UploadAudience,
-    ZipStatus,
 )
 from . import limits
 from .actions import ChargeEmails, _require_actionable, _require_not_held, charge_recipient_emails
@@ -58,6 +57,8 @@ from .password import hash_password
 from .request_invites import normalize_invite_emails, queue_invite_emails
 from .send import MIN_BALANCE_TO_SEND
 from .storage import S3Storage, get_storage
+from .uploads import refresh_size
+from .zip import invalidate_zip
 
 logger = logging.getLogger(__name__)
 
@@ -556,38 +557,6 @@ def owner_mark_done(transfer: Transfer, owner: User) -> bool:
 # -- Files ---------------------------------------------------------------------------------------
 
 
-def refresh_size(transfer: Transfer) -> int:
-    """Keep `size_bytes` equal to the sum of the request's *uploaded* files (metering bills it)."""
-    size = transfer.files.filter(uploaded=True).aggregate(total=Sum('size'))['total'] or 0
-    Transfer.objects.filter(pk=transfer.pk).update(size_bytes=size)
-    transfer.size_bytes = size
-    return size
-
-
-def invalidate_zip(transfer: Transfer, *, storage: S3Storage | None = None) -> None:
-    """Forget the "download all" zip: the request's files changed, so the next request for it
-    builds a new one (and the old object is deleted once the surrounding transaction commits). A
-    zip still being built is left alone."""
-    stale = Transfer.objects.filter(
-        pk=transfer.pk, zip_status__in=[ZipStatus.READY, ZipStatus.FAILED]
-    )
-    key = stale.filter(zip_status=ZipStatus.READY).values_list('zip_key', flat=True).first()
-    if not stale.update(zip_status=ZipStatus.NONE, zip_key=''):
-        return
-    if transfer.zip_status != ZipStatus.BUILDING:
-        transfer.zip_status = ZipStatus.NONE
-        transfer.zip_key = ''
-    if key:
-
-        def _delete() -> None:
-            try:
-                (storage or get_storage()).delete_object(key)
-            except Exception:
-                logger.exception('Could not delete the stale zip %s', key)
-
-        transaction.on_commit(_delete)
-
-
 #: An unfinished request upload older than this is deleted whatever it has uploaded so far.
 ABANDONED_UPLOAD_AGE = timedelta(hours=24)
 
@@ -611,20 +580,27 @@ def _has_parts(file: TransferFile, storage: S3Storage) -> bool:
         raise
 
 
+#: A draft's uploads, and those of an anonymous send that isn't confirmed.
+_UNSENT_STATUSES = (TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION)
+
+
 def cleanup_abandoned_files(*, storage: S3Storage | None = None) -> int:
-    """Delete the abandoned unfinished uploads (`uploaded=False`) of requests, aborting their
-    multipart uploads: those older than `ABANDONED_UPLOAD_AGE`, and those older than
-    `ABANDONED_EMPTY_UPLOAD_AGE` that have no part in S3 yet. They count toward a request's limits
-    (every uploader's files, finished or not), so without this a browser closed mid-upload, or a
-    caller who only registered files, would use up the request's capacity. An upload whose parts
-    cannot be listed (an S3 error) is left for the next run. Returns how many were deleted."""
+    """Delete the abandoned unfinished uploads (`uploaded=False`) of requests and of sent transfers
+    (`services.editing`), aborting their multipart uploads: those older than `ABANDONED_UPLOAD_AGE`,
+    and those older than `ABANDONED_EMPTY_UPLOAD_AGE` that have no part in S3 yet. They count toward
+    the limits (every uploader's files, finished or not), so without this a browser closed
+    mid-upload, or a caller who only registered files, would use up the capacity. An upload whose
+    parts cannot be listed (an S3 error) is left for the next run. Returns how many were deleted."""
     storage = storage or get_storage()
     now = timezone.now()
     old_cutoff = now - ABANDONED_UPLOAD_AGE
     empty_cutoff = now - ABANDONED_EMPTY_UPLOAD_AGE
     count = 0
     stale = TransferFile.objects.filter(
-        transfer__kind=TransferKind.REQUEST, uploaded=False, created_at__lte=empty_cutoff
+        # A draft's are `cleanup_drafts`' own business: it goes by the sender's last activity.
+        Q(transfer__kind=TransferKind.REQUEST) | ~Q(transfer__status__in=_UNSENT_STATUSES),
+        uploaded=False,
+        created_at__lte=empty_cutoff,
     ).select_related('transfer')
     for file in stale:
         try:

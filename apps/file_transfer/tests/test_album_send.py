@@ -174,7 +174,7 @@ class TestOrder:
         _photo_file(album_draft, 'a.jpg', status=AlbumPhotoStatus.UNAVAILABLE)
         second = _photo_file(album_draft, 'b.jpg')
 
-        assert album_choices.draft_album(_fresh(album_draft)).cover == second.pk
+        assert album_choices.arranged_album(_fresh(album_draft)).cover == second.pk
 
         AlbumPhoto.objects.filter(file=second).update(status=AlbumPhotoStatus.UNAVAILABLE)
         photos = album_choices.ordered_photos(album_draft)
@@ -186,7 +186,7 @@ class TestOrder:
         album_choices.set_cover(album_draft, second.pk)
         services.remove_file(second, storage=fake_storage)
         assert _fresh(album_draft).cover_file_id is None
-        assert [tile.name for tile in album_choices.draft_album(_fresh(album_draft)).photos] == [
+        assert [tile.name for tile in album_choices.arranged_album(_fresh(album_draft)).photos] == [
             'a.jpg'
         ]
 
@@ -263,7 +263,7 @@ class TestChoices:
         AlbumPhoto.objects.filter(file__name__in=['a.jpg', 'c.jpg']).update(has_location=True)
         AlbumPhoto.objects.filter(file__name='unfinished.jpg').delete()
 
-        state = album_choices.draft_album(_fresh(album_draft))
+        state = album_choices.arranged_album(_fresh(album_draft))
 
         assert [(tile.name, tile.state) for tile in state.photos] == [
             ('a.jpg', 'ready'),

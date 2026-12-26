@@ -582,6 +582,7 @@ _REPORT_FIELDS = [
     'transfer',
     'transfer_title',
     'transfer_message',
+    'transfer_files',
     'reason',
     'details',
     'reporter_email',

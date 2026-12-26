@@ -17,7 +17,7 @@
         <div class="min-w-0">
             <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ transfer.display_name }}</p>
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                {{ transfer.files.count }} file{{ transfer.files.count|pluralize }}
+                {% with count=transfer|uploaded_count %}{{ count }} file{{ count|pluralize }}{% endwith %}
                 &middot; sent {% local_time transfer.completed_at 'iso' %}
                 &middot; <span class="uppercase font-semibold">{{ transfer.get_status_display }}</span>
             </p>
@@ -53,6 +53,13 @@
                class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600">
                 <i class="fas fa-eye mr-1" aria-hidden="true"></i>View page<span class="sr-only"> (opens in a new tab)</span>
             </a>
+
+            {% if transfer.status == 'active' and not transfer.held_for_review_at %}
+            <a href="{% url 'file_transfer:edit' transfer.id %}" data-edit-transfer
+               class="btn px-3 py-1.5 rounded-lg text-sm whitespace-nowrap border border-sage-300 text-sage-800 bg-white hover:bg-sage-50 dark:bg-gray-800 dark:text-sage-100 dark:border-sage-600 dark:hover:bg-gray-700">
+                <i class="fas fa-pen mr-1" aria-hidden="true"></i>{% if transfer.is_album %}Edit album{% else %}Edit files{% endif %}
+            </a>
+            {% endif %}
 
             {% if transfer.status == 'active' %}
             <form method="post" action="{% url 'file_transfer:disable' transfer.id %}"
@@ -218,7 +225,7 @@
                     {% for event in events %}
                     <li class="flex items-center justify-between gap-2 text-gray-500 dark:text-gray-400">
                         <span>{% local_time event.created_at 'iso' %}</span>
-                        <span class="truncate">{% if event.file %}{{ event.file.name }}{% elif event.photo_count %}{{ event.photo_count }} photo{{ event.photo_count|pluralize }} (zip){% else %}All files (zip){% endif %}</span>
+                        <span class="truncate">{% if event.file %}{{ event.file.name }}{% elif event.file_name %}{{ event.file_name }} (removed){% elif event.photo_count %}{{ event.photo_count }} photo{{ event.photo_count|pluralize }} (zip){% else %}All files (zip){% endif %}</span>
                         <span>{{ event.ip|default:"-" }}</span>
                     </li>
                     {% endfor %}

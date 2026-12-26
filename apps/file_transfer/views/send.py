@@ -26,7 +26,7 @@ from ..services.storage import PART_SIZE_BYTES
 from .album import state_json
 
 
-def _files_for_hydration(transfer: Transfer) -> list[dict]:
+def files_for_hydration(transfer: Transfer) -> list[dict]:
     """Every file already on `transfer`, serialized for the send page's upload JS to rebuild its
     file list after a reload (spec: resumable uploads) -- see `send.html`."""
     return [
@@ -88,7 +88,7 @@ def send_page(request: AuthenticatedHttpRequest) -> HttpResponse:
         'part_size_bytes': PART_SIZE_BYTES,
         'balance': get_balance(request.user),
         'min_balance_to_send': services.MIN_BALANCE_TO_SEND,
-        'existing_files': _files_for_hydration(draft),
+        'existing_files': files_for_hydration(draft),
     }
     return render(request, 'file_transfer/send.html', context)
 

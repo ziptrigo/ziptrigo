@@ -31,6 +31,16 @@ class DownloadEvent(models.Model):
         help_text='Null means the zip (phase 2).',
     )
     file_id: UUID | None
+    file_name = cast(
+        str,
+        models.CharField(
+            max_length=255,
+            blank=True,
+            default='',
+            db_default='',
+            help_text='The name of a file removed since it was downloaded; empty otherwise.',
+        ),
+    )
     photo_count = cast(
         int | None,
         models.PositiveIntegerField(

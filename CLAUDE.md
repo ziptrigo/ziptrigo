@@ -2243,7 +2243,7 @@ To-do's and W-9 Tracker's "Download files" and their CSV/XLSX) are unchanged and
     listed: the dashboard lists none of the first two, and shows the last in its Ended tab, which the export leaves out as never sent), `requests` (the audience, limits and effective limits, open or done and `done_by` (a name or an email), the
     invitees, and the uploaded files with `uploader_name` and `uploader_email` as the dashboard row shows them, **never `uploader_ip` or the
     browser token**) and `downloads` (the download log of every transfer and request, **all of it**, not the 20 the row shows: `transfer_id`,
-    `file_id`, `file_name`, `kind` (`file`, `photos_zip` for some of an album's photos, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed (`SET_NULL`), which the row can't tell apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
+    `file_id`, `file_name`, `kind` (`file`, `photos_zip` for some of an album's photos, or `zip_or_removed_file`: `DownloadEvent.file` is null for "Download all" and also after a file was removed, whose name the log keeps since 2026-12-26: that is `file` with no `file_id`; an older row can't tell the two apart, so the export doesn't claim a zip), `created_at`; **never the downloader's IP**, which the dashboard shows but the issue drops). No `plan_files`:
     the dialog never lists this app under "Also download files", and the README's held-back list says the files are deleted when a transfer ends
     and to use the dashboard while it is available. Held back: abuse reports and reporters, the sender block list (staff only), IPs, password
     hashes, storage keys and checksums, the anonymous-sending bookkeeping (draft token, sender IP, cookie id, manage token). **The account
@@ -3212,7 +3212,7 @@ whole days >= 1 (it is `int()`-parsed on every anonymous send) and `ReceiptsSett
 only the supported content types.
 
 `AbuseReportAdmin` (`/admin/file_transfer/abusereport/`, issue #59) is a read-only report list --
-filter by status/reason/date, a link to the reported transfer, the transfer's title and message as they were when
+filter by status/reason/date, a link to the reported transfer, the transfer's title, message and file names as they were when
 reported -- with three bulk actions: "Dismiss",
 and "Take down"/"Block sender" (both two-step, an intermediate confirmation page collecting a
 reason, same shape as `CreditTransactionAdmin`'s adjustment tool). `TransferAdmin`
@@ -3732,7 +3732,7 @@ would immediately suspend it. Such a transfer stays anonymous and free (still fu
 recipients) until a *later* login finds the balance topped up.
 
 "Download all" (`services.zip`, spec section 5) is a lazily-built, per-transfer zip at
-`transfers/<id>/all.zip`, not billed and not part of `size_bytes`. The first request claims the
+`transfers/<id>/all-<random>.zip` (`Transfer.zip_key`, chosen by the claim), not billed and not part of `size_bytes`. The first request claims the
 build with one conditional `UPDATE` (`zip_status` `NONE`/`FAILED`, or a `BUILDING` row whose
 `zip_build_started_at` is older than `services.zip.BUILD_LEASE` -- a build that never finished,
 say a worker died mid-build -- -> `BUILDING`, so concurrent requests only ever enqueue one
@@ -3744,6 +3744,10 @@ any failure reliably lands on `FAILED` rather than leaving `BUILDING` stuck; aft
 while the build was running, the just-written object is deleted and `zip_status` reset instead of
 being left an orphan (`services.lifecycle.delete_transfer_files` / `end_transfer` also reset
 `zip_status` themselves, for the ordinary case where deletion runs after the zip already exists).
+**The files can change under it** (a file request, a sent transfer being edited): `zip.invalidate_zip`, called under the
+transfer's row lock with the change, forgets the zip whatever its state, a running build included. Each build has its own
+key, so one that was replaced stops before its next file and leaves the newer one alone. Builds are on the `default` queue below the
+emails' priority. When a file was only *added* (`in_use=True`), a finished zip is deleted once an address handed out for it no longer works.
 Zip entries de-duplicate a repeated `TransferFile.name` (`a (1).txt`), flatten `/`/`\` out of the
 name (a "zip slip" guard against a naive/vulnerable extractor -- `services.limits.validate_filename`
 only strips control characters, so a raw path stays in the stored name otherwise), and carry the
@@ -3904,8 +3908,9 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   100 MP (JPEG), 64 (HEIC), 50 (PNG, GIF) and 30 (WebP): `album_render.MAX_PIXELS` has the measurements. EXIF is untrusted text, cleaned in
   the child and again by the parent.
 - *When.* A row is added and queued when a photo's upload completes on an album draft and when the box is ticked. Unticking stops the waiting
-  builds (the made copies stay); `finalize_send` without the box deletes them. Send doesn't wait. **The send fixes the photos**
-  (`album.add_for_sending`): under its lock, the files it counts in `size_bytes` get their rows, and no row is added afterwards.
+  builds (the made copies stay); `finalize_send` without the box deletes them. Send doesn't wait. **The send counts the photos**
+  (`album.add_for_sending`): under its lock, the files it counts in `size_bytes` get their rows. Afterwards only editing the sent album adds
+  one (`album.add_to_sent`), under the same lock and together with `size_bytes`.
 - *Retries.* A build that fails for a reason that isn't the file's (`failed`) is tried again 5 minutes, 30 minutes and 2 hours after the
   start of the last one (`RETRY_DELAYS`), 4 builds in all; ticking the box again on a draft gives the `failed` ones their attempts back.
   `unavailable` is a verdict about the file and is never retried.
@@ -3928,6 +3933,10 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
   that is unticked when the page opens. Each choice is saved on the draft as it is made, by JSON endpoints `/transfer/send/<draft>/album/`
   (`toggle/`, `sort/`, `order/`, `cover/`, `quality/`, a GET of the album, `thumb/<file>/`): owner's draft only (else 404), a refusal is a
   422 `{"error"}`, every change answers the album. Limits `FT_ALBUM_TOGGLE_USER`, `_EDIT_USER`, `_STATE_USER`, `_THUMB_USER`.
+- *Arranging* (`static/file_transfer/js/album_editor.js`, `partials/album_arrange.html`, `album_overlays.html`, `css/album_edit.css`): the grid,
+  its order, several ticked photos moved or removed together, and the cover (each photo's **Set as cover**, or **Change cover**: a dialog
+  showing the photo in the page's header and in the email) are one script for the send page and the edit page of a sent album ("Editing a sent
+  transfer"). `album_send.js` keeps what is the send page's own. The cover shows above the photos, with the title as it is typed.
 - *Order and cover.* `album_choices.ordered_photos(transfer, sort=None)` is the one place the order is decided (`taken`: undated last, then
   name; `name`: ignoring case, numbers as numbers; `manual`: `position`). Choosing Manual writes the order shown into the positions, a
   moved photo does the same (`set_order`: strangers ignored, unlisted photos after the listed, no ties), a later upload goes last.
@@ -4011,6 +4020,32 @@ for byte as before. A file request's owner keeps today's behaviour (owner downlo
 on the sent page; the anonymous sender's manage page has none (there is no signed-in owner to recognise, so their downloads there would be counted). The page now reads `request.user`: the owner's answers (page and 404) carry `Cache-Control: private, no-store` and `Vary: Cookie` (recipients' answers are unchanged), and the preview dialog gets `data-owner="1"` so after View full it says "Not counted: you sent this transfer." instead of "This counted as a download.". While **acting as another account** (#422) `/t/` runs as the real user, so a delegate is a recipient
 there (accepted). Not in the API or CLI. Tests: `apps/file_transfer/tests/test_owner_view.py`; AI case FT-75.
 
+**Editing a sent transfer** (`services/editing.py`, `file_removal.py`, `views/edit.py`, `edit.html`, `transfer_edit.js`; migrations `0019`, `0020`; mock
+`docs/ui-design/mocks/transfer-edit.html`). Its owner adds and removes files and, for an album, changes the order and the cover, at
+`/transfer/<id>/edit/` (**Edit album** / **Edit files** on the owner's banner of `/t/<slug>/` and on the dashboard row). It is a signed-in page of its
+own, so the public page carries none of it and it works while acting as another account. Each change is saved when it is made and is what
+people with the link see from then on.
+- *When*: only while the link works (`require_editable`: active, not on hold, not a request), decided again under the transfer's row lock.
+  Adding is publishing: the block list, a send's limits over all the files, and at least 1 credit. A blocked sender can still remove.
+- *What follows*, in one transaction: `size_bytes` (so the daily charge), the zip of everything (`invalidate_zip`), and for a photo its album row
+  and copies, or, removed, its copies, `derived_bytes` and every `AlbumZip` that holds it. S3 is called outside the lock, as for requests, which
+  share `uploads.start_file` / `record_upload` / `refresh_size` and `file_removal.remove`. An upload that finishes once the transfer can no
+  longer be changed is deleted; abandoned ones go with the requests' (`cleanup_abandoned_files`).
+- *Removing* is for good. The last file stays, and an album's last photo. A removed cover makes the first photo the cover. **The download log
+  keeps the name** (`DownloadEvent.file_name`, set when a file is removed): "x.pdf (removed)".
+- **Done** waits for removals and saves on their way, saves a title or message still being written, and stays if any of it fails; leaving another
+  way asks. The bar says what is going on ("Removing 2", "Not saved"). A photo that didn't upload says why above the grid.
+- *Telling the recipients*: nobody is emailed by a change. The owner's banner says how many files were added since recipients were last emailed
+  (`actions.unannounced`, from `uploaded_at` and `last_sent_at`: no state of its own; **Dismiss** is kept in the browser) and **Email them
+  again** (`email_recipients_again`) sends the ordinary email to those, while the link works, with a resend's checks, cooldown (one recipient in it: nobody is
+  emailed) and budget (`FT_RECIPIENT_EMAIL_USER`, one hit per email).
+- *Endpoints*: JSON, the send page's shapes (`edit/files/...`, `FT_UPLOAD_USER`; `edit/album/...`, the views of `views/album.py` with `sent=True`,
+  the `FT_ALBUM_*` limits; they work while albums are switched off). The title and message are saved in place (`edit-details`), never by a reload:
+  files may be uploading.
+- *A script hides parts with the `hidden` attribute, and a Tailwind `flex` wins over it*: `album_edit.css` puts it back for these pages.
+- *Not done*: replacing a file in place, which part of the cover shows, what recipients can download, editing in the JWT API or the CLI.
+- Tests: `tests/test_editing.py`, the Playwright `tests_e2e/test_file_transfer_edit_page.py`; AI case FT-81.
+
 **Titles** (issue #318). A send and a request can both have an optional title: `Transfer.title` (100, blank
 for none; the column came with requests, #306, and only its `help_text` changed, migration `0012`). One cleaner for both,
 `services.limits.clean_title` (control and format characters removed -- zero-width, bidi overrides --, white space collapsed,
@@ -4039,14 +4074,14 @@ subject is `Your transfer "<title>" expires tomorrow`, or `Your transfer is abou
 its text lists the uploaded files (at most `MAX_LISTED_FILES`, then "and N more"). A request's other owner-only emails
 (suspension, deleted) still name it by its title in the subject, as before (a request has no file to name it by; they are
 `file_label`). The two request emails (invite, done) show the title only when there is one (no "Untitled request" to an invitee).
-**Editing a sent one** (dashboard only): **Manage > Edit title & message** on a send's row (`POST /transfer/<id>/details/`,
+**Editing a sent one** (also on the edit page, above): **Manage > Edit title & message** on a send's row (`POST /transfer/<id>/details/`,
 `file_transfer:update-details`, `forms.TransferDetailsForm` -- both fields must be posted --, `services.set_details`) changes both
 under the send's rules (`clean_title`, `limits.clean_message`). Refused on an ended or held transfer and, being publishing, for a
 blocked sender; nobody is emailed; the write is conditional, so a hold or takedown landing after the checks wins. A success
 redraws the row with Manage open and the focus on the button; a refusal of a still-editable transfer is retargeted into the
 form's `#details-msg-<id>` slot (with `field_errors`), so what was typed stays, while a held or ended one redraws the row. A
-report keeps a copy of both as they were (`AbuseReport.transfer_title` / `transfer_message`, shown read-only in the admin),
-since a sender can rewrite them afterwards. A request already has both in its **Settings**. Both rows' password boxes use
+report keeps a copy of both, and of the file names, as they were (`AbuseReport.transfer_title` / `transfer_message` /
+`transfer_files`, shown read-only in the admin), since a sender can change them afterwards. A request already has both in its **Settings**. Both rows' password boxes use
 `partials/password_field.html`'s show / hide eye (it shows only what is being typed: the saved password is a hash). **A
 message's line endings are stored as `\n`** everywhere (send, anonymous send, request, edit, preview: `limits.clean_message`,
 and `forms.MessageField` for the send forms' `max_length`). Not done: `PATCH /transfers/{id}` and the CLI can't change a
@@ -4417,8 +4452,7 @@ from the dashboard at any time. Only signed-in users create requests.
   requests with their invitees and the uploaders' names and emails, and the whole download log, with the links in full and **never an IP,
   a password hash, a storage key or a checksum**; abuse reports and the block list are held back. See "Download your data" > "The exporters of
   PR 3". Tests: `apps/file_transfer/tests/test_account_export.py`, AI case FT-74.
-- **Not done / accepted.** A "download all" zip being built while a file changes can be stale (the build uses its own
-  snapshot; `invalidate_zip` leaves a `BUILDING` zip alone). A request cannot be marked done by an uploader while
+- **Not done / accepted.** A request cannot be marked done by an uploader while
   it is disabled or suspended (the link is unavailable). `TERMS_VERSION` was **not** bumped for the Privacy Policy lines
   about request uploaders (the owner decides). Out of scope: uploading through the API/CLI, emailing invitees when it
   is done, per-uploader limits, a separate download audience, max downloads, malware scanning.
@@ -12045,7 +12079,7 @@ suspension grace period),
 `Transfer.last_activity_at`, which `uploads.touch_draft` bumps on add/presign/resume/complete/remove
 file -- a column with a `db_default`, so an old container keeps inserting; `abort_draft`'s claim
 re-checks the idleness via `only_if`, so a draft touched after the job's snapshot is kept; it also deletes the
-abandoned unfinished uploads of file requests -- 2 hours with no part in S3, a day otherwise --,
+abandoned unfinished uploads of file requests and of sent transfers being edited -- 2 hours with no part in S3, a day otherwise --,
 `requests.cleanup_abandoned_files`),
 `purge_download_ips` (daily; also nulls a file request's `TransferFile.uploader_ip` after 90 days) and
 `send_request_notices` (every minute). Each wraps its
