@@ -1,5 +1,5 @@
 """The optional title of a send and of a request (issue #318): the services, the send and request
-forms, the pages, the emails (a send's title is in no subject but the expiry reminder's) and the
+forms, the pages, the emails (a send's title is in the subjects of the recipient's email and the expiry reminder only) and the
 JWT API."""
 
 import json
@@ -169,26 +169,25 @@ def test_the_download_page_shows_the_title(client, draft_transfer, uploaded_file
     assert '<b>photos</b>' not in html
 
 
-# -- Emails: the title is in the bodies, never in a subject --
+# -- Emails: the title is in the recipient's subject, not in the sender copy's --
 
 
-def test_a_title_stays_out_of_every_subject(
+def test_a_title_is_the_recipients_subject_only(
     draft_transfer, uploaded_file, sent_emails, django_capture_on_commit_callbacks
 ):
     with django_capture_on_commit_callbacks(execute=True):
         _send(draft_transfer, title='Secret plans')
     assert len(sent_emails) == 2
-    for email in sent_emails:
-        assert 'Secret plans' not in email['subject']
-        assert 'report.pdf' in email['subject']
-
     recipient = next(e for e in sent_emails if e['to'] == 'a@example.com')
-    assert recipient['text_body'].startswith('Title: Secret plans\n')
+    assert recipient['subject'] == 'Secret plans'
+    assert 'Secret plans' not in recipient['text_body']
     sender = next(e for e in sent_emails if e['to'] != 'a@example.com')
+    assert 'Secret plans' not in sender['subject']
+    assert 'report.pdf' in sender['subject']
     assert 'Your transfer "Secret plans"' in sender['text_body']
 
 
-def test_the_recipient_email_lists_every_file_under_the_title(
+def test_the_recipient_email_of_a_titled_send_lists_every_file(
     draft_transfer,
     uploaded_file,
     fake_storage,
@@ -205,10 +204,10 @@ def test_the_recipient_email_lists_every_file_under_the_title(
     with django_capture_on_commit_callbacks(execute=True):
         _send(draft_transfer, title='Secret plans', message='Hello there')
     recipient = next(e for e in sent_emails if e['to'] == 'a@example.com')
-    assert recipient['subject'] == 'report.pdf and 1 more file were sent to you via ZipTrigo'
+    assert recipient['subject'] == 'Secret plans'
     lines = recipient['text_body'].split('\n')
     assert lines[:7] == [
-        'Title: Secret plans',
+        'Sent to you by someone using ZipTrigo.',
         '',
         'You have received 2 files:',
         '- report.pdf',
@@ -312,8 +311,7 @@ def test_a_transfer_without_a_title_emails_as_before(
     with django_capture_on_commit_callbacks(execute=True):
         _send(draft_transfer)
     recipient = next(e for e in sent_emails if e['to'] == 'a@example.com')
-    assert 'Title:' not in recipient['text_body']
-    assert recipient['subject'] == 'report.pdf was sent to you via ZipTrigo'
+    assert recipient['subject'] == 'report.pdf'
 
 
 # -- Anonymous sending --
