@@ -170,6 +170,16 @@ class TestOrder:
         album_choices.set_cover(album_draft, None)
         assert cover() == 'a.jpg'
 
+    def test_the_first_cover_is_a_photo_that_can_be_shown(self, album_draft):
+        _photo_file(album_draft, 'a.jpg', status=AlbumPhotoStatus.UNAVAILABLE)
+        second = _photo_file(album_draft, 'b.jpg')
+
+        assert album_choices.draft_album(_fresh(album_draft)).cover == second.pk
+
+        AlbumPhoto.objects.filter(file=second).update(status=AlbumPhotoStatus.UNAVAILABLE)
+        photos = album_choices.ordered_photos(album_draft)
+        assert album_choices.cover_photo(_fresh(album_draft), photos) == photos[0]
+
     def test_removing_the_cover_falls_back_to_the_first(self, album_draft, fake_storage):
         _photo_file(album_draft, 'a.jpg')
         second = _photo_file(album_draft, 'b.jpg')
@@ -238,6 +248,8 @@ class TestChoices:
         _photo_file(album_draft, 'b.jpg', status=AlbumPhotoStatus.BUILDING)
         _photo_file(album_draft, 'c.jpg', status=AlbumPhotoStatus.UNAVAILABLE)
         _photo_file(album_draft, 'd.jpg', status=AlbumPhotoStatus.FAILED)
+        _photo_file(album_draft, 'e.jpg', status=AlbumPhotoStatus.FAILED)
+        AlbumPhoto.objects.filter(file__name='e.jpg').update(attempts=album.MAX_ATTEMPTS)
         _photo_file(album_draft, 'unfinished.jpg', uploaded=False, status='unavailable')
         _other_file(album_draft)
         TransferFile.objects.create(
@@ -257,7 +269,8 @@ class TestChoices:
             ('a.jpg', 'ready'),
             ('b.jpg', 'preparing'),
             ('c.jpg', 'none'),
-            ('d.jpg', 'none'),
+            ('d.jpg', 'preparing'),  # Tried again by itself.
+            ('e.jpg', 'none'),
             ('no-row.jpg', 'preparing'),
         ]
         assert state.location_count == 1

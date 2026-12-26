@@ -3908,7 +3908,7 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
 - *Order and cover.* `album_choices.ordered_photos(transfer, sort=None)` is the one place the order is decided (`taken`: undated last, then
   name; `name`: ignoring case, numbers as numbers; `manual`: `position`). Choosing Manual writes the order shown into the positions, a
   moved photo does the same (`set_order`: strangers ignored, unlisted photos after the listed, no ties), a later upload goes last.
-  `cover_photo`: `cover_file` while it is in the album, else the first. A `failed` photo shows as "No preview" until a retry works.
+  `cover_photo`: `cover_file` while it is in the album, else the first that can be shown. A `failed` photo is "preparing" until its attempts are spent, then "No preview".
 - *Sending.* The form carries whether the page shows an album and its quality (`SendOptions.album`, `album_quality`; `None`, the JWT API,
   checks neither): `check_sending` refuses a stale tab, an album while the setting is off and one with no photo. **Low res only stores no
   `max_downloads`**, and `set_max_downloads` refuses one. The page's script waits for pending saves and doesn't send if one failed

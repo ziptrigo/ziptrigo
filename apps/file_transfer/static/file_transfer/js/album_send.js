@@ -381,7 +381,8 @@ function initAlbumSend(options) {
                 + photos + plural(photos, ' photo', ' photos') + ' and '
                 + others + plural(others, ' other', ' others')
             : files.length + plural(files.length, ' file', ' files');
-        const suggest = !ticked && !dismissed && photos >= 2 && !others;
+        // Not before every upload is done: the ones to come may not be photos.
+        const suggest = !ticked && !dismissed && photos >= 2 && photos === files.length;
         byId('album-suggestion').hidden = !suggest;
         if (suggest) {
             byId('album-suggestion-text').textContent =

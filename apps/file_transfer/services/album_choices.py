@@ -48,7 +48,7 @@ NOTHING_TO_LIMIT_MESSAGE = (
 @dataclass(frozen=True, slots=True)
 class Tile:
     """A photo as the send page shows it. `state` is `ready` (there is a thumbnail), `preparing`
-    or `none` (no preview: the file can't be processed, or the latest build failed)."""
+    or `none` (no preview: the file can't be processed, or no build is left to try)."""
 
     file_id: UUID
     name: str
@@ -109,9 +109,11 @@ def ordered_photos(transfer: Transfer, sort: str | None = None) -> list[AlbumPho
 
 
 def cover_photo(transfer: Transfer, photos: list[AlbumPhoto]) -> AlbumPhoto | None:
-    """The photo chosen as the cover while it is still in the album, else the first in order."""
+    """The photo chosen as the cover while it is still in the album, else the first in order that
+    can be shown (or simply the first, when none can)."""
     chosen = next((photo for photo in photos if photo.file_id == transfer.cover_file_id), None)
-    return chosen or (photos[0] if photos else None)
+    shown = next((photo for photo in photos if _tile_state(photo) != 'none'), None)
+    return chosen or shown or (photos[0] if photos else None)
 
 
 def allows_originals(transfer: Transfer) -> bool:
@@ -195,6 +197,9 @@ def _tile_state(photo: AlbumPhoto) -> str:
     if photo.status == AlbumPhotoStatus.READY:
         return 'ready'
     if photo.status in (AlbumPhotoStatus.PENDING, AlbumPhotoStatus.BUILDING):
+        return 'preparing'
+    if photo.status == AlbumPhotoStatus.FAILED and photo.attempts < album.MAX_ATTEMPTS:
+        # Tried again by itself later.
         return 'preparing'
     return 'none'
 
