@@ -18,7 +18,7 @@
  *   removeFiles(ids), retry(id)   the upload script's
  *   showUploads               show files on their way as tiles, too (the send page lists them)
  *   onDraw(photos, cover)     after a change, to draw the rest of the page
- *   onSaving(busy)            a save has started, or all are done
+ *   onSaving(busy)            whether anything is still to be saved, a move just made by key included
  *   onSaved(choice)           a choice was saved
  *   onFailed(choice)          true when the page says so itself
  * The upload script's list goes to `filesChanged(files)`.
@@ -34,6 +34,7 @@ function initAlbumEditor(options) {
     // Longer than `initSortableList` waits after the last arrow key before it reports the move.
     const KEY_MOVE_MS = 1500;
     const THUMB_RETRY_MS = 3000;
+    const MOST_ERRORS = 5;
     const TILE_MESSAGE = 'absolute inset-0 flex flex-col items-center justify-center px-1 pt-8 pb-6 text-center text-xs text-gray-600 dark:text-gray-300';
     const CORNER = 'arrange-corner absolute z-10 flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md bg-black/60 text-xs text-white hover:bg-black/80';
     const FOOT = 'absolute inset-x-0 bottom-0 z-10 flex items-center bg-black/70 px-1 py-0.5 text-xs text-white';
@@ -73,6 +74,7 @@ function initAlbumEditor(options) {
     let progressAt = Date.now();
     let preparing = -1;
     let keyMoveUntil = 0;
+    let keyMoveTimer = null;
     let dragging = false;
     // The next move reported is one a later choice of order has overtaken.
     let dropMove = false;
@@ -120,10 +122,15 @@ function initAlbumEditor(options) {
         };
     }
 
+    // A move made with the arrow keys is reported, and saved, a moment after the last press.
+    function moving() { return Date.now() < keyMoveUntil; }
+
+    function tellSaving() { if (options.onSaving) options.onSaving(saving > 0 || moving()); }
+
     // `choice` names what is being saved, for its message.
     function save(choice, path, body) {
         saving += 1;
-        if (options.onSaving) options.onSaving(true);
+        tellSaving();
         saveCount += 1;
         saves = saves.then(async function () {
             const result = await call(path, body);
@@ -140,7 +147,7 @@ function initAlbumEditor(options) {
                 read();  // Back to what is saved.
             }
             showErrors();
-            if (!saving && options.onSaving) options.onSaving(false);
+            tellSaving();
         }).catch(function () {});
     }
 
@@ -268,7 +275,10 @@ function initAlbumEditor(options) {
         const label = element('span', FOOT + ' justify-center py-1 pointer-events-none');
         label.append(icon('fas fa-star mr-1.5'), 'Cover');
         const actions = element('span', FOOT + ' arrange-actions');
-        const star = button('min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:underline', function () { setCover(id); });
+        const star = button('min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:underline', function () {
+            setCover(id);
+            focusTile(id);  // The button goes: this is the cover now.
+        });
         star.append(icon('far fa-star mr-1'), 'Set as cover');
         const isCover = element('span', 'min-w-0 flex-1 truncate px-1 py-1');
         isCover.append(icon('fas fa-star mr-1'), 'Cover');
@@ -349,40 +359,65 @@ function initAlbumEditor(options) {
     }
 
     function drawUploadTile(tile, file) {
-        const signature = JSON.stringify([file.name, file.status, file.progress, file.error, file.action]);
-        if (tile.shown === signature) return;
-        tile.shown = signature;
-        const message = element('span', TILE_MESSAGE.replace('pt-8 pb-6', 'p-2'));
-        message.appendChild(element('span', 'w-full truncate', file.name));
-        if (file.error || file.action) {
-            message.setAttribute('role', 'alert');
-            const why = element('span', file.error ? 'mt-1 text-red-700 dark:text-red-300' : 'mt-1', file.status);
-            why.title = file.error;
-            const again = button('mt-1 underline', function () { options.retry(file.id); });
-            again.textContent = file.action === 'retry' ? 'Retry' : 'Choose the file';
-            const discard = button('mt-1 underline', function () { options.removeFiles([file.id]); });
-            discard.textContent = 'Discard';
-            message.append(why, again, discard);
-        } else {
-            message.appendChild(element('span', 'my-1 tabular-nums', file.status));
-            const track = element('span', 'h-1.5 w-full max-w-[8rem] rounded-full bg-gray-200 dark:bg-gray-600');
-            const fill = element('span', 'block h-full rounded-full bg-sage-400');
-            fill.style.width = file.progress + '%';
-            track.appendChild(fill);
-            message.appendChild(track);
+        const stopped = !!(file.error || file.action);
+        const signature = JSON.stringify([file.name, stopped, file.action, stopped && file.status]);
+        if (tile.shown !== signature) {
+            tile.shown = signature;
+            const hadFocus = tile.li.contains(document.activeElement);
+            const message = element('span', TILE_MESSAGE.replace('pt-8 pb-6', 'p-2'));
+            message.appendChild(element('span', 'w-full truncate', file.name));
+            tile.status = element('span', 'my-1 tabular-nums' + (file.error ? ' text-red-700 dark:text-red-300' : ''));
+            message.appendChild(tile.status);
+            tile.fill = null;
+            if (stopped) {
+                const again = button('underline', function () { options.retry(file.id); });
+                again.textContent = file.action === 'retry' ? 'Retry' : 'Choose the file';
+                again.setAttribute('aria-label', again.textContent + ': ' + file.name);
+                message.appendChild(again);
+            } else {
+                const track = element('span', 'h-1.5 w-full max-w-[8rem] rounded-full bg-gray-200 dark:bg-gray-600');
+                tile.fill = element('span', 'block h-full rounded-full bg-sage-400');
+                track.appendChild(tile.fill);
+                message.appendChild(track);
+            }
+            const discard = button('mt-1 underline', function () {
+                options.removeFiles([file.id]);
+                grid.focus();
+            });
+            discard.textContent = stopped ? 'Discard' : 'Cancel';
+            discard.setAttribute('aria-label', discard.textContent + ': ' + file.name);
+            message.appendChild(discard);
+            tile.li.replaceChildren(message);
+            if (hadFocus) message.querySelector('button').focus();
         }
-        tile.li.replaceChildren(message);
+        // In place: a button redrawn under the pointer would swallow the click.
+        tile.status.textContent = file.status;
+        if (tile.fill) tile.fill.style.width = file.progress + '%';
+    }
+
+    // Which uploads stopped and why, in words: a tile has no room for it.
+    function drawUploadErrors(pending) {
+        const list = byId('album-upload-errors');
+        const stopped = pending.filter(function (file) { return file.error; });
+        const lines = stopped.slice(0, MOST_ERRORS).map(function (file) {
+            return file.error.includes(file.name) ? file.error : file.name + ': ' + file.error;
+        });
+        if (stopped.length > MOST_ERRORS) lines.push('And ' + (stopped.length - MOST_ERRORS) + ' more.');
+        if (list.dataset.shown === lines.join('\n')) return;
+        list.dataset.shown = lines.join('\n');
+        list.replaceChildren.apply(list, lines.map(function (line) { return element('li', 'break-words', line); }));
     }
 
     function drawGrid(photos, cover) {
         // Not under a move that hasn't been reported yet: it would put the photo back.
         window.clearTimeout(drawTimer);
-        if (dragging || Date.now() < keyMoveUntil) {
+        if (dragging || moving()) {
             drawTimer = window.setTimeout(draw, 300);
             return;
         }
         const focused = grid.contains(document.activeElement) ? document.activeElement : null;
         const pending = uploads();
+        drawUploadErrors(pending);
         const wanted = new Set(photos.concat(pending).map(function (p) { return p.id; }));
         tiles.forEach(function (tile, id) {
             // An upload that finished gets a photo's tile.
@@ -422,6 +457,7 @@ function initAlbumEditor(options) {
         dragging = false;
         if (dropMove) {
             dropMove = false;
+            tellSaving();
             draw();  // Back to the order chosen since.
             return;
         }
@@ -482,10 +518,21 @@ function initAlbumEditor(options) {
     function tick(id, on) {
         if (on) selected.add(id);
         else selected.delete(id);
-        draw();
+        // Not `draw()`, which waits while a press may still become a drag.
+        const tile = tiles.get(id);
+        tile.li.classList.toggle('is-selected', on);
+        tile.check.checked = on;
+        drawBar();
     }
 
-    function moveSelected(toStart) {
+    async function moveReported() {
+        while (moving()) {
+            await new Promise(function (resolve) { window.setTimeout(resolve, 50); });
+        }
+    }
+
+    async function moveSelected(toStart) {
+        await moveReported();  // Else it would be saved after this one, and undo it.
         const ids = currentPhotos().map(function (p) { return p.id; });
         const picked = ids.filter(function (id) { return selected.has(id); });
         const rest = ids.filter(function (id) { return !selected.has(id); });
@@ -525,7 +572,10 @@ function initAlbumEditor(options) {
                 + (cover && ids.includes(cover.id) ? ' The cover goes too, so the first photo becomes the cover.' : ''),
         });
         if (!ok) return;
-        if (!await options.removeFiles(ids)) return;
+        if (!await options.removeFiles(ids)) {
+            byId('upload-error').scrollIntoView({ block: 'center' });
+            return;
+        }
         status.textContent = 'Removed ' + n + plural(n, ' photo.', ' photos.');
         const left = currentPhotos();
         const next = left[Math.min(place, left.length - 1)];
@@ -633,7 +683,7 @@ function initAlbumEditor(options) {
             const chosen = choice.dataset.sort;
             // An arrow-key move is reported a moment after the key: an order chosen since wins.
             // Manual keeps the move, which is saved after it.
-            if (Date.now() < keyMoveUntil && chosen !== 'manual') {
+            if (moving() && chosen !== 'manual') {
                 dropMove = true;
                 keyMoveUntil = 0;
             }
@@ -650,6 +700,10 @@ function initAlbumEditor(options) {
         if (event.key.indexOf('Arrow') === 0 && event.target.closest('[data-handle]')) {
             keyMoveUntil = Date.now() + KEY_MOVE_MS;
             dropMove = false;
+            tellSaving();
+            // A key that moved nothing (already first) is never reported.
+            window.clearTimeout(keyMoveTimer);
+            keyMoveTimer = window.setTimeout(tellSaving, KEY_MOVE_MS + 50);
         }
     });
     grid.addEventListener('pointerdown', function (event) {
@@ -670,7 +724,7 @@ function initAlbumEditor(options) {
         files = list;
         const signature = JSON.stringify(list.map(function (f) {
             return [f.id, f.name, f.uploaded, f.active].concat(
-                options.showUploads ? [f.status, f.progress, f.error] : []
+                options.showUploads ? [f.status, f.progress, f.error, f.action] : []
             );
         }));
         if (signature === filesSignature) return;
@@ -693,10 +747,7 @@ function initAlbumEditor(options) {
     }
 
     async function settled() {
-        // A key press moves a photo at once and is saved a moment later.
-        while (Date.now() < keyMoveUntil) {
-            await new Promise(function (resolve) { window.setTimeout(resolve, 100); });
-        }
+        await moveReported();
         let last;
         do {
             last = saves;
@@ -714,9 +765,10 @@ function initAlbumEditor(options) {
     return {
         state: function () { return state; },
         setActive: function (on) {
+            // Every answer says so again; only switching it on starts the wait for the photos anew.
+            if (on && !active) progressAt = Date.now();
+            if (!on) window.clearTimeout(pollTimer);
             active = on;
-            if (on) progressAt = Date.now();
-            else window.clearTimeout(pollTimer);
         },
         filesChanged: filesChanged,
         draw: draw,
@@ -729,6 +781,7 @@ function initAlbumEditor(options) {
         outOfSync: function () { return outOfSync; },
         // A choice wasn't saved, and its message is still up.
         unsaved: function () { return errors.size > 0; },
+        saving: function () { return saving > 0 || moving(); },
         setError: function (choice, text) {
             if (text) errors.set(choice, text);
             else errors.delete(choice);

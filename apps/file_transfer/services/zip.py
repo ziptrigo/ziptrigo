@@ -5,8 +5,9 @@ ready.
 
 **Each build has a key of its own** (`Transfer.zip_key`, set by the claim), because a transfer's files
 can change after it was sent (`services.editing`) and a request's any time: `invalidate_zip` forgets
-the zip whatever its state, a build that finds it was replaced deletes what it wrote, and it can never
-touch the object of the build that replaced it.
+the zip whatever its state, a build that was replaced stops before its next file, and it can never
+touch the object of the build that replaced it. Builds wait behind everything else on their queue
+(`PRIORITY`): it also sends the site's emails, and many files added at once ask for many builds.
 
 Streamed both ways, so this never holds a whole file -- let alone the whole zip -- in memory
 (the streaming helpers moved to `apps.core.services.zip_stream` so Receipts' exports share them):
@@ -22,16 +23,17 @@ convenience, not new stored content the sender is being charged for.
 
 import logging
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import uuid4
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.tasks import task
 from django.utils import timezone
 
+from apps.core.services.queue import enqueue_after_commit
 from apps.core.services.zip_stream import S3MultipartWriter as _S3MultipartWriter
 from apps.core.services.zip_stream import copy_stream as _copy_stream
 from apps.core.services.zip_stream import dedupe_entry_name as _dedupe_entry_name
@@ -39,7 +41,7 @@ from apps.core.services.zip_stream import safe_entry_name as _safe_entry_name
 
 from ..models import Transfer, ZipStatus
 from . import album
-from .storage import PART_SIZE_BYTES, S3Storage, get_storage
+from .storage import GET_URL_EXPIRES_SECONDS, PART_SIZE_BYTES, S3Storage, get_storage
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,9 @@ logger = logging.getLogger(__name__)
 #: that died mid-build, say). Comfortably longer than any real build should ever take, but short
 #: enough that a genuinely stuck build doesn't poll forever (see `_try_claim_build`).
 BUILD_LEASE = timedelta(minutes=30)
+
+#: Of a build in its queue: an email, a sign-in code say, waits for one zip at most.
+PRIORITY = -10
 
 #: Where the zip of a photo album keeps the files that aren't photos.
 OTHER_FILES_FOLDER = 'Other files/'
@@ -57,10 +62,10 @@ def new_zip_key(transfer_id: object) -> str:
     return f'transfers/{transfer_id}/all-{uuid4().hex}.zip'
 
 
-def _try_claim_build(transfer: Transfer) -> bool:
+def _try_claim_build(transfer: Transfer) -> str:
     """Atomically flip `zip_status` to `BUILDING`, so that of any number of concurrent requests
-    for the same transfer's zip, only one actually enqueues a build (spec section 5). Returns
-    whether *this* call won the claim.
+    for the same transfer's zip, only one actually enqueues a build (spec section 5). Returns the
+    key of the build when *this* call won the claim, else `''`.
 
     Also reclaims a `BUILDING` row whose `zip_build_started_at` is older than `BUILD_LEASE`: a
     worker that died mid-build (or a task that got redelivered and is still running when the
@@ -69,6 +74,7 @@ def _try_claim_build(transfer: Transfer) -> bool:
     """
     now = timezone.now()
     stale_cutoff = now - BUILD_LEASE
+    key = new_zip_key(transfer.pk)
     updated = Transfer.objects.filter(
         Q(zip_status__in=[ZipStatus.NONE, ZipStatus.FAILED])
         | Q(zip_status=ZipStatus.BUILDING, zip_build_started_at__lte=stale_cutoff),
@@ -76,38 +82,54 @@ def _try_claim_build(transfer: Transfer) -> bool:
     ).update(
         zip_status=ZipStatus.BUILDING,
         zip_build_started_at=now,
-        zip_key=new_zip_key(transfer.pk),
+        zip_key=key,
     )
-    return updated == 1
+    return key if updated else ''
 
 
 def ensure_zip_build_started(transfer: Transfer) -> None:
     """Called from the download page the moment "download all" is asked for: claim and enqueue
     the build if one isn't already in flight or done, otherwise do nothing (a concurrent request,
     or a page reload while "preparing" is still showing, must not start a second build)."""
-    if _try_claim_build(transfer):
+    if key := _try_claim_build(transfer):
         transfer_id = str(transfer.id)
-        transaction.on_commit(lambda: build_zip.enqueue(transfer_id))
+        transaction.on_commit(lambda: build_zip.enqueue(transfer_id, key))
 
 
-def invalidate_zip(transfer: Transfer, *, storage: S3Storage | None = None) -> None:
+def _delete_zip(key: str, storage: S3Storage | None = None) -> None:
+    try:
+        (storage or get_storage()).delete_object(key)
+    except Exception:
+        logger.exception('Could not delete the stale zip %s', key)
+
+
+@task(priority=PRIORITY)
+def delete_replaced_zip(key: str) -> None:
+    _delete_zip(key)
+
+
+def invalidate_zip(
+    transfer: Transfer, *, storage: S3Storage | None = None, in_use: bool = False
+) -> None:
     """Forget the "download all" zip: the files changed, so the next request for it builds a new one.
-    A finished zip's object is deleted once the surrounding transaction commits; a build still
-    running finds it was replaced and deletes its own."""
+    A build still running finds it was replaced and stops.
+
+    A finished zip is deleted when the surrounding transaction commits or, with `in_use` (a file was
+    only added, so everything in it may still be had), once an address just handed out for it no
+    longer works."""
     row = Transfer.objects.filter(pk=transfer.pk)
     key = row.filter(zip_status=ZipStatus.READY).values_list('zip_key', flat=True).first()
     row.exclude(zip_status=ZipStatus.NONE).update(zip_status=ZipStatus.NONE, zip_key='')
     transfer.zip_status = ZipStatus.NONE
     transfer.zip_key = ''
-    if key:
-
-        def _delete() -> None:
-            try:
-                (storage or get_storage()).delete_object(key)
-            except Exception:
-                logger.exception('Could not delete the stale zip %s', key)
-
-        transaction.on_commit(_delete)
+    if not key:
+        return
+    # The immediate backend (tests) can't wait.
+    if in_use and delete_replaced_zip.get_backend().supports_defer:
+        later = timezone.now() + timedelta(seconds=GET_URL_EXPIRES_SECONDS)
+        enqueue_after_commit(delete_replaced_zip.using(run_after=later), key)
+    else:
+        transaction.on_commit(lambda: _delete_zip(key, storage))
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,21 +185,35 @@ def _entries(transfer: Transfer) -> list[ZipEntry]:
     ]
 
 
-@task
-def build_zip(transfer_id: str) -> None:
+class _Replaced(Exception):
+    """The build at this key is no longer the one wanted."""
+
+
+def _while_wanted(entries: list[ZipEntry], mine: QuerySet) -> Iterator[ZipEntry]:
+    """`entries`, until the build is replaced or its transfer ends: asked before each file, as a zip
+    can take minutes."""
+    for entry in entries:
+        if not mine.exists():
+            raise _Replaced
+        yield entry
+
+
+@task(priority=PRIORITY)
+def build_zip(transfer_id: str, key: str = '') -> None:
     """Build `transfer`'s "download all" zip and mark it `READY` (or `FAILED`, if anything goes
     wrong -- retriable by simply asking for the zip again, which re-claims it from `FAILED`).
 
     Only ever does real work for the request that actually claimed the build (`zip_status` was
-    `BUILDING` because *this* task's own `ensure_zip_build_started` call put it there): an
-    at-least-once redelivery of the same task, or one running for a transfer whose build already
-    finished or was reset, is a no-op.
+    `BUILDING` because *this* task's own `ensure_zip_build_started` call put it there, with this
+    `key`): an at-least-once redelivery of the same task, or one running for a transfer whose build
+    already finished, was reset or was replaced, is a no-op. A task queued by a release that passed no
+    `key` builds whatever is claimed.
     """
     try:
         transfer = Transfer.objects.get(id=transfer_id)
     except Transfer.DoesNotExist:
         return
-    if transfer.zip_status != ZipStatus.BUILDING:
+    if transfer.zip_status != ZipStatus.BUILDING or (key and key != transfer.zip_key):
         return
     if transfer.is_ended:
         # Ended (deleted/expired) while this was queued: its files are already gone or going, so
@@ -197,8 +233,12 @@ def build_zip(transfer_id: str) -> None:
             zip_key=key
         )
     mine = Transfer.objects.filter(pk=transfer.pk, zip_status=ZipStatus.BUILDING, zip_key=key)
+    # The lease runs from here: the wait in the queue isn't the build's.
+    mine.update(zip_build_started_at=timezone.now())
     try:
-        write_zip(storage, key, _entries(transfer))
+        write_zip(storage, key, _while_wanted(_entries(transfer), mine))
+    except _Replaced:
+        return
     except Exception:
         logger.exception('Failed to build zip for transfer %s', transfer.pk)
         mine.update(zip_status=ZipStatus.FAILED)

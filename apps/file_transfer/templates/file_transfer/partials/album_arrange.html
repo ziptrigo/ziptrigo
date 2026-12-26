@@ -16,6 +16,20 @@
         </div>
     </div>
     {% if with_error %}<p id="album-error" role="alert" class="mb-2 text-sm text-red-600 dark:text-red-400"></p>{% endif %}
+    <ul id="album-upload-errors" role="alert" class="mb-2 text-sm text-red-600 dark:text-red-400"></ul>
+    {% comment %}Before the photos, so that it is the next stop by keyboard; on screen it is at the bottom.{% endcomment %}
+    <div id="album-bar" hidden class="fixed inset-x-0 bottom-0 z-30 p-3 sm:p-5 pointer-events-none">
+        <div role="region" aria-label="Selected photos" class="pointer-events-auto mx-auto max-w-3xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl px-4 py-3 flex flex-wrap items-center gap-2">
+            <p id="album-bar-count" class="mr-auto text-sm font-semibold" role="status"></p>
+            <button type="button" data-bar="clear" class="btn px-3 py-1.5 text-sm hover:underline">Clear</button>
+            <div class="flex w-full flex-wrap gap-2 [&>button]:flex-1 sm:w-auto sm:[&>button]:flex-none">
+                <button type="button" data-bar="cover" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap"><i class="far fa-star mr-1.5" aria-hidden="true"></i>Set as cover</button>
+                <button type="button" data-bar="start" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap"><i class="fas fa-angles-left mr-1.5" aria-hidden="true"></i>To start</button>
+                <button type="button" data-bar="end" class="btn px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 whitespace-nowrap">To end<i class="fas fa-angles-right ml-1.5" aria-hidden="true"></i></button>
+                <button type="button" data-bar="remove" class="btn px-3 py-1.5 rounded-lg text-sm whitespace-nowrap bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-100"><i class="fas fa-trash mr-1.5" aria-hidden="true"></i>Remove</button>
+            </div>
+        </div>
+    </div>
     <ul id="album-grid" tabindex="-1" class="grid grid-cols-3 gap-2 p-1 outline-none {{ grid_class }}"></ul>
     <p id="album-grid-help" class="mt-2 text-xs text-gray-500 dark:text-gray-400">Drag photos to reorder them, or use the arrow keys on a handle. Tick photos to move or remove several at once.</p>
     <p id="album-status" class="sr-only" role="status"></p>

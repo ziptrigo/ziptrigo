@@ -1,9 +1,11 @@
 {% comment %}Asks before files are removed (`remove_dialog.js`).{% endcomment %}
-<dialog id="remove-dialog" aria-labelledby="remove-dialog-title" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 p-6 shadow-2xl backdrop:bg-black/50 dark:backdrop:bg-black/70">
+<dialog id="remove-dialog" aria-labelledby="remove-dialog-title" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-2xl backdrop:bg-black/50 dark:backdrop:bg-black/70">
+    <div class="p-6">
     <p id="remove-dialog-title" class="mb-2 text-lg font-semibold break-words"></p>
     <p id="remove-dialog-body" class="mb-6 text-sm text-gray-600 dark:text-gray-400 break-words"></p>
     <div class="flex justify-end gap-3">
         <button type="button" id="remove-dialog-cancel" class="btn px-4 py-2 rounded-lg text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">Cancel</button>
         <button type="button" id="remove-dialog-confirm" class="btn px-4 py-2 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700">Remove</button>
+    </div>
     </div>
 </dialog>

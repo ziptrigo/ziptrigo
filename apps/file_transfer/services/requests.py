@@ -40,7 +40,6 @@ from apps.core import ratelimit
 from apps.core.services import notifications
 
 from ..models import (
-    ACTIONABLE_STATUSES,
     FileTransferSettings,
     RequestInvite,
     Transfer,
@@ -581,6 +580,10 @@ def _has_parts(file: TransferFile, storage: S3Storage) -> bool:
         raise
 
 
+#: A draft's uploads, and those of an anonymous send that isn't confirmed.
+_UNSENT_STATUSES = (TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION)
+
+
 def cleanup_abandoned_files(*, storage: S3Storage | None = None) -> int:
     """Delete the abandoned unfinished uploads (`uploaded=False`) of requests and of sent transfers
     (`services.editing`), aborting their multipart uploads: those older than `ABANDONED_UPLOAD_AGE`,
@@ -595,7 +598,7 @@ def cleanup_abandoned_files(*, storage: S3Storage | None = None) -> int:
     count = 0
     stale = TransferFile.objects.filter(
         # A draft's are `cleanup_drafts`' own business: it goes by the sender's last activity.
-        Q(transfer__kind=TransferKind.REQUEST) | Q(transfer__status__in=ACTIONABLE_STATUSES),
+        Q(transfer__kind=TransferKind.REQUEST) | ~Q(transfer__status__in=_UNSENT_STATUSES),
         uploaded=False,
         created_at__lte=empty_cutoff,
     ).select_related('transfer')

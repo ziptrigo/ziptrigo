@@ -192,7 +192,7 @@ def complete_file(
                 gone = True
             else:
                 uploads.refresh_size(locked)
-                invalidate_zip(locked, storage=storage)
+                invalidate_zip(locked, storage=storage, in_use=True)
                 is_owner = uploader.user is not None and uploader.user.pk == locked.owner_id
                 if not is_owner:
                     Transfer.objects.filter(pk=locked.pk).update(
@@ -206,7 +206,7 @@ def complete_file(
             TransferFile.objects.filter(pk=fresh.pk, transfer=locked, uploaded=False).delete()
 
     if refused is not None or gone:
-        file_removal.delete_object(fresh.storage_key, storage)
+        file_removal.discard_upload(fresh, storage)
         if refused is not None:
             raise refused
         raise ValidationError('This file is no longer being uploaded.')

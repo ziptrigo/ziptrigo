@@ -81,17 +81,21 @@ def _refused(message: str) -> JsonResponse:
 def _owned(
     request: AuthenticatedHttpRequest, transfer_id: str, rule: str, sent: bool
 ) -> Transfer | HttpResponse:
-    """The caller's draft (once albums are on) or, with `sent`, their active album, when `rule`
-    allows the call; else the response."""
-    transfer = get_object_or_404(
-        Transfer,
-        id=transfer_id,
-        owner=request.user,
-        status=TransferStatus.ACTIVE if sent else TransferStatus.DRAFT,
-        kind=TransferKind.SEND,
-    )
-    if sent and not transfer.is_album:
-        raise Http404
+    """The caller's draft (once albums are on) or, with `sent`, their sent album while it can be
+    changed, when `rule` allows the call; else the response."""
+    sends = Transfer.objects.filter(owner=request.user, kind=TransferKind.SEND)
+    if sent:
+        transfer = get_object_or_404(
+            sends.exclude(status__in=[TransferStatus.DRAFT, TransferStatus.PENDING_CONFIRMATION]),
+            id=transfer_id,
+            is_album=True,
+        )
+        try:
+            editing.require_editable(transfer)
+        except ValidationError as exc:
+            return _refused(exc.messages[0])
+    else:
+        transfer = get_object_or_404(sends, id=transfer_id, status=TransferStatus.DRAFT)
     # Albums already sent keep working while albums are switched off.
     if not sent and not FileTransferSettings.load().albums_enabled:
         return _refused(album.NOT_AVAILABLE_MESSAGE)

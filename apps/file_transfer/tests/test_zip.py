@@ -5,15 +5,17 @@ and download counting/password gating.
 import io
 import zipfile
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from ..models import DownloadEvent, Transfer, TransferStatus, ZipStatus
+from ..services import zip as zip_service
 from ..services.downloads import record_download
 from ..services.lifecycle import delete_transfer_files
-from ..services.storage import S3_MIN_PART_SIZE_BYTES
+from ..services.storage import GET_URL_EXPIRES_SECONDS, S3_MIN_PART_SIZE_BYTES
 from ..services.uploads import add_file, complete_file_upload
 from ..services.zip import (
     BUILD_LEASE,
@@ -296,6 +298,74 @@ def test_a_build_replaced_while_it_ran_leaves_the_new_one_alone(
     assert zips == [transfer.zip_key]
     with zipfile.ZipFile(io.BytesIO(fake_storage.objects[transfer.zip_key])) as zf:
         assert zf.namelist() == ['a.txt']
+
+
+def test_a_replaced_build_stops_before_its_next_file(funded_user, fake_storage, monkeypatch):
+    transfer = _make_active_transfer(
+        funded_user, fake_storage, files={'a.txt': b'a', 'b.txt': b'b', 'c.txt': b'c'}
+    )
+    ensure_zip_build_started(transfer)
+    original_get_stream = fake_storage.get_object_stream
+    read = []
+
+    def _invalidate_after_the_first(key):
+        read.append(key)
+        invalidate_zip(transfer, storage=fake_storage)
+        return original_get_stream(key)
+
+    monkeypatch.setattr(fake_storage, 'get_object_stream', _invalidate_after_the_first)
+    build_zip.enqueue(str(transfer.id))
+    assert len(read) == 1
+    assert not [key for key in fake_storage.objects if key.endswith('.zip')]
+    transfer.refresh_from_db()
+    assert (transfer.zip_status, transfer.zip_key) == (ZipStatus.NONE, '')
+
+
+def test_a_task_of_a_replaced_build_does_nothing(funded_user, fake_storage):
+    transfer = _make_active_transfer(funded_user, fake_storage, files={'a.txt': b'a'})
+    ensure_zip_build_started(transfer)
+    transfer.refresh_from_db()
+    build_zip.enqueue(str(transfer.id), 'another-key')
+    transfer.refresh_from_db()
+    assert transfer.zip_status == ZipStatus.BUILDING
+    build_zip.enqueue(str(transfer.id), transfer.zip_key)
+    transfer.refresh_from_db()
+    assert transfer.zip_status == ZipStatus.READY
+
+
+def test_builds_wait_behind_the_emails(funded_user):
+    assert build_zip.priority < 0
+
+
+@pytest.mark.parametrize('in_use', [True, False])
+def test_a_zip_somebody_may_be_downloading_outlives_its_address(
+    funded_user, fake_storage, monkeypatch, django_capture_on_commit_callbacks, in_use
+):
+    transfer = _make_active_transfer(funded_user, fake_storage, files={'a.txt': b'a'})
+    fake_storage.objects['old.zip'] = b'old'
+    Transfer.objects.filter(pk=transfer.pk).update(zip_status=ZipStatus.READY, zip_key='old.zip')
+    queued = []
+
+    class Deferring:
+        def get_backend(self):
+            return SimpleNamespace(supports_defer=True)
+
+        def using(self, run_after):
+            queued.append(run_after)
+            return self
+
+        def enqueue(self, key):
+            queued.append(key)
+
+    monkeypatch.setattr(zip_service, 'delete_replaced_zip', Deferring())
+    with django_capture_on_commit_callbacks(execute=True):
+        invalidate_zip(transfer, storage=fake_storage, in_use=in_use)
+    assert ('old.zip' in fake_storage.objects) == in_use
+    if in_use:
+        assert queued[0] > timezone.now() + timedelta(seconds=GET_URL_EXPIRES_SECONDS - 60)
+        assert queued[1] == 'old.zip'
+    else:
+        assert queued == []
 
 
 def test_build_zip_recovers_if_the_writer_itself_fails_to_start(funded_user, fake_storage):

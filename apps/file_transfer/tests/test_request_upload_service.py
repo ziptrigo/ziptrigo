@@ -337,3 +337,37 @@ def test_the_typed_name_is_remembered_and_cleaned():
     assert remember_name(session, '') == ''
     assert 'file_transfer_request_uploader_name' not in session
     assert clean_name(None) == ''
+
+
+def test_completing_an_upload_twice_at_once_keeps_the_file(
+    make_request, anon_uploader, fake_storage, monkeypatch
+):
+    """A retry whose first answer was lost: both get past the first check, and S3 answers both."""
+    transfer = make_request()
+    parts = [{'PartNumber': 1, 'ETag': 'e'}]
+    file = request_upload.add_file(
+        transfer, anon_uploader, 'p.txt', 3, ip='9.9.9.9', storage=fake_storage
+    )
+    fake_storage.seed_object(file.storage_key, 3)
+
+    def complete():
+        return request_upload.complete_file(
+            transfer, file, parts, anon_uploader, ip='9.9.9.9', storage=fake_storage
+        )
+
+    finish = request_upload.uploads.finish_upload_in_storage
+    calls = []
+
+    def _the_other_first(*args, **kwargs):
+        calls.append(1)
+        info = finish(*args, **kwargs)
+        if len(calls) == 1:
+            complete()
+        return info
+
+    monkeypatch.setattr(request_upload.uploads, 'finish_upload_in_storage', _the_other_first)
+    monkeypatch.setattr(fake_storage, 'complete_multipart_upload', lambda *args, **kwargs: None)
+    with pytest.raises(ValidationError, match='no longer being uploaded'):
+        complete()
+    assert TransferFile.objects.get(pk=file.pk).uploaded
+    assert file.storage_key in fake_storage.objects

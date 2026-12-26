@@ -13,6 +13,7 @@ from django.db.models import QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.models import AccountDelegation, User
 from apps.billing.models import CreditAccount
 
 from .. import services
@@ -269,6 +270,21 @@ class TestAdding:
         assert requests.cleanup_abandoned_files(storage=fake_storage) == 1
         assert sent.files.count() == 2
 
+    def test_also_when_the_transfer_ended_meanwhile(self, sent, fake_storage):
+        file = _start(sent, fake_storage)
+        TransferFile.objects.filter(pk=file.pk).update(
+            created_at=timezone.now() - timedelta(hours=25)
+        )
+        Transfer.objects.filter(pk=sent.pk).update(status=TransferStatus.EXPIRED)
+        assert requests.cleanup_abandoned_files(storage=fake_storage) == 1
+
+    def test_an_unfinished_upload_never_names_the_page(self, sent, fake_storage):
+        _start(sent, fake_storage, 'unfinished.txt')
+        _seed_file(sent, fake_storage, 'three.txt')
+        for name in ('one.txt', 'two.txt'):
+            editing.remove_file(sent, _named(sent, name), storage=fake_storage)
+        assert _fresh(sent).display_name == 'three.txt'
+
     def test_an_unfinished_upload_of_a_draft_is_not_theirs_to_clean(
         self, draft_transfer, fake_storage
     ):
@@ -295,6 +311,13 @@ class TestRemoving:
         assert _fresh(sent).size_bytes == 100
         event.refresh_from_db()
         assert (event.file, event.file_name) == (None, 'one.txt')
+
+    def test_one_removed_while_it_is_being_asked_for(self, client, sent, fake_storage):
+        file = _named(sent, 'one.txt')
+        editing.remove_file(sent, file, storage=fake_storage)
+        with pytest.raises(ValidationError, match='not part of'):
+            services.record_download(sent, file, '1.2.3.4', storage=fake_storage)
+        assert not DownloadEvent.objects.exists()
 
     def test_the_last_file_stays(self, sent, fake_storage):
         # An upload on its way is not a file yet.
@@ -441,6 +464,20 @@ class TestEmailAgain:
             services.email_recipients_again(told, charge=charged.append)
         assert (sent_emails, charged) == ([], [])
 
+    @pytest.mark.parametrize(
+        'fields',
+        [
+            {'status': TransferStatus.DISABLED},
+            {'status': TransferStatus.SUSPENDED},
+            {'expires_at': timezone.now() - timedelta(hours=1)},
+        ],
+    )
+    def test_never_a_link_that_does_not_work(self, told, sent_emails, fields):
+        Transfer.objects.filter(pk=told.pk).update(**fields)
+        with pytest.raises(ValidationError, match="link doesn't work"):
+            services.email_recipients_again(_fresh(told))
+        assert sent_emails == []
+
     def test_the_button(self, web, told, sent_emails, settings):
         url = reverse('file_transfer:email-again', args=[told.pk])
         page = reverse('t:download', args=[told.slug])
@@ -579,6 +616,35 @@ class TestPage:
         assert 'one.txt (removed)' in html and '1 file\n' in html
 
 
+class TestActingAsAnotherAccount:
+    def _acting(self, client, grantor, apps):
+        for user in (grantor, delegate := new_user(name='Al', email='al@example.com')):
+            User.objects.filter(pk=user.pk).update(email_confirmed=True)
+        grant = AccountDelegation.objects.create(
+            grantor=grantor,
+            invited_email=delegate.email,
+            delegate=delegate,
+            accepted_at=timezone.now(),
+            apps=apps,
+            last_sent_at=timezone.now(),
+        )
+        client.force_login(delegate)
+        client.post(reverse('accounts:acting-start', args=[grant.pk]))
+
+    def test_their_transfers_can_be_edited(self, client, sent, fake_storage):
+        self._acting(client, sent.owner, ['file_transfer'])
+        assert client.get(reverse('file_transfer:edit', args=[sent.pk])).status_code == 200
+        response = _post(client, 'edit-remove-file', sent.pk, _named(sent, 'one.txt').pk)
+        assert response.status_code == 200
+        assert sent.files.count() == 1
+
+    def test_not_without_the_app(self, client, sent, fake_storage):
+        self._acting(client, sent.owner, ['notes'])
+        assert client.get(reverse('file_transfer:edit', args=[sent.pk])).status_code == 302
+        _post(client, 'edit-remove-file', sent.pk, _named(sent, 'one.txt').pk)
+        assert sent.files.count() == 2
+
+
 class TestDetails:
     def test_saves_and_shows_them_without_leaving(self, web, sent):
         response = web.post(
@@ -667,6 +733,12 @@ class TestEndpoints:
             args=[sent_album.pk, _named(sent_album, 'a.jpg').pk],
         )
         assert web.get(url).status_code == 302
+
+    def test_a_disabled_album_says_why(self, web, sent_album):
+        Transfer.objects.filter(pk=sent_album.pk).update(status=TransferStatus.DISABLED)
+        response = _post(web, 'edit-album-sort', sent_album.pk, body={'sort': 'name'})
+        assert response.status_code == 422
+        assert response.json() == {'error': editing.NOT_ACTIVE_MESSAGE}
 
     def test_the_draft_endpoints_refuse_a_sent_album(self, web, sent_album, ft_settings):
         ft_settings.albums_enabled = True

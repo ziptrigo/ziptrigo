@@ -139,14 +139,12 @@ def complete_file(
         else:
             if uploads.record_upload(locked, fresh, upload_id, info, timezone.now()):
                 uploads.refresh_size(locked)
-                invalidate_zip(locked, storage=storage)
+                invalidate_zip(locked, storage=storage, in_use=True)
                 album.add_to_sent(locked)
             else:
                 refused = ValidationError(GONE_MESSAGE)
     if refused is not None:
-        # Not when another request completed this very upload: the object is the file.
-        if not TransferFile.objects.filter(pk=fresh.pk, uploaded=True).exists():
-            file_removal.delete_object(fresh.storage_key, storage)
+        file_removal.discard_upload(fresh, storage)
         raise refused
     return fresh
 

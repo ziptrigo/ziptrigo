@@ -1552,7 +1552,7 @@ ticked, and a second one with **Low res only**. A signed-out window; a real phon
 **Purpose:** the sender adds, removes and arranges files after sending, and can tell the recipients (`/transfer/<id>/edit/`).
 **Preconditions:** albums switched on (FT-77, step 2; switch them off at the end); Session B (`qa.user`) sends an album `Algarve` to `RCPT1` with
 `b.jpg`, `a.jpg`, `c.jpg` and `notes.txt`, and an ordinary transfer with `one.txt`; one more photo `d.jpg`; a signed-out window. A real phone, or
-DevTools' phone mode, for step 9.
+DevTools' phone mode, for step 11.
 
 | # | Action | Expected result |
 |---|---|---|
@@ -1564,11 +1564,13 @@ DevTools' phone mode, for step 9.
 | 6 | Tick both that are left, **Remove**. | "These are all the photos ... An album needs at least one photo." with **Close** only. |
 | 7 | **Edit title & message**, change both, **Save changes**. | Both change in place, with no reload. |
 | 8 | **Done**. More than 10 minutes after sending, click **Email them again**. | The page recipients see, and "You added 1 photo. 1 recipient hasn't been emailed about it." Then "Emailed 1 recipient again.", the card is gone, and `/__e2e__/mail/?to=<RCPT1>` has a second email with the new cover. Pressed earlier: "They were emailed recently; you can email them again in N minutes." and no email. |
-| 9 | On the phone, open the edit page and tap a photo. | It is ticked, and **Set as cover**, **To start**, **To end** and **Remove** are in the bar at the bottom. The handle drags; elsewhere the page scrolls. |
-| 10 | `/transfer/`, **Edit files** on the ordinary transfer; remove `one.txt`. | "This is the only file ... A transfer needs at least one file." with **Close** only. |
-| 11 | Signed out, download `one.txt`. Session B: add `two.txt`, remove `one.txt`, **Done**; then **Manage** on its dashboard row. | The page lists `two.txt` only. The log says "one.txt (removed)". |
-| 12 | **Disable** it, then open its `/transfer/<id>/edit/`. | Back on the dashboard: "Files can only be changed while the transfer is active." The row has no **Edit files**. |
-| 13 | Open the album's edit address as another account. | 404. |
+| 9 | Edit again, tick two photos, **Remove**, confirm, and click **Done** at once. Edit again, type a new title and click **Done** without saving it. | Both times it waits ("Removing 2"), then the recipients' page has the change. |
+| 10 | Add a large photo and click **Cancel** on its tile while it uploads. Set DevTools to Offline and add another. | The first tile goes. The second says **Failed** or **Paused**, and a red line above the photos says why; online again, **Retry** or **Choose the file** finishes it. |
+| 11 | On the phone, open the edit page and tap a photo. | It is ticked, and **Set as cover**, **To start**, **To end** and **Remove** are in the bar at the bottom. The handle drags; elsewhere the page scrolls. |
+| 12 | `/transfer/`, **Edit files** on the ordinary transfer; remove `one.txt`. | "This is the only file ... A transfer needs at least one file." with **Close** only. |
+| 13 | Signed out, download `one.txt`. Session B: add `two.txt`, remove `one.txt`, **Done**; then **Manage** on its dashboard row. | The page lists `two.txt` only. The log says "one.txt (removed)". |
+| 14 | **Disable** it, then open its `/transfer/<id>/edit/`. | Back on the dashboard: "Files can only be changed while the transfer is active." The row has no **Edit files**. |
+| 15 | Open the album's edit address as another account. | 404. |
 
 ## Out of scope
 

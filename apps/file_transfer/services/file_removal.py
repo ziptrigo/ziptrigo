@@ -25,6 +25,13 @@ def delete_object(key: str, storage: S3Storage) -> None:
         logger.exception('Could not delete the object %s', key)
 
 
+def discard_upload(file: TransferFile, storage: S3Storage) -> None:
+    """Delete what S3 assembled for an upload that was refused. Not when another request completed
+    this very upload meanwhile (a retry whose first answer was lost): the object is the file."""
+    if not TransferFile.objects.filter(pk=file.pk, uploaded=True).exists():
+        delete_object(file.storage_key, storage)
+
+
 def remove(
     transfer: Transfer,
     file: TransferFile,

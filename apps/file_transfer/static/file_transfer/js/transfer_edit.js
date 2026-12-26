@@ -3,6 +3,9 @@
  * stays hidden), removing them, and saying what is saved. The photos of an album are `album_editor.js`;
  * the list here is every file of an ordinary transfer, or an album's files that aren't photos.
  *
+ * Leaving would cut short what is on its way, so **Done** first waits for removals and saves, saves a
+ * title or message still being written, and stays if any of it fails. Leaving another way asks.
+ *
  * Names come from users: they only ever reach the page as text or attribute values.
  */
 (function () {
@@ -40,7 +43,8 @@
         const csrftoken = getCookie('csrftoken');
         const rows = new Map();
         let files = [];
-        let saving = false;
+        let removalFailed = false;
+        const doneLink = byId('edit-done');
         let shownState = '';
         let upload = null;
 
@@ -53,12 +57,9 @@
             showUploads: true,
             title: function () { return byId('edit-title').textContent; },
             hasPassword: function () { return hasPassword; },
-            removeFiles: function (ids) { return upload.removeFiles(ids); },
+            removeFiles: removeFiles,
             retry: function (id) { upload.retry(id); },
-            onSaving: function (busy) {
-                saving = busy;
-                drawState();
-            },
+            onSaving: function () { drawState(); },
             onDraw: function (photos, cover) {
                 const count = photos.length + (photos.length === 1 ? ' photo' : ' photos');
                 const busy = album ? album.preparingCount(photos) : 0;
@@ -72,15 +73,89 @@
 
         function drawState() {
             const uploading = files.filter(function (f) { return f.active; }).length;
-            const text = uploading ? 'Uploading ' + uploading : saving ? 'Saving'
-                : album && album.unsaved() ? 'Not saved' : 'Saved';
+            const removing = files.filter(function (f) { return f.removing; }).length;
+            const text = uploading ? 'Uploading ' + uploading : removing ? 'Removing ' + removing
+                : album && album.saving() ? 'Saving'
+                    : removalFailed || (album && album.unsaved()) ? 'Not saved'
+                        : unsavedText() ? 'Not saved yet' : 'Saved';
             if (text === shownState) return;
             shownState = text;
             state.replaceChildren(icon('fas mr-1 ' + ({
                 'Saved': 'fa-check text-green-700 dark:text-green-400',
                 'Not saved': 'fa-triangle-exclamation text-red-600 dark:text-red-400',
+                'Not saved yet': 'fa-pen',
             }[text] || 'fa-circle-notch fa-spin')), text);
         }
+
+        // The title or message differs from what is saved (the form is swapped for a new one by a save).
+        function unsavedText() {
+            const form = document.querySelector('#edit-details form');
+            return Array.from(form.querySelectorAll('input[name="title"], textarea[name="message"]')).some(
+                function (field) { return field.value !== field.defaultValue; }
+            );
+        }
+
+        // Saves the title and message; whether that worked.
+        function saveText() {
+            const form = document.querySelector('#edit-details form');
+            return new Promise(function (resolve) {
+                document.addEventListener('htmx:afterRequest', function answered(event) {
+                    // `detail.elt` is the form's parent once the answer has replaced the form.
+                    if (event.detail.requestConfig.elt !== form) return;
+                    document.removeEventListener('htmx:afterRequest', answered);
+                    // A refusal is a 422, swapped in like an answer.
+                    resolve(event.detail.xhr.status === 200);
+                });
+                form.requestSubmit();
+            });
+        }
+
+        async function removeFiles(ids) {
+            const removed = await upload.removeFiles(ids);
+            removalFailed = !removed;
+            if (removed) byId('upload-error').textContent = '';
+            drawState();
+            return removed;
+        }
+
+        async function removals() {
+            while (files.some(function (f) { return f.removing; })) {
+                await new Promise(function (resolve) { window.setTimeout(resolve, 50); });
+            }
+        }
+
+        doneLink.addEventListener('click', async function (event) {
+            // A new tab leaves this page as it is.
+            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            if (doneLink.getAttribute('aria-disabled') === 'true') return;
+            doneLink.setAttribute('aria-disabled', 'true');
+            doneLink.classList.add('opacity-50');
+            try {
+                removalFailed = false;
+                const failures = album ? album.failures() : 0;
+                await removals();
+                if (album) await album.settled();
+                if (removalFailed || (album && album.failures() > failures)) return;
+                if (unsavedText() && !await saveText()) {
+                    byId('edit-details').scrollIntoView({ block: 'center' });
+                    return;
+                }
+                window.location.assign(doneLink.href);
+            } finally {
+                doneLink.removeAttribute('aria-disabled');
+                doneLink.classList.remove('opacity-50');
+                drawState();
+            }
+        });
+        // Uploads and removals ask for themselves (`resumable_upload.js`).
+        window.addEventListener('beforeunload', function (event) {
+            if ((album && album.saving()) || unsavedText()) event.preventDefault();
+        });
+        ['input', 'reset', 'htmx:afterSwap'].forEach(function (name) {
+            // After the form has been reset or swapped.
+            document.addEventListener(name, function () { window.setTimeout(drawState, 0); });
+        });
 
         // -- The list of files -----------------------------------------------------------------
 
@@ -95,9 +170,23 @@
         }
 
         function drawRow(row, file) {
-            const signature = JSON.stringify([file.name, file.uploaded, file.status, file.progress, file.error, file.action]);
-            if (row.dataset.shown === signature) return;
-            row.dataset.shown = signature;
+            const stopped = !!(file.error || file.action);
+            const signature = JSON.stringify([file.name, file.uploaded, stopped, file.error, file.action]);
+            if (row.dataset.shown !== signature) {
+                row.dataset.shown = signature;
+                const focused = row.contains(document.activeElement);
+                row.replaceChildren.apply(row, rowParts(file, stopped));
+                if (focused) row.querySelector('button').focus();
+            }
+            // In place: a button redrawn under the pointer would swallow the click.
+            const fill = row.querySelector('[data-fill]');
+            if (fill) {
+                fill.style.width = file.progress + '%';
+                row.querySelector('[data-status]').textContent = file.status;
+            }
+        }
+
+        function rowParts(file, stopped) {
             const box = element('span', 'h-9 w-9 shrink-0 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300');
             const known = ICONS.find(function (pair) { return pair[0].test(file.name); });
             box.appendChild(icon('fas ' + (known ? known[1] : 'fa-file')));
@@ -110,7 +199,7 @@
             text.appendChild(line);
             if (file.uploaded) {
                 text.appendChild(element('p', 'text-xs text-gray-500 dark:text-gray-400', file.sizeText));
-            } else if (file.error || file.action) {
+            } else if (stopped) {
                 const problem = element('p', 'text-xs text-red-600 dark:text-red-400');
                 problem.setAttribute('role', 'alert');
                 const again = element('button', 'underline font-medium', file.action === 'retry' ? 'Retry' : 'Choose the file');
@@ -122,9 +211,11 @@
                 const progress = element('div', 'mt-1.5 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400');
                 const track = element('span', 'h-1.5 flex-1 rounded-full bg-gray-200 dark:bg-gray-600');
                 const fill = element('span', 'block h-full rounded-full bg-sage-400');
-                fill.style.width = file.progress + '%';
+                fill.setAttribute('data-fill', '');
                 track.appendChild(fill);
-                progress.append(track, element('span', 'tabular-nums', file.status));
+                const status = element('span', 'tabular-nums');
+                status.setAttribute('data-status', '');
+                progress.append(track, status);
                 text.appendChild(progress);
             }
             const bin = element('button', 'btn h-9 w-9 shrink-0 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600');
@@ -133,9 +224,7 @@
             bin.setAttribute('aria-label', 'Remove ' + file.name);
             bin.appendChild(icon('fas fa-trash'));
             bin.addEventListener('click', function () { remove(file.id); });
-            const hadFocus = row.contains(document.activeElement);
-            row.replaceChildren(box, text, bin);
-            if (hadFocus) bin.focus();
+            return [box, text, bin];
         }
 
         function drawList() {
@@ -182,7 +271,10 @@
                 if (!ok) return;
             }
             const place = listed().findIndex(function (f) { return f.id === id; });
-            if (!await upload.removeFiles([id])) return;
+            if (!await removeFiles([id])) {
+                byId('upload-error').scrollIntoView({ block: 'center' });
+                return;
+            }
             const next = list.children[Math.min(place, list.children.length - 1)];
             const target = next ? next.querySelector('button[title="Remove"]') : byId('pick-files-btn');
             target.focus();

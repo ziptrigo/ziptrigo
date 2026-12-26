@@ -46,7 +46,7 @@
  * The edit page of a sent transfer (`transfer_edit.js`) draws the files itself, from the rest of what
  * `onChange` says: `isNew` (chosen in this page load), `type` (the browser's), `sizeText`, `status`,
  * `progress`, `error` and `action` (`retry` or `choose`, what the returned `retry(id)` will do; empty
- * when there is nothing to do).
+ * when there is nothing to do) and `removing` (its removal is on its way).
  */
 function getCookie(name) {
     const value = `; ${document.cookie}`;
@@ -95,6 +95,7 @@ function initFileTransferUpload(options) {
                 isNew: f.key.indexOf('new-') === 0, type: f.file ? f.file.type : '',
                 sizeText: formatSize(f.size), status: statusText(f), progress: f.progress || 0,
                 error: f.uploaded ? '' : f.error || '', action: actionOf(f),
+                removing: !!f.removing,
             };
         }));
     }
@@ -712,14 +713,26 @@ function initFileTransferUpload(options) {
     // Remove several files, one after the other, stopping at the first that fails. The whole run
     // is one removal the send form waits for.
     function removeFiles(ids) {
+        const leaving = Array.from(files.values()).filter(function (f) {
+            return ids.includes(f.key) || ids.includes(f.serverId);
+        });
+        leaving.forEach(function (f) { f.removing = true; });
         const job = (async function () {
-            for (const id of ids) {
-                if (!await removeOne(id)) return false;
+            try {
+                for (const id of ids) {
+                    if (!await removeOne(id)) return false;
+                }
+                return true;
+            } finally {
+                leaving.forEach(function (f) { f.removing = false; });
             }
-            return true;
         })();
         removals.add(job);
-        job.finally(function () { removals.delete(job); });
+        job.finally(function () {
+            removals.delete(job);
+            changed();
+        });
+        changed();
         return job;
     }
 
@@ -750,7 +763,10 @@ function initFileTransferUpload(options) {
 
     // Files still waiting are only known to this page: a reload would forget them.
     window.addEventListener('beforeunload', function (e) {
-        const active = Array.from(files.values()).some(function (f) { return f.queued || f.running; });
+        // A removal cut short would leave a file its owner believes is gone.
+        const active = Array.from(files.values()).some(function (f) {
+            return f.queued || f.running || f.removing;
+        });
         if (active && !submitted) e.preventDefault();
     });
 

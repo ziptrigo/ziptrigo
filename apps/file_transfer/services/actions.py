@@ -25,6 +25,7 @@ from ..models import (
 )
 from . import album, album_choices, limits
 from .blocklist import check_not_blocked
+from .downloads import is_available
 from .emails import send_transfer_notification
 from .expiry_choices import resolve_expiry
 from .lifecycle import end_transfer
@@ -45,10 +46,17 @@ ChargeEmails = Callable[[int], None]
 
 def charge_recipient_emails(user, count: int) -> None:
     """Spend `count` hits (one per email about to go out) of the per-user
-    `FT_RECIPIENT_EMAIL_USER` budget, shared by the dashboard and `/api/ft/`. Raises
-    `ratelimit.RateLimitExceeded` (with how long to wait) at the first hit over the limit; the
-    ones already made stay spent. Pass it to the service functions as `charge`, which call it only
-    once nothing else can refuse the request, so a refused one costs no budget."""
+    `FT_RECIPIENT_EMAIL_USER` budget, shared by the dashboard and `/api/ft/`. What is left is read
+    first: emails that don't all fit raise `ratelimit.RateLimitExceeded` (with how long to wait) and
+    spend nothing. Only a race with another request can still run out part way. Pass it to the
+    service functions as `charge`, which call it only once nothing else can refuse the request, so a
+    refused one costs no budget."""
+    left = ratelimit.peek_user(user, 'FT_RECIPIENT_EMAIL_USER')
+    # `remaining` is -1 when nothing is counted (limiting off, storage failure): always allowed.
+    if not left.allowed or 0 <= left.remaining < count:
+        raise ratelimit.RateLimitExceeded(
+            retry_after=left.retry_after, message=ratelimit.retry_message(left.retry_after)
+        )
     for _ in range(count):
         result = ratelimit.hit_user(user, 'FT_RECIPIENT_EMAIL_USER')
         if not result.allowed:
@@ -358,10 +366,12 @@ def email_recipients_again(
     transfer: Transfer, *, ip: str | None = None, charge: ChargeEmails | None = None
 ) -> int:
     """Email the transfer again to every recipient not emailed since the newest file was added; how
-    many. The refusals of `resend_recipient_email`: while one of them was emailed less than
-    `RESEND_COOLDOWN` ago nobody is, so nobody gets it twice from pressing again later."""
-    _require_actionable(transfer)
+    many. The refusals of `resend_recipient_email`, and the link has to work: it is what they are
+    sent. While one of them was emailed less than `RESEND_COOLDOWN` ago nobody is, so nobody gets it
+    twice from pressing again later."""
     _require_not_held(transfer)
+    if not is_available(transfer):
+        raise ValidationError("The link doesn't work right now, so nobody was emailed.")
     if transfer.owner is not None:
         check_not_blocked(email=transfer.owner.email, ip=ip)
     newest = _newest_file(transfer)

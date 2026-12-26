@@ -61,6 +61,9 @@ def create_report(
         transfer=transfer,
         transfer_title=transfer.title,
         transfer_message=transfer.message,
+        transfer_files='\n'.join(
+            transfer.files.filter(uploaded=True).values_list('name', flat=True)
+        ),
         reason=reason,
         details=details,
         reporter_email=reporter_email,

@@ -3212,7 +3212,7 @@ whole days >= 1 (it is `int()`-parsed on every anonymous send) and `ReceiptsSett
 only the supported content types.
 
 `AbuseReportAdmin` (`/admin/file_transfer/abusereport/`, issue #59) is a read-only report list --
-filter by status/reason/date, a link to the reported transfer, the transfer's title and message as they were when
+filter by status/reason/date, a link to the reported transfer, the transfer's title, message and file names as they were when
 reported -- with three bulk actions: "Dismiss",
 and "Take down"/"Block sender" (both two-step, an intermediate confirmation page collecting a
 reason, same shape as `CreditTransactionAdmin`'s adjustment tool). `TransferAdmin`
@@ -3746,7 +3746,8 @@ being left an orphan (`services.lifecycle.delete_transfer_files` / `end_transfer
 `zip_status` themselves, for the ordinary case where deletion runs after the zip already exists).
 **The files can change under it** (a file request, a sent transfer being edited): `zip.invalidate_zip`, called under the
 transfer's row lock with the change, forgets the zip whatever its state, a running build included. Each build has its own
-key, so one that was replaced finds it out at the end, deletes only its own object and leaves the newer one alone.
+key, so one that was replaced stops before its next file and leaves the newer one alone. Builds are on the `default` queue below the
+emails' priority. When a file was only *added* (`in_use=True`), a finished zip is deleted once an address handed out for it no longer works.
 Zip entries de-duplicate a repeated `TransferFile.name` (`a (1).txt`), flatten `/`/`\` out of the
 name (a "zip slip" guard against a naive/vulnerable extractor -- `services.limits.validate_filename`
 only strips control characters, so a raw path stays in the stored name otherwise), and carry the
@@ -4019,7 +4020,7 @@ for byte as before. A file request's owner keeps today's behaviour (owner downlo
 on the sent page; the anonymous sender's manage page has none (there is no signed-in owner to recognise, so their downloads there would be counted). The page now reads `request.user`: the owner's answers (page and 404) carry `Cache-Control: private, no-store` and `Vary: Cookie` (recipients' answers are unchanged), and the preview dialog gets `data-owner="1"` so after View full it says "Not counted: you sent this transfer." instead of "This counted as a download.". While **acting as another account** (#422) `/t/` runs as the real user, so a delegate is a recipient
 there (accepted). Not in the API or CLI. Tests: `apps/file_transfer/tests/test_owner_view.py`; AI case FT-75.
 
-**Editing a sent transfer** (`services/editing.py`, `file_removal.py`, `views/edit.py`, `edit.html`, `transfer_edit.js`; migration `0019`; mock
+**Editing a sent transfer** (`services/editing.py`, `file_removal.py`, `views/edit.py`, `edit.html`, `transfer_edit.js`; migrations `0019`, `0020`; mock
 `docs/ui-design/mocks/transfer-edit.html`). Its owner adds and removes files and, for an album, changes the order and the cover, at
 `/transfer/<id>/edit/` (**Edit album** / **Edit files** on the owner's banner of `/t/<slug>/` and on the dashboard row). It is a signed-in page of its
 own, so the public page carries none of it and it works while acting as another account. Each change is saved when it is made and is what
@@ -4032,9 +4033,11 @@ people with the link see from then on.
   longer be changed is deleted; abandoned ones go with the requests' (`cleanup_abandoned_files`).
 - *Removing* is for good. The last file stays, and an album's last photo. A removed cover makes the first photo the cover. **The download log
   keeps the name** (`DownloadEvent.file_name`, set when a file is removed): "x.pdf (removed)".
+- **Done** waits for removals and saves on their way, saves a title or message still being written, and stays if any of it fails; leaving another
+  way asks. The bar says what is going on ("Removing 2", "Not saved"). A photo that didn't upload says why above the grid.
 - *Telling the recipients*: nobody is emailed by a change. The owner's banner says how many files were added since recipients were last emailed
   (`actions.unannounced`, from `uploaded_at` and `last_sent_at`: no state of its own; **Dismiss** is kept in the browser) and **Email them
-  again** (`email_recipients_again`) sends the ordinary email to those, with a resend's checks, cooldown (one recipient in it: nobody is
+  again** (`email_recipients_again`) sends the ordinary email to those, while the link works, with a resend's checks, cooldown (one recipient in it: nobody is
   emailed) and budget (`FT_RECIPIENT_EMAIL_USER`, one hit per email).
 - *Endpoints*: JSON, the send page's shapes (`edit/files/...`, `FT_UPLOAD_USER`; `edit/album/...`, the views of `views/album.py` with `sent=True`,
   the `FT_ALBUM_*` limits; they work while albums are switched off). The title and message are saved in place (`edit-details`), never by a reload:
@@ -4077,8 +4080,8 @@ under the send's rules (`clean_title`, `limits.clean_message`). Refused on an en
 blocked sender; nobody is emailed; the write is conditional, so a hold or takedown landing after the checks wins. A success
 redraws the row with Manage open and the focus on the button; a refusal of a still-editable transfer is retargeted into the
 form's `#details-msg-<id>` slot (with `field_errors`), so what was typed stays, while a held or ended one redraws the row. A
-report keeps a copy of both as they were (`AbuseReport.transfer_title` / `transfer_message`, shown read-only in the admin),
-since a sender can rewrite them afterwards. A request already has both in its **Settings**. Both rows' password boxes use
+report keeps a copy of both, and of the file names, as they were (`AbuseReport.transfer_title` / `transfer_message` /
+`transfer_files`, shown read-only in the admin), since a sender can change them afterwards. A request already has both in its **Settings**. Both rows' password boxes use
 `partials/password_field.html`'s show / hide eye (it shows only what is being typed: the saved password is a hash). **A
 message's line endings are stored as `\n`** everywhere (send, anonymous send, request, edit, preview: `limits.clean_message`,
 and `forms.MessageField` for the send forms' `max_length`). Not done: `PATCH /transfers/{id}` and the CLI can't change a

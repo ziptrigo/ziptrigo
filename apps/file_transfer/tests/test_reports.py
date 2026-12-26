@@ -6,7 +6,14 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from ..models import AbuseReport, AbuseReportReason, AbuseReportStatus, Transfer, TransferStatus
+from ..models import (
+    AbuseReport,
+    AbuseReportReason,
+    AbuseReportStatus,
+    Transfer,
+    TransferFile,
+    TransferStatus,
+)
 from ..services import password as password_service
 from ..services.reports import create_report
 
@@ -267,13 +274,19 @@ def test_report_form_errors_name_the_field_and_list_it_for_a_visitor_without_jav
     assert '<noscript>' in html
 
 
-def test_a_report_keeps_what_the_title_and_message_said(draft_transfer):
+def test_a_report_keeps_what_the_title_message_and_files_were(draft_transfer):
     draft_transfer.title = 'Invoice'
     draft_transfer.message = 'Pay here'
     draft_transfer.save()
+    for name, uploaded in (('login.html', True), ('b.pdf', True), ('later.zip', False)):
+        TransferFile.objects.create(
+            transfer=draft_transfer, name=name, size=1, part_size_bytes=1, uploaded=uploaded
+        )
 
     report = create_report(draft_transfer, reason=AbuseReportReason.PHISHING_SPAM)
     Transfer.objects.filter(pk=draft_transfer.pk).update(title='Holiday', message='Photos')
+    draft_transfer.files.all().delete()
 
     report.refresh_from_db()
     assert (report.transfer_title, report.transfer_message) == ('Invoice', 'Pay here')
+    assert report.transfer_files == 'login.html\nb.pdf'

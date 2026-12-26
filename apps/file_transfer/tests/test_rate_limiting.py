@@ -386,6 +386,18 @@ class TestRecipientEmailRateLimit:
         assert 'a@example.com' in response.content.decode()  # the row is kept, not replaced
         assert len(queued) == 2
 
+    def test_emails_that_do_not_all_fit_spend_nothing(self, active, settings):
+        from apps.core import ratelimit
+
+        from ..services import charge_recipient_emails
+
+        owner = active[0].owner
+        _enable(settings, 'FT_RECIPIENT_EMAIL_USER', limit=3)
+        charge_recipient_emails(owner, 1)
+        with pytest.raises(ratelimit.RateLimitExceeded, match='minute'):
+            charge_recipient_emails(owner, 3)
+        charge_recipient_emails(owner, 2)
+
     def test_web_non_htmx_gets_the_429_page(self, client, active, queued, settings):
         transfer, recipient = active
         _enable(settings, 'FT_RECIPIENT_EMAIL_USER', limit=1)
