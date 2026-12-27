@@ -3,23 +3,33 @@
    `vendorCombobox` Alpine component), the Vetted / New vendor chip, the name the AI read, and, for a
    vendor nobody has vetted yet, the "Mark as vetted" button. Typing a name or picking a vendor moves
    *this* receipt to it when the form is saved; "Rename vendor..." renames the vendor itself, for all of
-   its receipts. (The form sets `hx-disabled-elt="find button[type='submit']"`, which htmx 2.0 can't resolve
-   for a request made by a control that has no such button inside it: every htmx control in here sets
-   its own, or `unset`.) Re-rendered on its own (outerHTML) by "Mark as vetted". Needs `receipt`, `vendor`
-   (None when the receipt has none), `vendor_receipt_count`, `read_as`, `teaches`, `missing`, `trashed`
+   its receipts, and "Open vendor" goes to its page (also from a receipt in the Trash: it only looks). Both are
+   hidden while another name is in the field, since they are about the saved vendor. (The form sets
+   `hx-disabled-elt="find button[type='submit']"`, which htmx 2.0 can't resolve for a request made by a
+   control that has no such button inside it: every htmx control in here sets its own, or `unset`.)
+   Re-rendered on its own (outerHTML) by "Mark as vetted". Needs `receipt`, `vendor` (None when the receipt
+   has none), `vendor_receipt_count`, `read_as`, `teaches`, `missing`, `trashed`
    and `detail_url`. {% endcomment %}
 <div id="vendor-field" class="mb-4" x-data="vendorCombobox"
      data-name="{{ receipt.vendor }}" data-vendor-id="{{ receipt.vendor_ref_id|default_if_none:'' }}"
      data-extracted="{{ receipt.vendor_extracted }}" @click.outside="close()">
     <div class="flex items-baseline justify-between gap-3 mb-1">
         <label for="id_vendor" class="text-sm font-medium">Vendor <span class="text-amber-700 dark:text-amber-400" aria-hidden="true">*</span></label>
-        {% if vendor and not trashed %}
-        <button type="button" x-show="!changed"
-                hx-get="{% url 'vendors:rename' vendor.pk %}?next={{ detail_url|urlencode:'' }}"
-                hx-target="#vendor-modal" hx-swap="innerHTML" hx-disabled-elt="this"
-                class="inline-flex items-center gap-1 rounded-md text-xs text-sage-600 dark:text-sage-300 hover:underline">
-            <i class="fas fa-pen" aria-hidden="true"></i>Rename vendor&hellip;
-        </button>
+        {% if vendor %}
+        <div x-show="!changed" class="flex items-baseline gap-4">
+            <a href="{% url 'vendors:detail' vendor.pk %}?from=receipts"
+               class="inline-flex items-center gap-1 rounded-md text-xs text-sage-600 dark:text-sage-300 hover:underline">
+                <i class="fas fa-store" aria-hidden="true"></i>Open vendor
+            </a>
+            {% if not trashed %}
+            <button type="button"
+                    hx-get="{% url 'vendors:rename' vendor.pk %}?next={{ detail_url|urlencode:'' }}"
+                    hx-target="#vendor-modal" hx-swap="innerHTML" hx-disabled-elt="this"
+                    class="inline-flex items-center gap-1 rounded-md text-xs text-sage-600 dark:text-sage-300 hover:underline">
+                <i class="fas fa-pen" aria-hidden="true"></i>Rename vendor&hellip;
+            </button>
+            {% endif %}
+        </div>
         {% endif %}
     </div>
     <div class="relative">

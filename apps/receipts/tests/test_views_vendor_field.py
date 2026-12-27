@@ -238,6 +238,7 @@ class TestReceiptPage:
         assert 'role="combobox"' in field and reverse('vendors:suggest') in field
         assert 'Rename vendor' in field and reverse('vendors:rename', args=[acme.pk]) in field
         assert f'next={url("detail", receipt.pk).replace("/", "%2F")}' in field
+        assert f'href="{reverse("vendors:detail", args=[acme.pk])}?from=receipts"' in field
         assert 'Read on the receipt as' in field and 'ACME Industries, LLC' in field
         assert 'Filed under your vendor ACME (3 receipts)' in field
         assert 'Mark as vetted' not in field
@@ -288,22 +289,26 @@ class TestReceiptPage:
 
         assert 'Read on the receipt as' not in self.field(web, receipt)
 
-    def test_a_receipt_without_a_vendor_has_no_chip_or_rename(self, web, make):
+    def test_a_receipt_without_a_vendor_has_no_chip_or_links(self, web, make):
         receipt = make(status=ReceiptStatus.NEEDS_REVIEW)
 
         field = self.field(web, receipt)
 
         assert "couldn't read the vendor" in field and 'border-amber-600' in field
         assert 'Rename vendor' not in field and 'Mark as vetted' not in field
+        assert 'Open vendor' not in field
         assert 'name="vendor_id" value=""' in field
 
-    def test_a_trashed_receipt_cannot_rename_or_vet(self, web, funded_user, make):
+    def test_a_trashed_receipt_can_open_its_vendor_but_not_rename_or_vet_it(
+        self, web, funded_user, make
+    ):
         vendor = create_vendor(funded_user, 'Hetzner')
         receipt = make(vendor='Hetzner', vendor_ref=vendor, deleted_at=timezone.now())
 
         field = self.field(web, receipt)
 
         assert 'Rename vendor' not in field and 'Mark as vetted' not in field
+        assert f'href="{reverse("vendors:detail", args=[vendor.pk])}?from=receipts"' in field
 
     def test_the_page_loads_the_combobox_and_has_a_host_for_the_dialog(self, web, acme, make):
         receipt = make(vendor='ACME', vendor_ref=acme)

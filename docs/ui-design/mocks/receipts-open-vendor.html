@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Open the vendor from a receipt - Receipts - ZipTrigo (mock)</title>
+    <link rel="icon" type="image/png" href="../../../apps/core/static/core/images/logo_32x32.png">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script src="../reference/assets/reference.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="../../../apps/core/static/core/css/color_schemes.css">
+    <link rel="stylesheet" href="../../../apps/core/static/core/css/site.css">
+</head>
+<!--
+  MOCK, not wired to anything: a way from a receipt to its vendor's page (/vendors/<id>/).
+
+  Option A (chosen and built): an "Open vendor" link to the left of "Rename vendor...", in the vendor field's top right.
+    The W-9 page has the same link, with the same words, in the same place.
+  Option B: the same link as an icon only, with a tooltip and a screen-reader name.
+
+  Rules, the same for both:
+    - Opens in the same tab, at /vendors/<id>/?from=receipts.
+    - Not shown when the receipt has no vendor.
+    - Hidden while the vendor box holds a different, unsaved name (as "Rename vendor..." already is).
+    - Still shown on a receipt in the Trash, where "Rename vendor..." is not: it only looks.
+-->
+<body class="min-h-screen bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans">
+
+    <div class="bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100 text-sm">
+        <div class="container mx-auto px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span class="font-semibold"><i class="fas fa-flask mr-1" aria-hidden="true"></i>Mock</span>
+            <button type="button" data-option="a" class="underline">A. Text link (chosen)</button>
+            <button type="button" data-option="b" class="underline">B. Icon only</button>
+            <button type="button" id="mock-theme" class="ml-auto underline">Toggle dark</button>
+        </div>
+    </div>
+
+    <main class="container mx-auto px-4 py-8 max-w-5xl">
+        <a href="#" class="text-sm text-sage-600 dark:text-sage-300 hover:underline"><i class="fas fa-arrow-left mr-1" aria-hidden="true"></i>Receipts</a>
+        <div class="mt-2 mb-6 flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-3xl font-semibold tracking-tight">132 - Richardson <span class="font-normal text-gray-500 dark:text-gray-400">&middot; 12/13/2026</span></h1>
+            <span class="inline-flex items-center rounded-full bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 px-2.5 py-0.5 text-xs font-medium"><i class="fas fa-check mr-1" aria-hidden="true"></i>Processed</span>
+        </div>
+
+        <div class="grid gap-6 md:grid-cols-2">
+            <div class="flex min-h-[18rem] items-center justify-center rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-500 dark:text-gray-400">Receipt image</div>
+            <div>
+                <div data-field data-name="132 - Richardson" data-chip="vetted" data-rename></div>
+                <label class="mb-1 block text-sm font-medium" for="mock-date">Receipt date <span class="text-amber-700 dark:text-amber-400">*</span></label>
+                <input id="mock-date" value="12/13/2026" class="mb-4 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2">
+                <label class="mb-1 block text-sm font-medium" for="mock-amount">Amount <span class="text-amber-700 dark:text-amber-400">*</span></label>
+                <input id="mock-amount" value="3.57" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2">
+            </div>
+        </div>
+
+        <h2 class="mt-12 mb-1 text-xl font-semibold tracking-tight">The other cases</h2>
+        <p class="mb-6 text-sm text-gray-600 dark:text-gray-400">They follow the option chosen in the bar above.</p>
+        <div class="grid gap-x-6 gap-y-8 md:grid-cols-2">
+            <section>
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">A vendor not vetted yet</p>
+                <div data-field data-name="Northwind Supplies" data-chip="new" data-rename></div>
+            </section>
+            <section>
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">Another name typed, not saved: both links are hidden</p>
+                <div data-field data-name="Cornerstone Coffee" data-chip="vetted" data-changed></div>
+            </section>
+            <section>
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">No vendor: nothing to open</p>
+                <div data-field data-name="" data-changed></div>
+            </section>
+            <section>
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">A receipt in the Trash: open, but no rename</p>
+                <div data-field data-name="132 - Richardson" data-chip="vetted" data-disabled></div>
+            </section>
+            <section class="max-w-[343px]">
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">On a phone (375 px wide)</p>
+                <div data-field data-name="132 - Richardson" data-chip="vetted" data-rename></div>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        const LINK = 'inline-flex items-center gap-1 rounded-md text-xs text-sage-600 dark:text-sage-300 hover:underline';
+        const CHIPS = {
+            vetted: '<span class="inline-flex items-center rounded-full bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 px-2.5 py-0.5 text-xs font-medium"><i class="fas fa-circle-check mr-1" aria-hidden="true"></i>Vetted</span>',
+            new: '<span class="inline-flex items-center rounded-full bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200 px-2.5 py-0.5 text-xs font-medium"><i class="fas fa-seedling mr-1" aria-hidden="true"></i>New vendor</span>',
+        };
+        const OPEN = {
+            a: `<a href="#" class="${LINK}"><i class="fas fa-store" aria-hidden="true"></i>Open vendor</a>`,
+            b: `<a href="#" class="${LINK} px-1" title="Open vendor"><i class="fas fa-store" aria-hidden="true"></i><span class="sr-only">Open vendor</span></a>`,
+        };
+        const RENAME = `<button type="button" class="${LINK}"><i class="fas fa-pen" aria-hidden="true"></i>Rename vendor&hellip;</button>`;
+
+        function draw(option) {
+            document.querySelectorAll('[data-field]').forEach((field, index) => {
+                const { name, chip, changed, rename, disabled } = field.dataset;
+                const links = changed === undefined ? OPEN[option] + (rename === undefined ? '' : RENAME) : '';
+                field.className = 'mb-4';
+                field.innerHTML = `
+                    <div class="mb-1 flex items-baseline justify-between gap-3">
+                        <label for="vendor-${index}" class="text-sm font-medium">Vendor <span class="text-amber-700 dark:text-amber-400" aria-hidden="true">*</span></label>
+                        <div class="flex items-baseline gap-4">${links}</div>
+                    </div>
+                    <div class="relative">
+                        <input id="vendor-${index}" value="${name}" ${disabled === undefined ? '' : 'disabled'} class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 py-2 pl-3 pr-32 disabled:opacity-60">
+                        <span class="pointer-events-none absolute inset-y-0 right-2 flex items-center">${CHIPS[chip] || ''}</span>
+                    </div>`;
+            });
+            document.querySelectorAll('[data-option]').forEach((button) => {
+                button.classList.toggle('font-semibold', button.dataset.option === option);
+                button.setAttribute('aria-pressed', button.dataset.option === option);
+            });
+        }
+        document.querySelectorAll('[data-option]').forEach((b) => b.addEventListener('click', () => draw(b.dataset.option)));
+        document.getElementById('mock-theme').addEventListener('click', () => document.documentElement.classList.toggle('dark'));
+        document.addEventListener('click', (event) => { if (event.target.closest('a[href="#"]')) event.preventDefault(); });
+        draw(location.hash === '#b' ? 'b' : 'a');
+    </script>
+</body>
+</html>

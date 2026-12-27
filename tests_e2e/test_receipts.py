@@ -360,6 +360,15 @@ def test_a_new_vendor_is_vetted_and_renamed_from_the_receipt_page(
     expect(page.locator('body')).to_contain_text('Renamed to Zed Widgets Worldwide.')
     expect(page.locator('h1')).to_contain_text('Zed Widgets Worldwide')
 
+    # "Open vendor" goes to the vendor's page, but not while another name is typed.
+    field.get_by_role('combobox').fill('Someone else')
+    expect(field.get_by_role('link', name='Open vendor')).to_be_hidden()
+    expect(field.get_by_role('button', name='Rename vendor')).to_be_hidden()
+    field.get_by_role('combobox').fill('Zed Widgets Worldwide')
+    field.get_by_role('link', name='Open vendor').click()
+    expect(page).to_have_url(re.compile(r'/vendors/\d+/\?from=receipts$'))
+    expect(page.locator('h1')).to_have_text('Zed Widgets Worldwide')
+
 
 def test_the_vendor_field_suggests_vendors_and_teaches_the_one_picked(
     page: Page, receipts_server: ReceiptsServer

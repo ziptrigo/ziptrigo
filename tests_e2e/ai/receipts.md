@@ -308,7 +308,7 @@ but is refused by `complete` and kept as a failed receipt, uncharged.
 |---|---|---|
 | 1 | Look at the top. | "<- Receipts" link, heading "Staples · 10/09/2026", green **Processed** pill. Page title "Staples - ZipTrigo". No duplicate banner. |
 | 2 | Look at the preview (left on desktop, above the form on a phone-width window). | A light-gray image with alt "Preview of Staples", actually loaded (`naturalWidth` 120). Below it **Download original** and an **Open full size** link. "Source: uploaded · staples-1.png" and "Added <MM/DD, h:mm AM/PM> (receipt dated 10/09)" (the account's date and time format; `10/09/2026`-style with the year when the receipt is dated in another year than this one). |
-| 3 | Look at the form. | **Vendor** \* = "Staples" with a gray "New vendor" chip inside the field and a "Rename vendor…" link above it right; below: "N receipts from this vendor so far. Fix the name if you like, then mark it vetted so future receipts are matched to it first." (N = 4) and a **Mark as vetted** button. **Receipt date** \* = 2026-10-09; **Amount** \* = 42.10 with currency select USD; **Type**: Receipt checked; **Number** R-55102; **Payment method** "Visa ••4242" with help "Only the last 4 digits are kept; longer numbers are masked."; **Category** "Office supplies"; **Notes (yours)** empty, help "Up to 5,000 characters. Only you write here; we never touch it, not even when you run the extraction again." The three required labels carry an amber `*`; no field has an amber border. |
+| 3 | Look at the form. | **Vendor** \* = "Staples" with a gray "New vendor" chip inside the field and "Open vendor" and "Rename vendor…" links above it right; below: "N receipts from this vendor so far. Fix the name if you like, then mark it vetted so future receipts are matched to it first." (N = 4) and a **Mark as vetted** button. **Receipt date** \* = 2026-10-09; **Amount** \* = 42.10 with currency select USD; **Type**: Receipt checked; **Number** R-55102; **Payment method** "Visa ••4242" with help "Only the last 4 digits are kept; longer numbers are masked."; **Category** "Office supplies"; **Notes (yours)** empty, help "Up to 5,000 characters. Only you write here; we never touch it, not even when you run the extraction again." The three required labels carry an amber `*`; no field has an amber border. |
 | 4 | Look at the buttons. | **Re-run extraction (1 credit)**, red **Move to trash**, and **Save**. |
 | 5 | Click **Open full size**. | Opens the image in a new tab from a presigned URL on the S3 host (not a `/receipts/` URL; its query carries an expiring signature); the image displays in the tab (it is not downloaded). Close the tab. |
 
@@ -358,7 +358,7 @@ but is refused by `complete` and kept as a failed receipt, uncharged.
 | 1 | Click into **Vendor**, select all, type `Sta`. | A listbox labelled "Your vendors" opens under the field: a "NOT VETTED YET" group with "**Sta**ples" and "4 receipts" (the typed part in bold), and an entry "Use “Sta” as a new vendor". The chip inside the field now reads **Vetted** (what the typed name will become on save). |
 | 2 | Press ArrowDown twice. | The highlight moves to the second option ("Use “Sta” as a new vendor"); the input's `aria-activedescendant` is `vendor-option-new`. |
 | 3 | Press Escape. | The list closes; the text "Sta" stays; the form is **not** submitted. |
-| 4 | Replace the text with `Office Depot`. | The "Rename vendor…" link and the "Mark as vetted" box are hidden while the field is changed. A blue hint appears: "On save, future receipts read as **“Staples”** will be filed under **Office Depot**. Receipts you already have stay as they are." |
+| 4 | Replace the text with `Office Depot`. | The "Open vendor" and "Rename vendor…" links and the "Mark as vetted" box are hidden while the field is changed. A blue hint appears: "On save, future receipts read as **“Staples”** will be filed under **Office Depot**. Receipts you already have stay as they are." |
 | 5 | Type `Staples` back exactly, then reload the page **without saving**. | Field back to "Staples" with the "New vendor" chip; nothing changed. |
 
 ### RCPT-15 Mark as vetted
@@ -371,6 +371,7 @@ but is refused by `complete` and kept as a failed receipt, uncharged.
 | 1 | Click **Mark as vetted**. | The vendor field updates in place (no page reload): green **Vetted** chip, the "Mark as vetted" box is gone. |
 | 2 | Go to `/receipts/`. | The **Vendors** link no longer shows "to vet". |
 | 3 | Back on R1, replace the vendor text with `Office Depot` (do not save). | **No** blue teaching hint this time: a vetted vendor keeps its own name, so nothing would be taught. Reload without saving. |
+| 4 | Click **Open vendor** above the field, then the browser's Back button. | The vendor's page opens in the same tab at `/vendors/<id>/?from=receipts`, headed "Staples" with the **Vetted** chip; Back returns to R1. |
 
 ### RCPT-16 A differently spelled name files the receipt under the existing vendor
 
@@ -438,7 +439,7 @@ but is refused by `complete` and kept as a failed receipt, uncharged.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Open `/receipts/<R2_ID>/`, click **Move to trash**. | Redirected to `/receipts/` with "Moved to the trash. You can restore it from there for 30 days." R2 is gone from the list; the link reads **Trash (1)**; the **Duplicates** tab has no badge (R2 was the last flagged one). |
-| 2 | Open `/receipts/<R2_ID>/` directly. | A gray banner "This receipt is in the Trash. Restore it to edit it." with a **Restore** button. All form fields are disabled; no **Save**, **Re-run** or **Move to trash** buttons; no "Rename vendor…" link. |
+| 2 | Open `/receipts/<R2_ID>/` directly. | A gray banner "This receipt is in the Trash. Restore it to edit it." with a **Restore** button. All form fields are disabled; no **Save**, **Re-run** or **Move to trash** buttons; no "Rename vendor…" link, but "Open vendor" still works. |
 | 3 | From the dashboard open the failed receipt "notes.pdf" (not fake.pdf), **record** its id as `F2_ID`, and click **Move to trash**. | "Moved to the trash…" again; link now **Trash (2)**; **Failed** badge is **1**. |
 
 ### RCPT-22 Trash page: days left, delete forever, restore
