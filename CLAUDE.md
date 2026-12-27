@@ -5378,7 +5378,8 @@ Layout like `file_transfer`: `models/`, `services/`, `jobs.py`, `admin.py`, `che
   - **Web.** The receipt page's vendor field is an ARIA combobox (`apps/vendors/static/vendors/js/
     vendor_combobox.js`, suggestions from `GET /vendors/suggest/` into a listbox) with a Vetted / New
     vendor chip, "Read on the receipt as ...", "Mark as vetted" (Receipts' `receipts:vet-vendor`) and "Rename vendor..."
-    (the shared `vendors:rename` dialog, fetched into a `#vendor-modal` host on the receipt page);
+    (the shared `vendors:rename` dialog, fetched into a `#vendor-modal` host on the receipt page), next to **Open vendor**
+    (a link to `vendors:detail` with `?from=receipts`, also on a receipt in the Trash; both hidden while another name is typed);
     `forms.ReceiptForm` carries the picked `vendor_id` but keeps it only while the text still is that
     vendor's name. **The Vendors page is not Receipts' any more** (issue #360, phase 2): it is the shared
     `/vendors/` page of `apps.vendors` (see "Vendors" > "The shared pages"), which shows Receipts' column and card through
