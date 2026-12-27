@@ -205,6 +205,22 @@ class FinalizeTransferSchema(Schema):
     )
 
 
+class TransferSendErrorSchema(Schema):
+    """A 400 of `POST /transfers/{id}/send`: `detail` says what was refused. When it is the photo
+    album, there is a `code` too."""
+
+    detail: str
+    code: str | None = Field(
+        None,
+        description='Only there when the photo album is refused: `album_unavailable` (albums are '
+        'switched off on this site), `album_not_possible` (this transfer cannot be an album), '
+        '`album_no_photos` (none of its files is a photo) or `album_invalid_cover` '
+        '(`cover_file_id` is not a photo of this transfer). Others may be added, all starting '
+        'with `album_`. Send again without the album fields, and with `album: false`, to send the '
+        'same files as an ordinary transfer.',
+    )
+
+
 class TransferUpdateSchema(Schema):
     """Body for `PATCH /transfers/{id}` (spec section 14: "update (disable, re-enable, expiry, max
     downloads, password, notify toggle)"). Every field is optional -- only the ones present in the

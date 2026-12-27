@@ -43,6 +43,7 @@ import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from uuid import UUID
 
 from django.conf import settings
@@ -108,6 +109,21 @@ _LIVE_STATUSES = (
 NOT_AVAILABLE_MESSAGE = 'Photo albums are not available.'
 ALREADY_SENT_MESSAGE = 'This transfer has already been sent.'
 NOT_ALBUM_MESSAGE = 'This transfer cannot be a photo album.'
+
+
+class AlbumRefusal(StrEnum):
+    """Why a transfer can't be sent as the album asked for, as the JWT API's `code` says it. Released
+    apps compare these values: never change one. A new one starts with `album_` too, which is how an
+    app tells a refused album from any other refusal."""
+
+    UNAVAILABLE = 'album_unavailable'
+    NOT_POSSIBLE = 'album_not_possible'
+    NO_PHOTOS = 'album_no_photos'
+    INVALID_COVER = 'album_invalid_cover'
+
+
+class AlbumRefusedError(ValidationError):
+    """The album is what is refused. Its `code` is an `AlbumRefusal`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,18 +327,19 @@ def set_album(transfer: Transfer, on: bool) -> None:
     no copies yet; ticking a box that was unticked also gives the `failed` ones their attempts back.
 
     Raises:
-        ValidationError: albums are switched off (turning one on), the transfer is no longer a
-            draft, or it is one that can't be an album (anonymous, or a file request).
+        AlbumRefusedError: albums are switched off (turning one on), or the transfer is one that
+            can't be an album (anonymous, or a file request).
+        ValidationError: the transfer is no longer a draft.
     """
     if on and not FileTransferSettings.load().albums_enabled:
-        raise ValidationError(NOT_AVAILABLE_MESSAGE)
+        raise AlbumRefusedError(NOT_AVAILABLE_MESSAGE, code=AlbumRefusal.UNAVAILABLE)
     now = timezone.now()
     with transaction.atomic():
         locked = lock_transfer(transfer.pk)
         if locked is None or locked.status != TransferStatus.DRAFT:
             raise ValidationError(ALREADY_SENT_MESSAGE)
         if on and (locked.owner_id is None or locked.is_request):
-            raise ValidationError(NOT_ALBUM_MESSAGE)
+            raise AlbumRefusedError(NOT_ALBUM_MESSAGE, code=AlbumRefusal.NOT_POSSIBLE)
         Transfer.objects.filter(pk=locked.pk).update(is_album=on, last_activity_at=now)
         if on:
             if not locked.is_album:
