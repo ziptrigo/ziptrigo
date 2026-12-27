@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.13.0
+  version: 3.14.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -1425,6 +1425,23 @@ paths:
       - File Transfer
       security:
       - JWTAuth: []
+  /api/ft/settings:
+    get:
+      operationId: apps_file_transfer_api_settings_get_settings
+      summary: Get Settings
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileTransferSettingsSchema'
+      description: 'What this site offers for sending files: whether photo albums are available.'
+      tags:
+      - File Transfer
+      security:
+      - JWTAuth: []
   /api/ft/transfers/:
     post:
       operationId: apps_file_transfer_api_transfers_create_transfer
@@ -1618,11 +1635,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TransferSchema'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferSendErrorSchema'
       description: 'Apply the sender''s options and send the transfer (spec section 2 and 14) -- the JWT API''s
 
         equivalent of the web send page''s options form submit (`views.send.send_submit`), calling the
 
-        exact same service so the same rules (recipients, expiry, the 1-credit minimum, ...) apply.'
+        exact same service so the same rules (recipients, expiry, the 1-credit minimum, ...) apply.
+
+
+        A 400 for the photo album has a `code` next to its `detail`; any other 400 has none. Read
+
+        `albums_available` from `GET /settings` before uploading, to know whether to offer one.'
       tags:
       - File Transfer
       requestBody:
@@ -11278,6 +11306,17 @@ components:
       - expires_in
       title: FileRequestFileUrlSchema
       type: object
+    FileTransferSettingsSchema:
+      description: What this site offers for sending files.
+      properties:
+        albums_available:
+          description: 'Whether a transfer can be sent as a photo album (`album: true` in `POST /transfers/{id}/send`). Albums already sent work either way.'
+          title: Albums Available
+          type: boolean
+      required:
+      - albums_available
+      title: FileTransferSettingsSchema
+      type: object
     RecipientSchema:
       description: 'One recipient on a sent transfer -- enough for a client (the CLI''s `resend`) to resend that
 
@@ -11553,6 +11592,24 @@ components:
           - type: 'null'
           title: Notify On Download
       title: TransferUpdateSchema
+      type: object
+    TransferSendErrorSchema:
+      description: 'A 400 of `POST /transfers/{id}/send`: `detail` says what was refused. When it is the photo
+
+        album, there is a `code` too.'
+      properties:
+        detail:
+          title: Detail
+          type: string
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Only there when the photo album is refused: `album_unavailable` (albums are switched off on this site), `album_not_possible` (this transfer cannot be an album), `album_no_photos` (none of its files is a photo) or `album_invalid_cover` (`cover_file_id` is not a photo of this transfer). Others may be added, all starting with `album_`. Send again without the album fields, and with `album: false`, to send the same files as an ordinary transfer.'
+          title: Code
+      required:
+      - detail
+      title: TransferSendErrorSchema
       type: object
     FinalizeTransferSchema:
       description: 'Body for `POST /transfers/{id}/send`: the same options `SendOptionsForm` collects on the

@@ -31,6 +31,7 @@ from ..models import (
     TransferStatus,
 )
 from . import album
+from .album import AlbumRefusal, AlbumRefusedError
 from .storage import S3Storage, get_storage
 
 NOT_TICKED_MESSAGE = 'Tick Photo album first.'
@@ -139,10 +140,11 @@ def _ticked_draft(transfer: Transfer) -> Generator[Transfer]:
     keeps the draft from being cleaned up.
 
     Raises:
-        ValidationError: albums are switched off, the transfer was sent, or the box is not ticked.
+        AlbumRefusedError: albums are switched off.
+        ValidationError: the transfer was sent, or the box is not ticked.
     """
     if not FileTransferSettings.load().albums_enabled:
-        raise ValidationError(album.NOT_AVAILABLE_MESSAGE)
+        raise AlbumRefusedError(album.NOT_AVAILABLE_MESSAGE, code=AlbumRefusal.UNAVAILABLE)
     with transaction.atomic():
         locked = album.lock_transfer(transfer.pk)
         if locked is None or locked.status != TransferStatus.DRAFT:
@@ -199,7 +201,7 @@ def set_cover(transfer: Transfer, file_id: UUID | None) -> None:
 def apply_cover(locked: Transfer, file_id: UUID | None) -> None:
     photos = AlbumPhoto.objects.filter(file__transfer=locked)
     if file_id is not None and not photos.filter(file_id=file_id).exists():
-        raise ValidationError(NOT_A_PHOTO_MESSAGE)
+        raise AlbumRefusedError(NOT_A_PHOTO_MESSAGE, code=AlbumRefusal.INVALID_COVER)
     Transfer.objects.filter(pk=locked.pk).update(cover_file_id=file_id)
 
 
@@ -308,11 +310,11 @@ def check_sending(
     may download; `None` (the JWT API) checks neither.
 
     Raises:
-        ValidationError: albums were switched off, another tab changed the box or what can be
-            downloaded, or the album has no photos.
+        AlbumRefusedError: albums were switched off, or the album has no photos.
+        ValidationError: another tab changed the box or what can be downloaded.
     """
     if locked.is_album and not enabled:
-        raise ValidationError(OFF_SEND_MESSAGE)
+        raise AlbumRefusedError(OFF_SEND_MESSAGE, code=AlbumRefusal.UNAVAILABLE)
     if expected is not None and expected != locked.is_album:
         raise ValidationError(CHANGED_MESSAGE)
     if not locked.is_album:
@@ -320,4 +322,4 @@ def check_sending(
     if expected_quality is not None and expected_quality != locked.album_quality:
         raise ValidationError(CHANGED_MESSAGE)
     if not any(album.is_photo(file) for file in files):
-        raise ValidationError(NO_PHOTOS_MESSAGE)
+        raise AlbumRefusedError(NO_PHOTOS_MESSAGE, code=AlbumRefusal.NO_PHOTOS)

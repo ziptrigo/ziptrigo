@@ -21,6 +21,7 @@ from .request import (
     FileRequestSchema,
     FileRequestUpdateSchema,
 )
+from .settings import FileTransferSettingsSchema
 from .transfer import (
     AddRecipientsSchema,
     FinalizeTransferSchema,
@@ -29,6 +30,7 @@ from .transfer import (
     TransferFileSchema,
     TransferListSchema,
     TransferSchema,
+    TransferSendErrorSchema,
     TransferUpdateSchema,
 )
 
@@ -45,6 +47,7 @@ __all__ = [
     'FileRequestListSchema',
     'FileRequestSchema',
     'FileRequestUpdateSchema',
+    'FileTransferSettingsSchema',
     'FinalizeTransferSchema',
     'OkSchema',
     'PartRequestSchema',
@@ -56,6 +59,7 @@ __all__ = [
     'TransferFileSchema',
     'TransferListSchema',
     'TransferSchema',
+    'TransferSendErrorSchema',
     'TransferUpdateSchema',
     'UploadedPartSchema',
 ]

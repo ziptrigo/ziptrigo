@@ -29,10 +29,12 @@ from ..schemas import (
     FinalizeTransferSchema,
     TransferListSchema,
     TransferSchema,
+    TransferSendErrorSchema,
     TransferUpdateSchema,
 )
 from ..services import album_choices
 from ..services.actions import TransferHeldError
+from ..services.album import AlbumRefusedError
 from ..services.blocklist import BLOCKED_MESSAGE, BlockedSenderError, is_blocked
 from .router import router
 
@@ -140,11 +142,18 @@ def _choose_album(draft: Transfer, payload: FinalizeTransferSchema) -> None:
         album_choices.set_cover(draft, payload.cover_file_id)
 
 
-@router.post('/transfers/{transfer_id}/send', response=TransferSchema, auth=auth)
+@router.post(
+    '/transfers/{transfer_id}/send',
+    response={200: TransferSchema, 400: TransferSendErrorSchema},
+    auth=auth,
+)
 def finalize_transfer(request, transfer_id: UUID, payload: FinalizeTransferSchema):
     """Apply the sender's options and send the transfer (spec section 2 and 14) -- the JWT API's
     equivalent of the web send page's options form submit (`views.send.send_submit`), calling the
-    exact same service so the same rules (recipients, expiry, the 1-credit minimum, ...) apply."""
+    exact same service so the same rules (recipients, expiry, the 1-credit minimum, ...) apply.
+
+    A 400 for the photo album has a `code` next to its `detail`; any other 400 has none. Read
+    `albums_available` from `GET /settings` before uploading, to know whether to offer one."""
     limited = ratelimit.hit_user(request.auth, 'FT_UPLOAD_USER')
     ratelimit.enforce(limited)
     transfer = _owned_transfer(request, transfer_id, include_drafts=True)
@@ -168,6 +177,8 @@ def finalize_transfer(request, transfer_id: UUID, payload: FinalizeTransferSchem
             services.finalize_send(transfer, options, ip=client_ip(request))
     except BlockedSenderError as exc:
         raise HttpError(403, exc.messages[0])
+    except AlbumRefusedError as exc:
+        return 400, {'detail': exc.messages[0], 'code': exc.code}
     except ValidationError as exc:
         raise HttpError(400, exc.messages[0])
     except InsufficientCreditsError as exc:

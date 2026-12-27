@@ -3989,6 +3989,10 @@ long version), `services/album_render.py`, `models/album_photo.py`, migration `0
 - *API* (OpenAPI 3.13.0): `POST /transfers/{id}/send` takes `album`, `album_quality`, `album_sort` (`taken` | `name`: an order by hand is only made on the
   website) and `cover_file_id`, applied through the send page's services in one transaction with the send, so a refusal leaves the draft as it was; `album` left
   out keeps what the draft is. A transfer reads back `album` (null for any other). CLI: `send --album [--low-res-only]`.
+- *API, a refused album* (OpenAPI 3.14.0): its 400 has a `code` next to `detail` (`album.AlbumRefusal`, raised as `AlbumRefusedError`): `album_unavailable`,
+  `album_not_possible`, `album_no_photos`, `album_invalid_cover`. Every other 400 has only `detail`. Apps compare the codes, so one never changes and a new one
+  starts with `album_`; Android apps before them look for the word "album" in `detail`, so **the wordings keep it**. `GET /api/ft/settings` answers `{albums_available}`
+  (`albums_enabled`), for a client to ask before it uploads anything.
 - *Data export*: a transfer's `album`, each file's `photo` (what was read from it) and `photos_zip` downloads with their `photo_count`. The Costs page mentions
   the copies only while albums are on.
 - Tests: `tests/test_album.py`, `test_album_render.py` (images made by `album_images.py`), `test_album_send.py`, `test_album_page.py`,

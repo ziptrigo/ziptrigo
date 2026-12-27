@@ -244,6 +244,9 @@ def api(client, funded_user):
         def get(self, path):
             return client.get(f'/api/ft/transfers/{path}', **headers)
 
+        def settings(self):
+            return client.get('/api/ft/settings', **headers)
+
         def send(self, transfer, **body):
             url = f'/api/ft/transfers/{transfer.pk}/send'
             return client.post(url, json.dumps(body), content_type='application/json', **headers)
@@ -354,6 +357,70 @@ class TestApi:
         albums_on.albums_enabled = False
         albums_on.save()
         assert api.send(draft, album=True).json()['detail'] == album.NOT_AVAILABLE_MESSAGE
+
+    def _refusal(self, api, draft, **body) -> dict:
+        response = api.send(draft, **body)
+        assert response.status_code == 400, response.content
+        return response.json()
+
+    def test_a_refused_album_has_a_code(self, api, draft, albums_on, monkeypatch):
+        """Released apps compare the codes, and find the word "album" in the wording."""
+        assert self._refusal(api, draft, album=True, cover_file_id=str(uuid4())) == {
+            'detail': 'Choose a photo of this album.',
+            'code': 'album_invalid_cover',
+        }
+        with monkeypatch.context() as patch:
+            # The lookup finds no anonymous transfer or file request, so only a race gets here.
+            patch.setattr(Transfer, 'is_request', True)
+            assert self._refusal(api, draft, album=True) == {
+                'detail': 'This transfer cannot be a photo album.',
+                'code': 'album_not_possible',
+            }
+        TransferFile.objects.exclude(name='notes.txt').delete()
+        assert self._refusal(api, draft, album=True) == {
+            'detail': album_choices.NO_PHOTOS_MESSAGE,
+            'code': 'album_no_photos',
+        }
+        albums_on.albums_enabled = False
+        albums_on.save()
+        assert self._refusal(api, draft, album=True) == {
+            'detail': 'Photo albums are not available.',
+            'code': 'album_unavailable',
+        }
+
+    def test_the_code_when_albums_went_off_after_the_website_ticked_it(self, api, draft, albums_on):
+        services.set_album(draft, True)
+        albums_on.albums_enabled = False
+        albums_on.save()
+        for body in ({}, {'album_quality': 'low'}):
+            assert self._refusal(api, draft, **body)['code'] == 'album_unavailable'
+        assert api.send(draft, album=False).status_code == 200
+
+    @pytest.mark.parametrize(
+        'body',
+        [
+            {'recipients': ['nobody']},
+            {'expiry_choice': 'nonsense'},
+            {'max_downloads': 0},
+            {'title': 'x' * 101},
+        ],
+        ids=['address', 'expiry', 'downloads', 'title'],
+    )
+    @pytest.mark.parametrize('as_album', [True, False])
+    def test_any_other_refusal_has_no_code(self, api, draft, body, as_album):
+        assert self._refusal(api, draft, album=as_album, **body).keys() == {'detail'}
+
+    def test_album_options_without_an_album_and_a_second_send_have_no_code(self, api, draft):
+        assert self._refusal(api, draft, album_quality='low').keys() == {'detail'}
+        assert api.send(draft).status_code == 200
+        assert self._refusal(api, draft, album=True).keys() == {'detail'}
+
+    def test_settings_say_whether_albums_are_available(self, api, client, albums_on):
+        assert api.settings().json() == {'albums_available': True}
+        albums_on.albums_enabled = False
+        albums_on.save()
+        assert api.settings().json() == {'albums_available': False}
+        assert client.get('/api/ft/settings').status_code == 401
 
     def test_someone_elses_photo_is_no_cover(self, api, draft, fake_storage, regular_user):
         theirs = Transfer.objects.create(owner=regular_user, status=TransferStatus.DRAFT)
