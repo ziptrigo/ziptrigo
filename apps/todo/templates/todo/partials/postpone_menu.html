@@ -1,7 +1,7 @@
 {% load core_markdown %}
 {% comment %} The Postpone menu of a task: the three presets and a date. Used inside a row (`ctx=row`, inherited from the
    <li>) and on the task page (`ctx=page`, from the panel); the swap target is inherited too. In a row it also hides the task
-   until a day (issue #473): the Hide dialog, and "Show it now"; the task page has the Hide control for that. {% endcomment %}
+   (issue #473): the Hide dialog, and "Show it now"; the task page has the Hide control for that. {% endcomment %}
 <div class="relative" x-data="{ open: false }" @click.outside="open = false"
      @keydown.escape="if (open) { open = false; $refs.trigger.focus() }">
     <button type="button" x-ref="trigger" @click="open = !open" :aria-expanded="open"
@@ -43,8 +43,8 @@
                     data-due="{{ task.due_date|date:'Y-m-d' }}" data-today="{{ today|date:'Y-m-d' }}" data-repeats="{% if task.active_recurrence %}1{% endif %}"
                     data-mode="{{ task.hide_mode }}" data-amount="{{ task.hide_before_amount|default_if_none:'' }}" data-unit="{{ task.hide_before_unit }}" data-until="{{ task.hidden_until|date:'Y-m-d' }}"
                     @click="open = false; $dispatch('open-hide-dialog', { ...$el.dataset, trigger: $refs.trigger })"
-                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors rounded-lg"><i class="far fa-eye-slash mr-2" aria-hidden="true"></i>{% if hidden_on and task.hide_mode %}Change when it's hidden&hellip;{% else %}Hide until&hellip;{% endif %}</button>
-            {% if hidden_on and task.hide_mode %}
+                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors rounded-lg"><i class="far fa-eye-slash mr-2" aria-hidden="true"></i>{% if is_hidden and task.hide_mode %}Change when it's hidden&hellip;{% else %}Hide&hellip;{% endif %}</button>
+            {% if is_hidden and task.hide_mode %}
             <button type="button" hx-post="{% url 'todo:hide' task.number %}" hx-vals='{"hide_mode": ""}' @click="open = false"
                     class="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors rounded-lg"><i class="far fa-eye mr-2" aria-hidden="true"></i>Show it now</button>
             {% endif %}

@@ -390,6 +390,7 @@ def task_data(task: Task, context: TaskContext) -> dict[str, Any]:
         'due_time': task.due_time,
         'due_at': dates.due_at(task, context.account),
         'hide': hiding.as_dict(hiding.rule_of(task)),
+        'hidden': task.is_hidden(context.today),
         'hidden_until': task.hidden_day(context.today),
         'closed_at': task.completed_at,
         'state': task.state if task.completed_at is None else None,

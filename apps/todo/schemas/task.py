@@ -77,24 +77,28 @@ class TaskRefSchema(Schema):
 class TaskHideSchema(Schema):
     """How a task is kept out of the lists until a later day: `amount` `unit`s before it is due
     (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
-    hidden the same way), or until the day `until` (`amount` and `unit` are `null`; for this task
-    only). What was chosen, not whether the task is hidden now: that is `hidden_until`."""
+    hidden the same way), until the day `until` (`amount` and `unit` are `null`; for this task
+    only), or `indefinitely` (the other three are `null`; for this task only). What was chosen, not
+    whether the task is hidden now: that is `hidden`."""
 
     amount: int | None
     unit: HideUnitName | None
     until: date | None
+    indefinitely: bool
 
 
 class TaskHideRuleSchema(Schema):
     """`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it's due; 1 to 365 of
-    `day`, `week` or `month`) or `{"until": "2027-01-12"}` (a day), one or the other. The `null`s of
-    `TaskHideSchema` are accepted, so the value read may be sent back."""
+    `day`, `week` or `month`), `{"until": "2027-01-12"}` (a day) or `{"indefinitely": true}` (until
+    it is shown), one of the three. The `null`s and the `false` of `TaskHideSchema` are accepted, so
+    the value read may be sent back."""
 
     model_config = ConfigDict(extra='forbid')
 
     amount: int | None = None
     unit: HideUnitChoice | None = None
     until: date | None = None
+    indefinitely: bool | None = None
 
 
 class TaskSchema(Schema):
@@ -139,14 +143,18 @@ class TaskSchema(Schema):
     due_at: datetime | None
     hide: TaskHideSchema | None = Field(
         description='The hide rule set on this task; `null` when it has none. Whether the task is '
-        'hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its '
+        'hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its '
         'own, and a rule whose day has passed hides nothing.'
     )
+    hidden: bool = Field(
+        description='Whether the task is hidden from the lists now. A task shows from its due date '
+        'on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` '
+        'leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its '
+        'reminders are still sent.'
+    )
     hidden_until: date | None = Field(
-        description="The day the task comes back into the lists, in the owner's time zone; `null` "
-        'while it shows. A task shows from its due date on whatever `hide` says, and a subtask is '
-        'hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see '
-        '`include_hidden`). A hidden task is still open and its reminders are still sent.'
+        description="The day a hidden task comes back into the lists, in the owner's time zone; "
+        '`null` while it shows, and when it is hidden indefinitely with no due date.'
     )
     closed_at: datetime | None = Field(
         description="When the task was closed (as Done or as Won't do); `null` while it is open."
@@ -360,8 +368,8 @@ class TaskCreateSchema(Schema):
     )
     hide: TaskHideRuleSchema | None = Field(
         default=None,
-        description='Keeps the task out of the lists until a later day. A 400 `hide: ...` for a '
-        'task due today or earlier, an `amount` with no due date, and an `until` that is not after '
+        description='Keeps the task out of the lists until a later day, or indefinitely. A 400 '
+        '`hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after '
         'today or is after the due date. With `parse_title` the date read from the title counts, '
         'so such a refusal can come after the title was read.',
     )
@@ -426,7 +434,8 @@ class TaskUpdateSchema(Schema):
     )
     hide: TaskHideRuleSchema | None = Field(
         default=None,
-        description='Hides the task from the lists until a later day; `null` shows it again. '
+        description='Hides the task from the lists until a later day, or indefinitely; `null` '
+        'shows it again. '
         'Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has '
         'is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and '
         'clearing the date removes that rule.',

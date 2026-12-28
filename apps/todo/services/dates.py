@@ -239,14 +239,14 @@ def not_archived() -> Q:
 
 def hidden(today: date) -> Q:
     """A condition on a `Task`: it is hidden from the lists on `today`, the user's (issue #473,
-    `services.hiding`): by its own day or by its open parent's, and not yet due. The query form of
-    `Task.hidden_day`; `~hidden(today)` is every task that shows, closed ones included."""
+    `services.hiding`): by its own rule or by its open parent's, and not yet due. The query form of
+    `Task.is_hidden`; `~hidden(today)` is every task that shows, closed ones included."""
     not_due = Q(due_date__isnull=True) | Q(due_date__gt=today)
     parent_not_due = Q(parent__due_date__isnull=True) | Q(parent__due_date__gt=today)
-    with_parent = (
-        Q(parent__hidden_until__gt=today, parent__completed_at__isnull=True) & parent_not_due
-    )
-    return Q(completed_at__isnull=True) & not_due & (Q(hidden_until__gt=today) | with_parent)
+    own = Q(hidden_until__gt=today) | Q(hidden_indefinitely=True)
+    parents = Q(parent__hidden_until__gt=today) | Q(parent__hidden_indefinitely=True)
+    with_parent = parents & Q(parent__completed_at__isnull=True) & parent_not_due
+    return Q(completed_at__isnull=True) & not_due & (own | with_parent)
 
 
 def listed_tasks(user: User, *, include_hidden: bool = False) -> QuerySet:

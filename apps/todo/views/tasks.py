@@ -204,10 +204,11 @@ def panel_response(
 def hidden_text(task: Task, today) -> str:
     """What the page says once a task has been hidden or shown again, or added hidden."""
     day = task.hidden_day(today)
-    if day is not None:
+    if task.is_hidden(today):
+        how = f'until {format_date(day)}' if day is not None else 'indefinitely'
         if hiding.rule_of(task) is None:
-            return f'Still hidden with its parent, until {format_date(day)}.'
-        return f'Hidden until {format_date(day)}.'
+            return f'Still hidden with its parent, {how}.'
+        return f'Hidden {how}.'
     if hiding.rule_of(task) is not None:
         return 'Saved. That day has passed, so the task stays in the lists.'
     return f'{inline_plain_text(task.title)} is back in the lists.'
@@ -216,7 +217,7 @@ def hidden_text(task: Task, today) -> str:
 def hidden_message(request: AuthenticatedHttpRequest, task: Task, text: str) -> bytes:
     """`text` in the page's message slot, out of band, with "Show it now" while the task is hidden by
     a rule of its own."""
-    undo = hiding.rule_of(task) is not None and task.hidden_day(user_today(request.user))
+    undo = hiding.rule_of(task) is not None and task.is_hidden(user_today(request.user))
     return render_to_string(
         'todo/partials/hidden_message.html', {'task': task, 'text': text, 'undo': undo}, request
     ).encode()
@@ -410,7 +411,7 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
         return refuse(request, validation_lines(exc), retarget='#quick-add-msg')
 
     added = 'Task added.'
-    if task.hidden_day(today) is not None:  # say so: it is not in the list it was added from
+    if task.is_hidden(today):  # say so: it is not in the list it was added from
         added = f'Task added. {hidden_text(task, today)}'
     if not is_htmx(request):
         messages.success(request, added)
@@ -451,9 +452,7 @@ def task_create(request: AuthenticatedHttpRequest) -> HttpResponse:
     )
     response = render(request, 'todo/partials/task_list.html', context)
     response.content += (
-        hidden_message(request, task, added)
-        if task.hidden_day(today) is not None
-        else CLEAR_PAGE_MSG
+        hidden_message(request, task, added) if task.is_hidden(today) else CLEAR_PAGE_MSG
     )
     return response
 

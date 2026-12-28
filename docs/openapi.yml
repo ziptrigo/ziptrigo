@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.14.0
+  version: 3.15.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -14476,9 +14476,11 @@ components:
 
         (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
 
-        hidden the same way), or until the day `until` (`amount` and `unit` are `null`; for this task
+        hidden the same way), until the day `until` (`amount` and `unit` are `null`; for this task
 
-        only). What was chosen, not whether the task is hidden now: that is `hidden_until`.'
+        only), or `indefinitely` (the other three are `null`; for this task only). What was chosen, not
+
+        whether the task is hidden now: that is `hidden`.'
       properties:
         amount:
           anyOf:
@@ -14500,10 +14502,14 @@ components:
             type: string
           - type: 'null'
           title: Until
+        indefinitely:
+          title: Indefinitely
+          type: boolean
       required:
       - amount
       - unit
       - until
+      - indefinitely
       title: TaskHideSchema
       type: object
     TaskRefSchema:
@@ -14633,13 +14639,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden:
+          description: Whether the task is hidden from the lists now. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden
+          type: boolean
         hidden_until:
           anyOf:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day a hidden task comes back into the lists, in the owner's time zone; `null` while it shows, and when it is hidden indefinitely with no due date.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -14783,6 +14793,7 @@ components:
       - due_time
       - due_at
       - hide
+      - hidden
       - hidden_until
       - closed_at
       - state
@@ -15597,13 +15608,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden:
+          description: Whether the task is hidden from the lists now. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden
+          type: boolean
         hidden_until:
           anyOf:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day a hidden task comes back into the lists, in the owner's time zone; `null` while it shows, and when it is hidden indefinitely with no due date.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -15776,6 +15791,7 @@ components:
       - due_time
       - due_at
       - hide
+      - hidden
       - hidden_until
       - closed_at
       - state
@@ -16684,13 +16700,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden:
+          description: Whether the task is hidden from the lists now. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden
+          type: boolean
         hidden_until:
           anyOf:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day a hidden task comes back into the lists, in the owner's time zone; `null` while it shows, and when it is hidden indefinitely with no due date.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -16838,6 +16858,7 @@ components:
       - due_time
       - due_at
       - hide
+      - hidden
       - hidden_until
       - closed_at
       - state
@@ -17021,7 +17042,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideRuleSchema'
           - type: 'null'
-          description: 'Keeps the task out of the lists until a later day. A 400 `hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after today or is after the due date. With `parse_title` the date read from the title counts, so such a refusal can come after the title was read.'
+          description: 'Keeps the task out of the lists until a later day, or indefinitely. A 400 `hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after today or is after the due date. With `parse_title` the date read from the title counts, so such a refusal can come after the title was read.'
       required:
       - title
       title: TaskCreateSchema
@@ -17030,9 +17051,11 @@ components:
       additionalProperties: false
       description: '`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it''s due; 1 to 365 of
 
-        `day`, `week` or `month`) or `{"until": "2027-01-12"}` (a day), one or the other. The `null`s of
+        `day`, `week` or `month`), `{"until": "2027-01-12"}` (a day) or `{"indefinitely": true}` (until
 
-        `TaskHideSchema` are accepted, so the value read may be sent back.'
+        it is shown), one of the three. The `null`s and the `false` of `TaskHideSchema` are accepted, so
+
+        the value read may be sent back.'
       properties:
         amount:
           anyOf:
@@ -17054,6 +17077,11 @@ components:
             type: string
           - type: 'null'
           title: Until
+        indefinitely:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Indefinitely
       title: TaskHideRuleSchema
       type: object
     ReorderSchema:
@@ -17151,13 +17179,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideSchema'
           - type: 'null'
-          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+          description: 'The hide rule set on this task; `null` when it has none. Whether the task is hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its own, and a rule whose day has passed hides nothing.'
+        hidden:
+          description: Whether the task is hidden from the lists now. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          title: Hidden
+          type: boolean
         hidden_until:
           anyOf:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day a hidden task comes back into the lists, in the owner's time zone; `null` while it shows, and when it is hidden indefinitely with no due date.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -17315,6 +17347,7 @@ components:
       - due_time
       - due_at
       - hide
+      - hidden
       - hidden_until
       - closed_at
       - state
@@ -17472,7 +17505,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideRuleSchema'
           - type: 'null'
-          description: Hides the task from the lists until a later day; `null` shows it again. Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and clearing the date removes that rule.
+          description: Hides the task from the lists until a later day, or indefinitely; `null` shows it again. Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and clearing the date removes that rule.
       title: TaskUpdateSchema
       type: object
     ErrorSchema:

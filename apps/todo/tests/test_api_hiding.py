@@ -15,8 +15,9 @@ from .factories import make_task, make_user
 
 TODAY = date(2026, 10, 28)  # the `wednesday` fixture
 FAR = date(2027, 4, 28)
-MONTH = {'amount': 1, 'unit': 'month', 'until': None}
-DAY = {'amount': None, 'unit': None, 'until': '2027-01-12'}
+MONTH = {'amount': 1, 'unit': 'month', 'until': None, 'indefinitely': False}
+DAY = {'amount': None, 'unit': None, 'until': '2027-01-12', 'indefinitely': False}
+FOREVER = {'amount': None, 'unit': None, 'until': None, 'indefinitely': True}
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('wednesday')]
 
@@ -66,6 +67,15 @@ class TestReading:
         task = get(client, f'/tasks/{tires.number}', auth).json()
 
         assert task['hide'] == MONTH and task['hidden_until'] == '2027-03-28'
+
+    def test_indefinitely(self, client, auth, funded_user):  # noqa: F811
+        task = make_task(funded_user, hidden_indefinitely=True)
+        due = make_task(funded_user, due_date=FAR, hidden_indefinitely=True)
+
+        body = get(client, f'/tasks/{task.number}', auth).json()
+        assert (body['hide'], body['hidden'], body['hidden_until']) == (FOREVER, True, None)
+        body = get(client, f'/tasks/{due.number}', auth).json()
+        assert (body['hidden'], body['hidden_until']) == (True, '2027-04-28')
 
     def test_a_day_and_the_due_date_wins(self, client, auth, funded_user):  # noqa: F811
         shown = make_task(funded_user, due_date=TODAY, hidden_until=date(2027, 1, 12))
@@ -131,6 +141,14 @@ class TestReading:
 
 
 class TestCreating:
+    @pytest.mark.parametrize('hide', [{'indefinitely': True}, FOREVER])
+    def test_indefinitely(self, client, auth, funded_user, hide):  # noqa: F811
+        response = post(client, '/tasks', auth, {'title': 'A', 'hide': hide})
+
+        assert response.status_code == 201, response.json()
+        assert response.json()['hide'] == FOREVER and response.json()['hidden'] is True
+        assert Task.objects.get().hidden_indefinitely
+
     @pytest.mark.parametrize(
         ('hide', 'stored'),
         [
@@ -162,6 +180,8 @@ class TestCreating:
             ({'hide': {'amount': 1, 'unit': 'day'}, 'due_date': None}, 'Choose a due date first'),
             ({'hide': {'until': '2026-10-28'}}, 'Choose a day after today.'),
             ({'hide': {'until': '2027-05-01'}}, 'It is due Apr 28, 2027.'),
+            ({'hide': {'indefinitely': True, 'until': '2027-01-12'}}, BOTH_MESSAGE),
+            ({'hide': {'indefinitely': True, 'amount': 1, 'unit': 'day'}}, BOTH_MESSAGE),
         ],
     )
     def test_refusals_create_nothing_and_are_free(

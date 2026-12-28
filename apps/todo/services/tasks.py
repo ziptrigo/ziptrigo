@@ -572,8 +572,8 @@ def _record_created(task: Task, parent: Task | None, previous: Task | None, rrul
         data['rrule'] = rrule
     if parent is None and task.project_id is not None and task.project is not None:
         data['project'] = task.project.name
-    if task.hidden_until is not None:
-        data['hide'] = hiding.event_data(hiding.rule_of(task), task.due_date)
+    if (rule := hiding.rule_of(task)) is not None:
+        data['hide'] = hiding.event_data(rule, task.due_date)
     automatic = task.source in (TaskSource.RECURRENCE, TaskSource.EMAIL)
     entries = [events.entry(task, EventKind.CREATED, data, automatic=automatic)]
     if parent is not None and task.source != TaskSource.RECURRENCE:

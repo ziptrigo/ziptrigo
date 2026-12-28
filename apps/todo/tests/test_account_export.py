@@ -179,12 +179,14 @@ class TestRecords:
         rule = {'hide_before_amount': 1, 'hide_before_unit': 'month'}
         make_task(funded_user, number=1, due_date=due, hidden_until=date(2027, 5, 22), **rule)
         make_task(funded_user, number=2, hidden_until=date(2027, 1, 12))
+        make_task(funded_user, number=3, hidden_indefinitely=True)
 
         tasks = built(funded_user, bucket, 'todo').json('todo/tasks.json')
 
         assert [task['hide'] for task in tasks] == [
-            {'amount': 1, 'unit': 'month', 'until': None},
-            {'amount': None, 'unit': None, 'until': '2027-01-12'},
+            {'amount': 1, 'unit': 'month', 'until': None, 'indefinitely': False},
+            {'amount': None, 'unit': None, 'until': '2027-01-12', 'indefinitely': False},
+            {'amount': None, 'unit': None, 'until': None, 'indefinitely': True},
         ]
 
     def test_a_task_holds_every_field_the_site_shows(self, funded_user, bucket, stocked):

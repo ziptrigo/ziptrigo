@@ -191,6 +191,14 @@ class TestTasks:
         assert column(tasks, 'Hidden until') == [day, day, day, None, None, None, None]
         assert tasks['I2'].is_date and tasks['I2'].number_format == 'yyyy-mm-dd'
 
+    def test_a_task_hidden_with_no_day_says_so(self, user):
+        parent = make_task(user, number=1, hidden_indefinitely=True)
+        make_task(user, number=2, parent=parent)
+
+        tasks, _, _ = sheets(user)
+
+        assert column(tasks, 'Hidden until') == ['Indefinitely', 'Indefinitely']
+
     def test_hidden_until_is_asked_for_the_users_own_today(self, user, freeze_now):
         user.timezone = 'America/Los_Angeles'
         user.save()

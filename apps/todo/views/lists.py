@@ -86,11 +86,7 @@ def belongs(task: Task, view: str, today: date, *, show_hidden: bool = False) ->
     list it."""
     if view in ('subtask', 'search'):
         return not task.is_trashed
-    if (
-        view in ('all', 'upcoming', 'project')
-        and not show_hidden
-        and task.hidden_day(today) is not None
-    ):
+    if view in ('all', 'upcoming', 'project') and not show_hidden and task.is_hidden(today):
         return False
     if view == 'project':  # a project's own page
         return not task.is_trashed
