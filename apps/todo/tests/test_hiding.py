@@ -96,19 +96,21 @@ def test_some_time_before_the_due_date(due, amount, unit, day):
 
 
 def test_the_query_and_the_property_agree(user):
-    """`dates.hidden` and `Task.hidden_day` are one rule said twice: every combination of days, with
+    """`dates.hidden` and `Task.is_hidden` are one rule said twice: every combination of days, with
     and without a parent, must read the same."""
     days = [None, TODAY - timedelta(days=1), TODAY, TODAY + timedelta(days=5)]
     late = TODAY + timedelta(days=9)
-    for due, until in itertools.product([*days, late], [*days, late]):
+    #: A day, or hidden with no day.
+    rules = [{'hidden_until': day} for day in [*days, late]] + [{'hidden_indefinitely': True}]
+    for due, rule in itertools.product([*days, late], rules):
         for closed in (None, timezone.now()):
-            parent = make_task(user, due_date=due, hidden_until=until, completed_at=closed)
-            for sub_due, sub_until in itertools.product(days, days):
-                make_task(user, parent=parent, due_date=sub_due, hidden_until=sub_until)
+            parent = make_task(user, due_date=due, completed_at=closed, **rule)
+            for sub_due, sub_rule in itertools.product(days, [*rules[:4], rules[-1]]):
+                make_task(user, parent=parent, due_date=sub_due, **sub_rule)
 
     everything = Task.objects.select_related('parent')
     by_query = set(everything.filter(hidden(TODAY)).values_list('pk', flat=True))
-    by_property = {task.pk for task in everything if task.hidden_day(TODAY) is not None}
+    by_property = {task.pk for task in everything if task.is_hidden(TODAY)}
 
     assert by_query == by_property and by_query
     # ... and its negation is exactly the rest, whatever is null.
@@ -121,6 +123,154 @@ def test_the_day_it_comes_back_is_never_after_the_due_date(user):
 
     assert task.hidden_day(TODAY) == TODAY + timedelta(days=3)
     assert task.hidden_day(TODAY + timedelta(days=3)) is None
+
+
+class TestIndefinitely:
+    """Hidden with no day to come back: until the person shows it, or until it is due."""
+
+    @pytest.fixture
+    def cello(self, funded_user) -> Task:
+        return create_task(funded_user, title='Cello', hide=HideRule(indefinitely=True))
+
+    def test_without_a_due_date_it_stays_hidden(self, cello, funded_user):
+        cello = reload(cello)
+
+        assert cello.hide_mode == 'indefinitely' and cello.hidden_until is None
+        assert cello.is_hidden(date(2099, 1, 1)) and cello.hidden_day(TODAY) is None
+        assert cello not in listed_tasks(funded_user)
+        assert cello in hidden_tasks(funded_user)
+
+    def test_the_due_date_still_wins(self, funded_user):
+        task = create_task(funded_user, title='A', due_date=FAR, hide=HideRule(indefinitely=True))
+
+        assert task.hidden_day(TODAY) == FAR
+        assert not task.is_hidden(FAR)
+
+    def test_a_task_due_today_is_refused(self, funded_user):
+        with pytest.raises(ValidationError) as exc:
+            create_task(funded_user, title='No', due_date=TODAY, hide=HideRule(indefinitely=True))
+
+        assert message(exc) == hiding.DUE_MESSAGE
+
+    def test_showing_it_and_replacing_the_rule(self, cello):
+        update_task(cello, changes={'hide': HideRule(until=date(2027, 1, 12))})
+        assert (reload(cello).hide_mode, reload(cello).hidden_indefinitely) == ('date', False)
+
+        update_task(cello, changes={'hide': HideRule(indefinitely=True)})
+        assert (reload(cello).hidden_until, reload(cello).hidden_indefinitely) == (None, True)
+
+        update_task(cello, changes={'hide': None})
+        assert reload(cello).hide_mode == '' and not reload(cello).is_hidden(TODAY)
+
+    def test_the_log_says_so(self, cello):
+        assert describe(TaskEvent.objects.get(task=cello)).endswith('Hidden indefinitely')
+
+    def test_subtasks_are_hidden_with_it(self, cello, funded_user):
+        step = create_task(funded_user, title='Step', parent=cello)
+
+        assert reload(step).is_hidden(TODAY) and step not in listed_tasks(funded_user)
+
+    def test_the_next_occurrence_starts_shown(self, funded_user):
+        task = create_task(
+            funded_user,
+            title='Water',
+            due_date=FAR,
+            rrule='FREQ=MONTHLY',
+            hide=HideRule(indefinitely=True),
+        )
+        close_task(task)
+
+        following = Task.objects.get(recurrence=task.recurrence, completed_at__isnull=True)
+        assert following.hide_mode == ''
+
+    def test_the_row_and_the_page_say_so(self, web, cello):
+        row = text(web.get(reverse('todo:all'), {'hidden': '1'}))
+        assert 'Hidden indefinitely' in row and "Change when it's hidden" in row
+
+        page = text(web.get(reverse('todo:task', args=[cello.number])))
+        assert 'This task is hidden indefinitely:' in page
+
+    def test_the_dialog_sets_it(self, web, funded_user):
+        task = make_task(funded_user, title='Sail')
+
+        response = web.post(
+            reverse('todo:hide', args=[task.number]),
+            {'hide_mode': 'indefinitely', 'view': 'all', 'ctx': 'row'},
+            **HTMX,
+        )
+
+        assert 'Hidden indefinitely.' in text(response)
+        assert reload(task).hidden_indefinitely
+
+    def test_the_last_day_of_the_calendar_means_no_day(self, funded_user):
+        assert hiding.read_rule('date', until=date.max) == HideRule(indefinitely=True)
+        for sent in (True, None):
+            rule = hiding.read_fields(amount=None, unit=None, until=date.max, indefinitely=sent)
+            assert rule == HideRule(indefinitely=True)
+
+    def test_reopening_shows_it(self, cello, funded_user):
+        close_task(cello)
+        uncomplete_task(reload(cello))
+
+        assert reload(cello).hide_mode == '' and reload(cello) in listed_tasks(funded_user)
+        entry = TaskEvent.objects.filter(task=cello, kind='hide').get()
+        assert entry.automatic and describe(entry) == 'Shown in the lists again'
+
+
+class TestADueTaskMovedOn:
+    """An indefinitely hidden task whose date has come is in the lists: moving that date must not
+    take it out again unasked."""
+
+    @pytest.fixture
+    def due(self, funded_user) -> Task:
+        return make_task(funded_user, title='Invoice', due_date=TODAY, hidden_indefinitely=True)
+
+    def shown_and_logged(self, task, user) -> None:
+        task = reload(task)
+        assert task.hide_mode == '' and task in listed_tasks(user)
+        entry = TaskEvent.objects.get(task=task, kind='hide')
+        assert entry.automatic and describe(entry) == 'Shown in the lists again'
+
+    def test_postponed(self, due, funded_user):
+        postpone_task(due, preset='tomorrow')
+
+        self.shown_and_logged(due, funded_user)
+
+    @pytest.mark.parametrize('to', [FAR, None])
+    def test_its_date_changed_or_cleared(self, due, funded_user, to):
+        update_task(due, changes={'due_date': to})
+
+        self.shown_and_logged(due, funded_user)
+
+    def test_also_when_the_same_rule_is_sent_with_the_date(self, due, funded_user):
+        update_task(due, changes={'due_date': FAR, 'hide': HideRule(indefinitely=True)})
+
+        self.shown_and_logged(due, funded_user)
+
+    def test_rescheduling_to_today_keeps_it_until_it_moves_on(self, funded_user):
+        task = make_task(funded_user, due_date=TODAY - timedelta(days=3), hidden_indefinitely=True)
+        reschedule_overdue(funded_user)
+        assert reload(task).hidden_indefinitely and not reload(task).is_hidden(TODAY)
+
+        postpone_task(reload(task), preset='tomorrow')
+        assert not reload(task).hidden_indefinitely
+
+    def test_one_not_due_yet_stays_hidden(self, funded_user):
+        task = make_task(funded_user, due_date=FAR, hidden_indefinitely=True)
+
+        postpone_task(task, preset='tomorrow')
+        assert reload(task).is_hidden(TODAY)
+        update_task(reload(task), changes={'due_date': None})
+        assert reload(task).is_hidden(TODAY) and reload(task).hidden_day(TODAY) is None
+
+    def test_from_its_row(self, web, due):
+        response = web.post(
+            reverse('todo:postpone', args=[due.number]),
+            {'preset': 'tomorrow', 'view': 'all', 'ctx': 'row'},
+            **HTMX,
+        )
+
+        assert f'id="task-{due.number}"' in text(response)
 
 
 # -- Setting it ----------------------------------------------------------------------------------
@@ -577,7 +727,7 @@ class TestProjectPage:
 
         for url in (reverse('todo:project', args=[project.pk]), reverse('todo:all')):
             html = text(web.get(url))
-            assert 'Every open task here is hidden until a later day.' in html
+            assert 'Every open task here is hidden.' in html
             assert 'No open tasks. Add' not in html and 'No open tasks in this' not in html
 
     def test_hiding_a_row_refreshes_both_counts(self, web, funded_user):
@@ -663,7 +813,7 @@ class TestHideEndpoint:
         ],
     )
     def test_a_refusal_shows_in_the_dialog_and_spends_nothing(
-        self, web, funded_user, settings, data, said
+        self, web, funded_user, settings, ratelimit_clock, data, said
     ):
         settings.RATELIMIT_ENABLE = True
         settings.RATELIMIT_RULES = {**settings.RATELIMIT_RULES, 'TODO_EDIT_USER': (1, 60)}
@@ -846,7 +996,7 @@ class TestForms:
 
         html = text(web.get(reverse('todo:today')))
         assert "Due today or earlier, so it can't be hidden." in html
-        assert 'Hide until&hellip;</button>' not in html
+        assert 'Hide&hellip;</button>' not in html
 
 
 class TestSearchPage:

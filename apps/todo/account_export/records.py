@@ -415,10 +415,11 @@ TASK_SCHEMA = s.obj(
                 'amount': s.integer(nullable=True),
                 'unit': s.string(nullable=True, enum=_choices(HideUnit)),
                 'until': s.date(nullable=True),
+                'indefinitely': s.boolean(),
             },
             nullable=True,
-            description='How it is kept out of the lists: `amount` `unit`s before it is due, or '
-            'until a day. It shows from its due date on either way.',
+            description='How it is kept out of the lists: `amount` `unit`s before it is due, '
+            'until a day, or indefinitely. It shows from its due date on in every case.',
         ),
         'closed_at': s.datetime(
             nullable=True, description="When it was closed (as Done or as Won't do)."

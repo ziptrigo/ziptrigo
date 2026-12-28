@@ -9,7 +9,7 @@ you: "pay rent every month on the 1st"), list and search them, read and edit one
 it, block it by other tasks, read its history, postpone, trash and restore, comment, manage labels
 and reminders, attach and download files, download all the files of the tasks created in a date
 range as zip files and export the tasks as a spreadsheet (`export-files` and its companions,
-issue #326), hide a task from the lists until a later day (issue #473), run saved filters, and see or change the settings and the address tasks can be
+issue #326), hide a task from the lists, until a later day or indefinitely (issue #473), run saved filters, and see or change the settings and the address tasks can be
 emailed to.
 
 A task is addressed by its number (the `1234` of `#1234`). The first 10 tasks of a month are free,
@@ -237,11 +237,17 @@ def _due(task: dict) -> str:
     return f'{task["due_date"]} {due_time}'.strip()
 
 
+#: The API's `hidden_until` for a task hidden with no day to come back.
+_NO_DAY = '9999-12-31'
+
+
 def _hide_rule(task: dict) -> str:
     """How the task is hidden, as it was chosen: `1 month before it's due`, `until 2027-01-12`."""
     hide = task.get('hide')
     if not hide:
         return ''
+    if hide.get('indefinitely'):
+        return 'indefinitely'
     if hide['until']:
         return f'until {hide["until"]}'
     amount = hide['amount']
@@ -251,12 +257,22 @@ def _hide_rule(task: dict) -> str:
 def _hidden(task: dict) -> str:
     """The `Hidden` line of a task: until when, and how that was chosen."""
     day, rule = task.get('hidden_until'), _hide_rule(task)
+    if day == _NO_DAY:  # no day to come back: by its own rule, or its parent's
+        return rule if rule == 'indefinitely' else 'indefinitely, with its parent'
     if not day:
         return f'{rule} (shows now)' if rule else ''
     if not rule:
         return f'until {day}, with its parent'
     # Another day than the one chosen: the due date comes first, or its parent is hidden longer.
     return f'until {day}' if rule == f'until {day}' else f'until {day} ({rule})'
+
+
+def _hidden_mark(task: dict) -> str:
+    """`Hidden until 2027-01-12` or `Hidden indefinitely` for a hidden task, else `''`."""
+    day = task.get('hidden_until')
+    if day == _NO_DAY:
+        return 'Hidden indefinitely'
+    return f'Hidden until {day}' if day else ''
 
 
 def _priority(task: dict) -> str:
@@ -316,9 +332,9 @@ def _task_table(tasks: list[dict], title: str) -> Table:
     for task in tasks:
         # To do is the ordinary state: only the others (and a closed task's resolution) are shown.
         status = '' if task['state'] == 'todo' and not task['closed_at'] else _status(task)
-        if task.get('hidden_until'):
+        if hidden := _hidden_mark(task):
             status = f'{status}\n' if status else ''
-            status += f'Hidden until {task["hidden_until"]}'
+            status += hidden
         table.add_row(
             str(task['number']),
             _due(task),
@@ -382,8 +398,8 @@ def _task_line(task: dict) -> str:
         parts.append(_priority(task))
     if not task['closed_at'] and task['state'] != 'todo':
         parts.append(f'[{_status(task)}]')
-    if task.get('hidden_until'):
-        parts.append(f'[Hidden until {task["hidden_until"]}]')
+    if hidden := _hidden_mark(task):
+        parts.append(f'[{hidden}]')
     if task['recurrence'] is not None and task['recurrence']['ended_at'] is None:
         parts.append(f'{REPEAT} {task["recurrence"]["rrule_text"]}')
     return ' '.join(parts)
@@ -441,12 +457,19 @@ def _later(day: date, amount: int, unit: str) -> date:
     return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
-def _parse_hide(before: str | None, length: str | None, until: str | None) -> dict | None:
-    """The API's `hide` for `--hide-before`, `--hide-for` and `--hide-until` (one of them at most);
-    `None` when none is given. `--hide-for` is sent as the day it lands on, counted from this
+def _parse_hide(
+    before: str | None, length: str | None, until: str | None, indefinitely: bool
+) -> dict | None:
+    """The API's `hide` for `--hide-before`, `--hide-for`, `--hide-until` and `--hide-indefinitely`
+    (one of them at most); `None` when none is given. `--hide-for` is sent as the day it lands on, counted from this
     computer's today, so it does not slide forward."""
-    if sum(value is not None for value in (before, length, until)) > 1:
-        raise typer.BadParameter('use only one of --hide-before, --hide-for and --hide-until.')
+    given = sum(value is not None for value in (before, length, until)) + indefinitely
+    if given > 1:
+        raise typer.BadParameter(
+            'use only one of --hide-before, --hide-for, --hide-until and --hide-indefinitely.'
+        )
+    if indefinitely:
+        return {'indefinitely': True}
     if before is not None:
         amount, unit = _parse_length(before, '--hide-before')
         return {'amount': amount, 'unit': unit}
@@ -477,6 +500,13 @@ HideForOption = Annotated[
 HideUntilOption = Annotated[
     str | None,
     typer.Option('--hide-until', help='Keep it out of the lists until this day, YYYY-MM-DD.'),
+]
+HideIndefinitelyOption = Annotated[
+    bool,
+    typer.Option(
+        '--hide-indefinitely',
+        help='Keep it out of the lists until you show it (or until it is due).',
+    ),
 ]
 
 
@@ -652,7 +682,7 @@ def todo_list(
     include_hidden: bool | None = typer.Option(
         None,
         '--include-hidden/--no-hidden',
-        help='Whether to list tasks hidden until a later day. A search (--q) finds them unless '
+        help='Whether to list hidden tasks. A search (--q) finds them unless '
         'you say --no-hidden; other lists leave them out.',
     ),
     date_from: str | None = typer.Option(None, '--from', help='Earliest due date, YYYY-MM-DD.'),
@@ -772,6 +802,7 @@ def todo_add(
     hide_before: HideBeforeOption = None,
     hide_for: HideForOption = None,
     hide_until: HideUntilOption = None,
+    hide_indefinitely: HideIndefinitelyOption = False,
     no_parse: bool = typer.Option(
         False, '--no-parse', help='Keep the title as typed: do not read a date out of it.'
     ),
@@ -794,9 +825,10 @@ def todo_add(
         todo add local "review mockups" --project "Website relaunch" --section Design
         todo add local "replace car tires" --due 2027-06-22 --hide-before "1 month"
         todo add local "plan the garden" --hide-for "5 days"
+        todo add local "learn the cello" --hide-indefinitely
     """
     select_environment(environment)
-    hide = _parse_hide(hide_before, hide_for, hide_until)
+    hide = _parse_hide(hide_before, hide_for, hide_until, hide_indefinitely)
     if section and not project:
         raise typer.BadParameter('--section needs --project.')
     payload: dict = {'title': ' '.join(title), 'parse_title': not no_parse}
@@ -1049,6 +1081,7 @@ def todo_edit(
     hide_before: HideBeforeOption = None,
     hide_for: HideForOption = None,
     hide_until: HideUntilOption = None,
+    hide_indefinitely: HideIndefinitelyOption = False,
     show: bool = typer.Option(False, '--show', help='Stop hiding it: show it in the lists again.'),
 ):
     """
@@ -1067,10 +1100,11 @@ def todo_edit(
         todo edit local 1234 --no-section
         todo edit local 1234 --no-project
         todo edit local 1234 --hide-until 2027-01-12
+        todo edit local 1234 --hide-indefinitely
         todo edit local 1234 --show
     """
     select_environment(environment)
-    hide = _parse_hide(hide_before, hide_for, hide_until)
+    hide = _parse_hide(hide_before, hide_for, hide_until, hide_indefinitely)
     if hide and show:
         raise typer.BadParameter('--show cannot be used with a --hide option.')
     if project and no_project:

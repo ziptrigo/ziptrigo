@@ -572,8 +572,8 @@ def _record_created(task: Task, parent: Task | None, previous: Task | None, rrul
         data['rrule'] = rrule
     if parent is None and task.project_id is not None and task.project is not None:
         data['project'] = task.project.name
-    if task.hidden_until is not None:
-        data['hide'] = hiding.event_data(hiding.rule_of(task), task.due_date)
+    if (rule := hiding.rule_of(task)) is not None:
+        data['hide'] = hiding.event_data(rule, task.due_date)
     automatic = task.source in (TaskSource.RECURRENCE, TaskSource.EMAIL)
     entries = [events.entry(task, EventKind.CREATED, data, automatic=automatic)]
     if parent is not None and task.source != TaskSource.RECURRENCE:
@@ -746,9 +746,10 @@ def update_task(
         if hide_changed:
             values.update(hiding.columns(hide, new_due))
         elif due_changed:
-            follows = hiding.follow_due_date(current, new_due)
+            follows = hiding.follow_due_date(current, new_due, user_today(task.user))
             values.update(follows)
-            if follows and new_due is None:  # the rule went with the date
+            if follows and follows['hidden_until'] is None and not follows['hide_before_amount']:
+                # The rule was dropped: with the date, or because the task had come due.
                 hide_logged = (None, True)
         old_labels = (
             {label.pk: label.name for label in task.labels.all()} if labels is not None else {}
@@ -1124,7 +1125,8 @@ def set_resolution(task: Task, resolution: str) -> Task:
 def uncomplete_task(task: Task) -> Task:
     """Reopen a closed task, whatever its resolution was: Blocked when one of its blockers is still
     open, else To do (`services.blockers`). Its parent, if it has one, stays as it is. The open tasks
-    it blocks get a notice that it is back (they are not blocked again)."""
+    it blocks get a notice that it is back (they are not blocked again). A task that was hidden
+    indefinitely shows again: it would otherwise leave every list the moment it is reopened."""
     if task.is_trashed:
         raise _error(NON_FIELD_ERRORS, 'Restore the task before changing it.')
     now = timezone.now()
@@ -1136,9 +1138,15 @@ def uncomplete_task(task: Task) -> Task:
         if current is not None and current.completed_at is not None and not current.is_trashed:
             state = TaskState.BLOCKED if blockers.has_open_blocker(task.pk) else TaskState.TODO
             Task.objects.filter(pk=task.pk).update(
-                completed_at=None, resolution='', state=state, updated_at=now
+                completed_at=None,
+                resolution='',
+                state=state,
+                hidden_indefinitely=False,
+                updated_at=now,
             )
             events.record(task, EventKind.REOPENED, {'to': state, 'resolution': current.resolution})
+            if current.hidden_indefinitely:
+                events.record(task, EventKind.HIDE, {'until': None}, automatic=True)
             blockers.reopened([task.pk])
     task.refresh_from_db()
     return task
@@ -1235,11 +1243,13 @@ def postpone_task(task: Task, *, preset: str, date: date | None = None) -> Task:
     """Move the due date to a preset or a chosen date, keeping the time. "Today" is the owner's.
     A task with no due date gets one. Postponing one occurrence never moves a repeating
     schedule (that is the recurrence sub-issue's rule; nothing here touches it). Its reminders
-    follow the new date, and so does the day of a hide rule relative to it. The row is locked and
-    read again first: that day is worked out from the rule the task has *now*."""
+    follow the new date, and so does the day of a hide rule relative to it; an indefinite rule is
+    dropped if the task had come due (`hiding.follow_due_date`). The row is locked and read again
+    first: that is worked out from the rule the task has *now*."""
     if not task.is_open:
         raise _error(NON_FIELD_ERRORS, NOT_POSTPONABLE_MESSAGE)
-    target = postpone_target(user_today(task.user), preset, date)
+    today = user_today(task.user)
+    target = postpone_target(today, preset, date)
     with transaction.atomic():
         lock_account(task.user_id)
         current = lock_tasks(task.pk).get(task.pk)
@@ -1253,7 +1263,7 @@ def postpone_task(task: Task, *, preset: str, date: date | None = None) -> Task:
             'due_date': target,
             # A place in another day's Today order means nothing.
             'today_position': 0 if moved else current.today_position,
-            **hiding.columns(hiding.rule_of(current), target),
+            **hiding.follow_due_date(current, target, today),
         }
         for name, value in values.items():
             setattr(task, name, value)
@@ -1264,6 +1274,8 @@ def postpone_task(task: Task, *, preset: str, date: date | None = None) -> Task:
             due = events.due_entry(task, old_date, task.due_time, target, task.due_time)
             if due is not None:
                 events.record_many([due])
+        if current.hidden_indefinitely and not values.get('hidden_indefinitely', True):
+            events.record(task, EventKind.HIDE, {'until': None}, automatic=True)
     return task
 
 

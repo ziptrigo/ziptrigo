@@ -159,6 +159,8 @@ class Task(models.Model):
     #: the day the person chose or, with the two columns below, the one worked out from the due
     #: date. A task always shows from its due date on, whatever this says (`hidden_day`).
     hidden_until = cast(date | None, models.DateField(null=True, blank=True))
+    #: Hidden with no day to come back: until the person shows it. The due date still wins.
+    hidden_indefinitely = cast(bool, models.BooleanField(default=False, db_default=False))
     #: "N units before it's due": set together, and then `hidden_until` follows the due date.
     hide_before_amount = cast(int | None, models.PositiveSmallIntegerField(null=True, blank=True))
     hide_before_unit = cast(
@@ -320,26 +322,39 @@ class Task(models.Model):
 
     @property
     def hide_mode(self) -> str:
-        """How the task is hidden: `before` (some time before it's due), `date`, or `''` for not.
-        What the person chose, not whether it is hidden today (`hidden_day`)."""
+        """How the task is hidden: `before` (some time before it's due), `date`, `indefinitely`, or
+        `''` for not. What the person chose, not whether it is hidden today (`is_hidden`)."""
+        if self.hidden_indefinitely:
+            return 'indefinitely'
         if self.hide_before_amount:
             return 'before'
         return 'date' if self.hidden_until is not None else ''
 
+    def is_hidden(self, today_local: date) -> bool:
+        """Whether the lists leave the task out on `today_local` (the user's today). A subtask is
+        hidden while its open parent is, too. The due date always wins: a task shows from then on.
+        `services.dates.hidden` is the same rule as a query."""
+        day = self._return_day()
+        return day is not None and day > today_local
+
     def hidden_day(self, today_local: date) -> date | None:
-        """The day the task comes back into the lists, or `None` when it shows on `today_local` (the
-        user's today). A subtask is hidden while its open parent is, too. The due date always
-        wins: a task shows from then on. `services.dates.hidden` is the same rule as a query."""
+        """The day a hidden task comes back into the lists, or `None`: it shows on `today_local`, or
+        it is hidden with no day to come back (`is_hidden` tells the two apart)."""
+        day = self._return_day()
+        return day if day is not None and today_local < day < date.max else None
+
+    def _return_day(self) -> date | None:
+        """The day the task shows from, as far as hiding goes; `date.max` when nothing says."""
         if not self.is_open:
             return None
-        day = self.hidden_until
+        day = date.max if self.hidden_indefinitely else self.hidden_until
         if self.parent_id is not None and self.parent is not None:
-            parent_day = self.parent.hidden_day(today_local)
+            parent_day = self.parent._return_day()
             if parent_day is not None and (day is None or parent_day > day):
                 day = parent_day
         if day is not None and self.due_date is not None:
             day = min(day, self.due_date)
-        return day if day is not None and day > today_local else None
+        return day
 
     @property
     def is_dimmed(self) -> bool:

@@ -48,6 +48,10 @@
             {% include 'core/components/date_picker.html' with name='' id=date_id x_model='draft.until' root_class='w-40' compact=True aria_label='The day it shows again' %}
         </div>
     </div>
+    <label class="flex items-center gap-2">
+        <input type="radio" name="hide-choice-{{ hide_uid }}" form="hide-ui" value="indefinitely" x-model="draft.mode" class="h-4 w-4 accent-sage-500">
+        Indefinitely
+    </label>
     <div aria-live="polite" class="border-t border-gray-200 dark:border-gray-700 pt-2">
         <p x-show="problem()" x-text="problem()" class="text-red-600 dark:text-red-400"></p>
         <p x-show="!problem()" x-text="outcome()"></p>

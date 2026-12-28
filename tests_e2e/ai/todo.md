@@ -1782,20 +1782,20 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 17 | Switch the account to dark mode and a phone-sized window; repeat step 2. | The switch, the pane (border, background, text, links) are readable in both and nothing scrolls sideways. |
 | 18 | Log in as `qa.broke` and run step 2's `POST /todo/preview/description/` by script with `text=#<T_CALL>` (qa.user's number that qa.broke lacks). | Rendered as plain text, never a link to qa.user's task; and a GET of the URL is a 405. |
 
-### TODO-94 Hiding a task until a day (issue #473)
+### TODO-94 Hiding a task (issue #473)
 
-**Purpose:** a task can be left out of Today, Upcoming, All and its project's page until some time before it's due, for some time from today, or until a date.
+**Purpose:** a task can be left out of Today, Upcoming, All and its project's page until some time before it's due, for some time from today, until a date, or indefinitely.
 **Preconditions:** logged in as `qa.user@example.com`; a project `Car`; open tasks `Replace tires` (`T_TIRES`, in `Car`, due 6 months from today), `Plan garden` (`T_GARDEN`, no due date), `Call plumber` (due today) and `Service boiler` (`T_BOILER`, due 3 months from today, repeats every year). `qa.broke` has a task numbered `<BROKE_N>` that `qa.user` does not have.
 
 | # | Step | Expected |
 |---|------|----------|
-| 1 | Open **All**, then the calendar button (**Postpone or hide**) of `Replace tires` and **Hide until…**. | A dialog **Hide until…** naming the task and its due date. **Until some time before it's due** is chosen with `1` `months`, and under the fields "Comes back on <weekday date>.", a month before the due date. |
+| 1 | Open **All**, then the calendar button (**Postpone or hide**) of `Replace tires` and **Hide…**. | A dialog **Hide…** naming the task and its due date. **Until some time before it's due** is chosen with `1` `months`, and under the fields "Comes back on <weekday date>.", a month before the due date. |
 | 2 | Choose **Until a date** without a date; then type today; then a day after the due date. | "Choose a date.", then "Choose a day after today.", then "It is due <date>. Choose that day or an earlier one.", in red; **Save** is disabled each time. |
 | 3 | Press **Escape**. | The dialog closes, nothing changed, and the focus is back on the calendar button. |
 | 4 | Open it again and **Save** `1` `months`. | The row leaves the list. Above it: "Hidden until <date>. **Show it now**". The sort bar says **1 hidden · Show**. |
 | 5 | Click **Show**. | The URL gets `hidden=1`. `Replace tires` is listed in its place, its title grey, with a pill "Hidden until <date>". Sorting by Title keeps it listed. **Hide again** leaves it out. |
 | 6 | Hide `Plan garden` from its menu. | "Until some time before it's due" is greyed with "Needs a due date."; **For some time from today** is chosen. After Save the switch says **2 hidden**. Click **Show it now** in the message: the page reloads with the task listed and "Plan garden is back in the lists." |
-| 7 | Open the calendar menu of `Call plumber`. | Instead of Hide until…: "Due today or earlier, so it can't be hidden." |
+| 7 | Open the calendar menu of `Call plumber`. | Instead of Hide…: "Due today or earlier, so it can't be hidden." |
 | 7a | Hide a task that has a subtask, both listed on **All**. | Both rows leave at once. With **Show** on, hiding it gives both rows their "Hidden until" pill. When every open task is hidden the list says "Every open task here is hidden until a later day. Choose Show to list them." |
 | 8 | Open the project `Car`. | "... open · ... closed · 1 hidden"; the open count and the bar still include `Replace tires`, the list does not. Hiding another of its tasks from its row updates both "hidden" counts. **Show** lists it. The sidebar's count did not change. |
 | 9 | Open `/todo/<T_TIRES>/`. | Under the buttons: "This task is hidden until <date>: it is left out of Upcoming, All and its project. Search still finds it, and its reminders are still sent." and **Show it now**. In Details, **Hide** reads "1 month before due". |
@@ -1809,6 +1809,14 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 | 16 | Quick add `Order seeds` with **Hide** > **For some time from today** `5` `days`. | "Task added. Hidden until <today + 5 days>." It is not in the list. |
 | 17 | Search `seeds` in the sidebar's search box. | It is found, with its pill; **Include hidden** is ticked. Untick it: "Nothing matches. ... Hidden tasks are left out unless you tick Include hidden." and the URL has `include_hidden=0`. |
 | 18 | Tick it, choose **Priority: No priority** and clear the text; **Save as filter** `Far`. Untick the box on the filter's page and **Update filter**. | The summary ends "including hidden" and the sidebar count includes the hidden tasks; after the update neither does. A filter saved before this feature leaves hidden tasks out. |
+| 18a | Add `Learn cello` (no due date); from its row's menu choose **Hide…** > **Indefinitely** and **Save**. | Under the fields, before saving: "Stays hidden until you show it." The row leaves the list; above it "Hidden indefinitely. **Show it now**". With **Show** on All the row has a pill "Hidden indefinitely"; its page says "This task is hidden indefinitely: ..." and **Hide** reads "Hidden indefinitely". **History** says "Hidden indefinitely". |
+| 18b | On `Learn cello` set the **Date** to next week, then to today. | With next week: "This task is hidden until <date>". Today: it is on Today, the line is gone and **Hide** reads "Shown, as it is due". |
+| 18c | Set its **Date** to next week again, then open **History**. | It stays in the lists: **Hide** reads "Always shown". The history has "Shown in the lists again", marked Automatic. |
+| 18d | Hide `Learn cello` **Indefinitely** again (it is due next week), then clear the **Date**. | Still hidden: first "This task is hidden until <date>", then "This task is hidden indefinitely". |
+| 18e | Add a task `Pay fee` due today + 1; hide it **Indefinitely**; set its date to today, then on All open its calendar menu and choose **Next week**. | The dialog says "Comes back on <weekday date>, when it is due." At today it shows. After **Next week** the row is still listed, with no "Hidden" pill. |
+| 18f | Hide `Learn cello` **Indefinitely** (its date is clear), **Complete** it and **Reopen** it from Closed. | It is back in the lists with no pill; the history has "Shown in the lists again", marked Automatic. |
+| 18g | Hide `Service boiler` **Indefinitely** and then **Show it now**; hide it again and **Complete** it from its page. | The dialog says "It repeats: this is for this one only. The next one starts shown." and the next occurrence is listed without a pill. |
+| 18h | In quick add turn **Repeat** on (every week), leave the date empty and choose **Hide** > **Indefinitely**. | The popover says "It repeats, so it gets a first date and shows from that day, which has to be after today." |
 | 19 | Run step 1's request by script for `/todo/<BROKE_N>/hide/`. | 404. |
 | 20 | Repeat steps 1 and 9 on a phone-sized window and in dark mode. | The dialog and the Hide popover fit the screen and are readable; nothing scrolls sideways. |
 
@@ -1818,10 +1826,11 @@ image on disk: `python -c "from PIL import Image; import os; Image.frombytes('RG
 
 | # | Step | Expected |
 |---|------|----------|
-| 1 | `POST /api/todo/tasks` `{"title": "Api tires", "due_date": "<D>", "hide": {"amount": 1, "unit": "month"}}`. | 201; `hide` is `{"amount": 1, "unit": "month", "until": null}` and `hidden_until` is `<D-1m>`. All on the website does not list it and counts it in "N hidden". |
+| 1 | `POST /api/todo/tasks` `{"title": "Api tires", "due_date": "<D>", "hide": {"amount": 1, "unit": "month"}}`. | 201; `hide` is `{"amount": 1, "unit": "month", "until": null, "indefinitely": false}` and `hidden_until` is `<D-1m>`. All on the website does not list it and counts it in "N hidden". |
 | 2 | `GET /api/todo/tasks`, `?include_hidden=true`, `?q=tires`, `?q=tires&include_hidden=false`. | It is missing, listed, listed, missing. |
 | 3 | `PATCH` it with the `hide` just read; with `{"due_date": "<D + 1 month>"}`; with `{"hide": {"until": "<tomorrow>"}}`; with `{"hide": null}`. | Unchanged; `hidden_until` a month later; `hide.until` and `hidden_until` tomorrow; both `null`. |
-| 4 | `PATCH` it with `{"hide": {}}`, `{"hide": {"until": "<today>"}}`, `{"hide": {"amount": 1, "unit": "day", "until": "<D>"}}`, `{"hide": {"amount": 2, "unit": "days"}}`, `{"hide": {"days": 5}}`. | 400 `hide: Choose a date.`, `hide: Choose a day after today.`, `hide: Send either until, or amount with unit, not both.`, `hide: Use day, week or month as the unit.`; the unknown key is a 422. |
+| 4 | `PATCH` it with `{"hide": {}}`, `{"hide": {"until": "<today>"}}`, `{"hide": {"amount": 1, "unit": "day", "until": "<D>"}}`, `{"hide": {"amount": 2, "unit": "days"}}`, `{"hide": {"days": 5}}`. | 400 `hide: Choose a date.`, `hide: Choose a day after today.`, `hide: Send only one of until, amount with unit, or indefinitely.`, `hide: Use day, week or month as the unit.`; the unknown key is a 422. |
+| 4a | `PATCH` it with `{"hide": {"indefinitely": true}}` and `{"due_date": null}`; then `inv todo get local <n>`, `list local --include-hidden`, `edit local <n> --hide-indefinitely --show` and `edit local <n> --show`. | `hide.indefinitely` true, `hide.until` and `hidden_until` `9999-12-31`; `Hidden: indefinitely`; "Hidden indefinitely" in the State column; a usage error; shown again (then put the date back and `{"hide": null}`). |
 | 5 | `GET /api/todo/tasks/<n>/activity`. | Newest first: two entries of kind `hide`, channel `api`, "Shown in the lists again" and "Hidden until <tomorrow>"; the `created` entry ends "Hidden until 1 month before it's due (<D-1m>)" (a rule given at creation has no `hide` entry of its own). The day that moved with the due date has no entry besides "Due date changed ...". |
 | 6 | `inv todo edit local <n> --hide-before "2 weeks"`, `get local <n>`, `list local`, `list local --include-hidden`. | "Updated ... [Hidden until <date>]"; `Hidden: until <date> (2 weeks before it's due)`; not listed; listed with "Hidden until <date>" in the State column. |
 | 7 | `inv todo add local Api garden --no-parse --hide-for "5 days"`; `edit local <n> --show`; `edit local <n> --hide-for 1y`; `edit local <n> --hide-before 1m --show`. | The new task is hidden until today + 5 days; the first one shows again; both last ones are usage errors that change nothing. |

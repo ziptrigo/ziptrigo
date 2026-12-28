@@ -3600,6 +3600,7 @@ def today(monkeypatch):
     ('args', 'hide'),
     [
         (['--hide-before', '1 month'], {'amount': 1, 'unit': 'month'}),
+        (['--hide-indefinitely'], {'indefinitely': True}),
         (['--hide-before', '2w'], {'amount': 2, 'unit': 'week'}),
         (['--hide-before', '10 Days'], {'amount': 10, 'unit': 'day'}),
         (['--hide-until', '2027-05-12'], {'until': '2027-05-12'}),
@@ -3636,6 +3637,8 @@ def test_edit_show(api):
         ['--hide-until', '12/01/2027'],
         ['--hide-before', '1m', '--hide-until', '2027-05-12'],
         ['--hide-for', '1m', '--show'],
+        ['--hide-indefinitely', '--hide-until', '2027-05-12'],
+        ['--hide-indefinitely', '--show'],
     ],
 )
 def test_bad_hide_options_are_refused_before_calling(api, args):
@@ -3656,6 +3659,7 @@ def test_list_asks_for_hidden_tasks(api, args, sent):
 
 BEFORE = {'amount': 1, 'unit': 'month', 'until': None}
 UNTIL = {'amount': None, 'unit': None, 'until': '2027-05-12'}
+FOREVER = {'amount': None, 'unit': None, 'until': '9999-12-31', 'indefinitely': True}
 
 
 @pytest.mark.parametrize(
@@ -3666,6 +3670,10 @@ UNTIL = {'amount': None, 'unit': None, 'until': '2027-05-12'}
         (UNTIL, '2027-05-01', 'Hidden: until 2027-05-01 (until 2027-05-12)'),
         (BEFORE, None, "Hidden: 1 month before it's due (shows now)"),
         (None, '2027-05-22', 'Hidden: until 2027-05-22, with its parent'),
+        (FOREVER, '9999-12-31', 'Hidden: indefinitely\n'),
+        (None, '9999-12-31', 'Hidden: indefinitely, with its parent'),
+        (UNTIL, '9999-12-31', 'Hidden: indefinitely, with its parent'),
+        (FOREVER, '2027-05-22', 'Hidden: until 2027-05-22 (indefinitely)'),
         (None, None, ''),
     ],
 )
@@ -3697,3 +3705,10 @@ def test_list_shows_the_state_of_a_hidden_task_too(api):
     output = flat(invoke('list', 'local', '--include-hidden'))
 
     assert 'On hold' in output and 'Hidden until 2027-05-12' in output
+
+
+def test_list_says_a_task_is_hidden_indefinitely(api):
+    hidden = {**TASK, 'hide': FOREVER, 'hidden_until': '9999-12-31'}
+    api.on('get', '/todo/tasks', FakeResponse(200, page(hidden)))
+
+    assert 'Hidden indefinitely' in flat(invoke('list', 'local', '--include-hidden'))

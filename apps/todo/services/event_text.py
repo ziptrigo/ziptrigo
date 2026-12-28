@@ -104,6 +104,8 @@ def _created(data: dict[str, Any]) -> str:
 
 
 def _hide(data: dict[str, Any]) -> str:
+    if data.get('indefinitely'):
+        return 'Hidden indefinitely'
     if not data.get('until'):
         return 'Shown in the lists again'
     day = _when(data['until'], None)

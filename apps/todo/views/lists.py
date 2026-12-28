@@ -81,16 +81,12 @@ def belongs(task: Task, view: str, today: date, *, show_hidden: bool = False) ->
     """Whether `task` (as it is now) would still be listed in `view`: after an action on a row,
     one that no longer belongs is removed instead of re-rendered. `subtask` is the list on the task
     page, where a closed subtask stays, and `search`, whose results include closed tasks when
-    asked. A task hidden until a later day (issue #473) leaves All, Upcoming and its project's page
+    asked. A hidden task (issue #473) leaves All, Upcoming and its project's page
     unless that list is showing the hidden ones (`show_hidden`); a search and the subtasks of a task
     list it."""
     if view in ('subtask', 'search'):
         return not task.is_trashed
-    if (
-        view in ('all', 'upcoming', 'project')
-        and not show_hidden
-        and task.hidden_day(today) is not None
-    ):
+    if view in ('all', 'upcoming', 'project') and not show_hidden and task.is_hidden(today):
         return False
     if view == 'project':  # a project's own page
         return not task.is_trashed

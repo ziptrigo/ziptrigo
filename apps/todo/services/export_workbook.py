@@ -288,12 +288,14 @@ def write_workbook(
             'due_date',
             'due_time',
             'hidden_until',
+            'hidden_indefinitely',
             'deleted_at',
             'project__name',
             'section__name',
             'parent__number',
             'parent__due_date',
             'parent__hidden_until',
+            'parent__hidden_indefinitely',
             'parent__completed_at',
             'parent__deleted_at',
             'created_at',
@@ -311,12 +313,14 @@ def write_workbook(
         due_date,
         due_time,
         hidden_until,
+        hidden_indefinitely,
         deleted_at,
         project,
         section,
         parent,
         parent_due,
         parent_hidden,
+        parent_indefinitely,
         parent_completed,
         parent_deleted,
         created_at,
@@ -327,6 +331,7 @@ def write_workbook(
         row = Task(
             due_date=due_date,
             hidden_until=hidden_until,
+            hidden_indefinitely=hidden_indefinitely,
             completed_at=completed_at,
             deleted_at=deleted_at,
             parent=None
@@ -334,10 +339,12 @@ def write_workbook(
             else Task(
                 due_date=parent_due,
                 hidden_until=parent_hidden,
+                hidden_indefinitely=parent_indefinitely,
                 completed_at=parent_completed,
                 deleted_at=parent_deleted,
             ),
         )
+        hidden_on = row.hidden_day(today)
         if task_id in files.by_task:
             listed_tasks.add(task_id)
         tasks_sheet.append(
@@ -354,7 +361,9 @@ def write_workbook(
                 _text(tasks_sheet, Priority(priority).label if priority else ''),
                 _moment(tasks_sheet, due_date, DATE_FORMAT),
                 _moment(tasks_sheet, due_time, TIME_FORMAT),
-                _moment(tasks_sheet, row.hidden_day(today), DATE_FORMAT),
+                _text(tasks_sheet, 'Indefinitely')
+                if hidden_on is None and row.is_hidden(today)
+                else _moment(tasks_sheet, hidden_on, DATE_FORMAT),
                 _text(tasks_sheet, project or ''),
                 _text(tasks_sheet, section or ''),
                 _text(tasks_sheet, ', '.join(labels.get(task_id, ()))),

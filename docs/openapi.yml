@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: ZipTrigo API
-  version: 3.14.0
+  version: 3.15.0
   description: 'API for every ZipTrigo app. Authenticate with a JWT from `/api/auth/login`. To use the apps someone shared with you as them, add `X-Act-As: <grant id>` (see ''Acting as'').'
 paths:
   /api/account:
@@ -5622,7 +5622,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskListSchema'
-      description: "List the caller's tasks, subtasks included.\n\n- `view`: `today` (open, due today or earlier: the overdue ones, and the On hold and Blocked\n  ones due today or earlier too, which are listed but never *overdue*), `upcoming` (open, due in\n  the next 14 days), `all` (open; the default), `closed` (closed as Done or as Won't do, latest\n  first) or `trash`. (`completed`, this parameter's value before version 2 of the API, is a 400.)\n- `parent`: a task number; lists its subtasks (closed ones too). With a `view`, only those of\n  the subtasks that are in the view.\n- `q`: search the titles, descriptions and comments, ignoring case, accents and punctuation:\n  `*` and `?` are wildcards (`mode=glob`, the default) or a regular expression\n  (`mode=regex`, or `/.../`). 200 characters at most; a 400 for an empty, invalid or too slow\n  pattern. Deleted comments and edit history are not searched.\n- `include_closed`: with `view=all`, closed tasks too (after the open ones).\n  (`include_completed`, this parameter's name before version 2, is a 400.)\n- `resolution`: `done` or `wont_do`: only the closed tasks closed that way. Allowed with\n  `view=closed`, or with `include_closed` (and `view=all`); a 400 otherwise.\n- `state`: comma-separated states, any of `todo`, `in_progress`, `blocked`, `on_hold`; an open\n  task in any of them. Closed tasks are not narrowed by it.\n- `priority`: comma-separated priorities, 0 (none) to 3; any of them.\n- `label`: comma-separated label ids, and `none` for tasks without a label; any of them.\n- `project`: comma-separated project ids, and `none` for tasks in no project; a task in any\n  of them (an id that is not one of your projects matches nothing). With `view=all`, naming\n  a project lists its tasks even when it is archived.\n- `include_archived`: with `view=all`, the tasks of archived projects too. `today` and\n  `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever\n  `project` and `include_archived` say; `all` leaves them out unless `project` or\n  `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.\n- `include_hidden`: with `view=all` or `upcoming`, whether tasks hidden until a later day (the\n  website's Hide control) are listed. Left out, a search (`q`) finds them and any other list\n  leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`\n  and `parent` alone never leave them out.\n- `date_range`: `any`, `overdue` (open and due before today, **not** On hold or Blocked tasks:\n  a muted task is never overdue), `today`, `next_7_days`, `next_30_days`, `no_date` or\n  `custom` with `date_from` / `date_to` (`YYYY-MM-DD`, inclusive, either may be left out;\n  dates alone mean `custom`). Relative ranges are the caller's own today.\n- `sort`: `date` (the default), `priority`, `created` or `title`; or `manual`, the hand-made\n  order of a project's page, which needs `project` to be exactly one project id (a 400\n  otherwise): its sections in order, the tasks with no section first. `manual` has no `dir`.\n- `dir`: `asc` or `desc`, the direction of the sort (as the All page's arrow): each sort's own\n  default when left out (`date`, `priority` and `title` ascending, `created` newest first), the\n  exact reverse for the other one; a 400 for any other value. Closed tasks stay after the open\n  ones. Without `sort`, `dir` means `sort=date` for `view=all` and `upcoming` (date-sorted by\n  default); for `view=today`, `closed`, `trash` and `parent=`, whose own order is not a sort,\n  it is a 400 `dir: Choose a sort to reverse.`\n- `limit` (1-100, default 50) and `offset` page the result; `count` is the total.\n\nA search, or any of `state`, `priority`, `label`, `project` and `date_range`, spends\n`TODO_SEARCH_USER`.\n\n**Snippets.** With `q`, each task also carries `search_field`, `search_snippet`, `match_start`\nand `match_end` (see `TaskListItemSchema`): plain text around the match and its offsets, found\nby the website's bounded pass (a 0.2 s budget for the page, only the field the database said\nmatched, at most 5,000 characters of it; rows past the budget are listed without a snippet).\nWithout `q` all four are `null`."
+      description: "List the caller's tasks, subtasks included.\n\n- `view`: `today` (open, due today or earlier: the overdue ones, and the On hold and Blocked\n  ones due today or earlier too, which are listed but never *overdue*), `upcoming` (open, due in\n  the next 14 days), `all` (open; the default), `closed` (closed as Done or as Won't do, latest\n  first) or `trash`. (`completed`, this parameter's value before version 2 of the API, is a 400.)\n- `parent`: a task number; lists its subtasks (closed ones too). With a `view`, only those of\n  the subtasks that are in the view.\n- `q`: search the titles, descriptions and comments, ignoring case, accents and punctuation:\n  `*` and `?` are wildcards (`mode=glob`, the default) or a regular expression\n  (`mode=regex`, or `/.../`). 200 characters at most; a 400 for an empty, invalid or too slow\n  pattern. Deleted comments and edit history are not searched.\n- `include_closed`: with `view=all`, closed tasks too (after the open ones).\n  (`include_completed`, this parameter's name before version 2, is a 400.)\n- `resolution`: `done` or `wont_do`: only the closed tasks closed that way. Allowed with\n  `view=closed`, or with `include_closed` (and `view=all`); a 400 otherwise.\n- `state`: comma-separated states, any of `todo`, `in_progress`, `blocked`, `on_hold`; an open\n  task in any of them. Closed tasks are not narrowed by it.\n- `priority`: comma-separated priorities, 0 (none) to 3; any of them.\n- `label`: comma-separated label ids, and `none` for tasks without a label; any of them.\n- `project`: comma-separated project ids, and `none` for tasks in no project; a task in any\n  of them (an id that is not one of your projects matches nothing). With `view=all`, naming\n  a project lists its tasks even when it is archived.\n- `include_archived`: with `view=all`, the tasks of archived projects too. `today` and\n  `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever\n  `project` and `include_archived` say; `all` leaves them out unless `project` or\n  `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.\n- `include_hidden`: with `view=all` or `upcoming`, whether hidden tasks (the\n  website's Hide control) are listed. Left out, a search (`q`) finds them and any other list\n  leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`\n  and `parent` alone never leave them out.\n- `date_range`: `any`, `overdue` (open and due before today, **not** On hold or Blocked tasks:\n  a muted task is never overdue), `today`, `next_7_days`, `next_30_days`, `no_date` or\n  `custom` with `date_from` / `date_to` (`YYYY-MM-DD`, inclusive, either may be left out;\n  dates alone mean `custom`). Relative ranges are the caller's own today.\n- `sort`: `date` (the default), `priority`, `created` or `title`; or `manual`, the hand-made\n  order of a project's page, which needs `project` to be exactly one project id (a 400\n  otherwise): its sections in order, the tasks with no section first. `manual` has no `dir`.\n- `dir`: `asc` or `desc`, the direction of the sort (as the All page's arrow): each sort's own\n  default when left out (`date`, `priority` and `title` ascending, `created` newest first), the\n  exact reverse for the other one; a 400 for any other value. Closed tasks stay after the open\n  ones. Without `sort`, `dir` means `sort=date` for `view=all` and `upcoming` (date-sorted by\n  default); for `view=today`, `closed`, `trash` and `parent=`, whose own order is not a sort,\n  it is a 400 `dir: Choose a sort to reverse.`\n- `limit` (1-100, default 50) and `offset` page the result; `count` is the total.\n\nA search, or any of `state`, `priority`, `label`, `project` and `date_range`, spends\n`TODO_SEARCH_USER`.\n\n**Snippets.** With `q`, each task also carries `search_field`, `search_snippet`, `match_start`\nand `match_end` (see `TaskListItemSchema`): plain text around the match and its offsets, found\nby the website's bounded pass (a 0.2 s budget for the page, only the field the database said\nmatched, at most 5,000 characters of it; rows past the budget are listed without a snippet).\nWithout `q` all four are `null`."
       tags:
       - To-do
       security:
@@ -5793,7 +5793,7 @@ paths:
         `blocked_by`, `state` or `hide`, no other field -- spends no budget.
 
 
-        `hide` keeps the task out of the lists until a later day (`null` shows it): see
+        `hide` keeps the task out of the lists, until a later day or indefinitely (`null` shows it): see
 
         `TaskUpdateSchema`.
 
@@ -14472,13 +14472,17 @@ components:
       title: SectionRefSchema
       type: object
     TaskHideSchema:
-      description: 'How a task is kept out of the lists until a later day: `amount` `unit`s before it is due
+      description: 'How a task is kept out of the lists: `amount` `unit`s before it is due (`until` is `null`;
 
-        (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
+        the day follows the due date, and each next occurrence of a repeating task is hidden the same
 
-        hidden the same way), or until the day `until` (`amount` and `unit` are `null`; for this task
+        way), until the day `until` (`amount` and `unit` are `null`; for this task only), or
 
-        only). What was chosen, not whether the task is hidden now: that is `hidden_until`.'
+        `indefinitely`, until it is shown (`amount` and `unit` are `null` and `until` is `9999-12-31`;
+
+        for this task only). What was chosen, not whether the task is hidden now: that is
+
+        `hidden_until`.'
       properties:
         amount:
           anyOf:
@@ -14500,10 +14504,14 @@ components:
             type: string
           - type: 'null'
           title: Until
+        indefinitely:
+          title: Indefinitely
+          type: boolean
       required:
       - amount
       - unit
       - until
+      - indefinitely
       title: TaskHideSchema
       type: object
     TaskRefSchema:
@@ -14639,7 +14647,7 @@ components:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows, and `9999-12-31` when it is hidden with no day to come back. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -15429,7 +15437,7 @@ components:
           type: boolean
         include_hidden:
           default: false
-          description: List the tasks hidden until a later day too. Without it they are left out.
+          description: List the hidden tasks too. Without it they are left out.
           title: Include Hidden
           type: boolean
         date_range:
@@ -15603,7 +15611,7 @@ components:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows, and `9999-12-31` when it is hidden with no day to come back. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -16690,7 +16698,7 @@ components:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows, and `9999-12-31` when it is hidden with no day to come back. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -17021,7 +17029,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideRuleSchema'
           - type: 'null'
-          description: 'Keeps the task out of the lists until a later day. A 400 `hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after today or is after the due date. With `parse_title` the date read from the title counts, so such a refusal can come after the title was read.'
+          description: 'Keeps the task out of the lists until a later day, or indefinitely. A 400 `hide: ...` for a task due today or earlier, an `amount` with no due date, and an `until` that is not after today or is after the due date. With `parse_title` the date read from the title counts, so such a refusal can come after the title was read.'
       required:
       - title
       title: TaskCreateSchema
@@ -17030,9 +17038,11 @@ components:
       additionalProperties: false
       description: '`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it''s due; 1 to 365 of
 
-        `day`, `week` or `month`) or `{"until": "2027-01-12"}` (a day), one or the other. The `null`s of
+        `day`, `week` or `month`), `{"until": "2027-01-12"}` (a day) or `{"indefinitely": true}` (until
 
-        `TaskHideSchema` are accepted, so the value read may be sent back.'
+        it is shown; `{"until": "9999-12-31"}` means the same), one of the three. The `null`s and the
+
+        `false` of `TaskHideSchema` are accepted, so the value read may be sent back.'
       properties:
         amount:
           anyOf:
@@ -17054,6 +17064,11 @@ components:
             type: string
           - type: 'null'
           title: Until
+        indefinitely:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Indefinitely
       title: TaskHideRuleSchema
       type: object
     ReorderSchema:
@@ -17157,7 +17172,7 @@ components:
           - format: date
             type: string
           - type: 'null'
-          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
+          description: The day the task comes back into the lists, in the owner's time zone; `null` while it shows, and `9999-12-31` when it is hidden with no day to come back. A task shows from its due date on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its reminders are still sent.
           title: Hidden Until
         closed_at:
           anyOf:
@@ -17472,7 +17487,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TaskHideRuleSchema'
           - type: 'null'
-          description: Hides the task from the lists until a later day; `null` shows it again. Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and clearing the date removes that rule.
+          description: Hides the task from the lists until a later day, or indefinitely; `null` shows it again. Refused as in `TaskCreateSchema`, and for a closed task. The value the task already has is a no-op (never a refusal). A new `due_date` moves the day of an `amount` rule, and clearing the date removes that rule.
       title: TaskUpdateSchema
       type: object
     ErrorSchema:

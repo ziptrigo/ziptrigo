@@ -251,7 +251,7 @@ def list_tasks(
       `upcoming` **always** leave them out (they are muted: never due, never overdue), whatever
       `project` and `include_archived` say; `all` leaves them out unless `project` or
       `include_archived` is given; `closed`, `trash` and a parent's subtasks never leave them out.
-    - `include_hidden`: with `view=all` or `upcoming`, whether tasks hidden until a later day (the
+    - `include_hidden`: with `view=all` or `upcoming`, whether hidden tasks (the
       website's Hide control) are listed. Left out, a search (`q`) finds them and any other list
       leaves them out. `today` needs none (a task shows from its due date on); `closed`, `trash`
       and `parent` alone never leave them out.
@@ -694,7 +694,7 @@ def update_task(request, number: int, payload: TaskUpdateSchema):
     included; `blocked` as a change is a 400), and a request that changes nothing -- the same
     `blocked_by`, `state` or `hide`, no other field -- spends no budget.
 
-    `hide` keeps the task out of the lists until a later day (`null` shows it): see
+    `hide` keeps the task out of the lists, until a later day or indefinitely (`null` shows it): see
     `TaskUpdateSchema`.
 
     `project` moves the task (and its subtasks) to another project, or out of its project with

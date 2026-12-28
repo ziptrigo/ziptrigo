@@ -2,7 +2,7 @@
    submits only the four hidden inputs, which hold the last choice that makes sense (static/todo/js/hide.js); without JavaScript
    they hold what the task has. Needs `today`, `uid_s`, and `task` in details mode. {% endcomment %}
 <div class="relative" x-data="hideControl" data-today="{{ today|date:'Y-m-d' }}" data-mode="{{ task.hide_mode }}" data-amount="{{ task.hide_before_amount|default_if_none:'' }}"
-     data-unit="{{ task.hide_before_unit }}" data-until="{{ task.hidden_until|date:'Y-m-d' }}"
+     data-unit="{{ task.hide_before_unit }}" data-until="{{ task.hidden_until|date:'Y-m-d' }}" data-due="{{ task.due_date|date:'Y-m-d' }}"
      @click.outside="open = false" @keydown.escape="if (open) { open = false; $refs.trigger.focus() }">
     <input type="hidden" name="hide_mode" value="{{ task.hide_mode }}" :value="saved.mode">
     <input type="hidden" name="hide_amount" value="{{ task.hide_before_amount|default_if_none:'' }}" :value="saved.amount">

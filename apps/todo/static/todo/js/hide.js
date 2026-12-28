@@ -1,12 +1,12 @@
 /*
  * The "Hide" fields of a task (issue #473): keep it out of the lists until some time before it's due, for
- * some time from today, or until a date. Two Alpine components share them (partials/hide_fields.html):
+ * some time from today, until a date, or indefinitely. Two Alpine components share them (partials/hide_fields.html):
  *
  *  - `hideControl`, the popover of the quick-add box and of the task page's details. It submits four hidden
- *    inputs (`hide_mode` `before` or `date`, `hide_amount`, `hide_unit`, `hide_until`) that always hold the
+ *    inputs (`hide_mode` `before`, `date` or `indefinitely`, `hide_amount`, `hide_unit`, `hide_until`) that always hold the
  *    last choice that makes sense: one that doesn't yet (no date chosen) says why under the fields and is
  *    dropped when the popover closes. Closing raises `popover-closed`, which saves the details (tasks.js).
- *  - `hideDialog`, what "Hide until..." in a row's Postpone menu opens. It posts for the row with htmx.
+ *  - `hideDialog`, what "Hide..." in a row's Postpone menu opens. It posts for the row with htmx.
  *
  * "For some time from today" is submitted as the date it lands on, so it does not slide forward. The rules are
  * the server's (`services.hiding`); this script repeats them only to answer while the person chooses. Days are
@@ -80,6 +80,7 @@
             choice() {
                 const { mode, amount, unit } = this.draft;
                 if (!mode) return { mode: '', amount: '', unit: '', until: '' };
+                if (mode === 'indefinitely') return { mode, amount: '', unit: '', until: '' };
                 if (mode === 'before') return { mode, amount, unit, until: '' };
                 return { mode: 'date', amount: '', unit: '', until: this.day() };
             },
@@ -94,6 +95,7 @@
                 const mode = this.draft.mode;
                 if (!mode || this.unchanged()) return '';
                 if (this.due && this.due <= this.today) return 'This task is due today or earlier. Postpone it before hiding it.';
+                if (mode === 'indefinitely') return '';
                 const day = this.day();
                 if (mode === 'before' && !this.due) return 'Choose a due date first, or hide it until a date.';
                 if (!day) return mode === 'date' ? 'Choose a date.' : 'Choose a number from 1 to ' + MAX_AMOUNT + '.';
@@ -105,6 +107,14 @@
             },
 
             outcome() {
+                if (this.draft.mode === 'indefinitely') {
+                    if (!this.due && this.repeats) {
+                        return 'It repeats, so it gets a first date and shows from that day, which has to be after today.';
+                    }
+                    if (!this.due) return 'Stays hidden until you show it.';
+                    if (this.due <= this.today) return 'It is due, so it stays in the lists.';
+                    return 'Comes back on ' + window.ZTDateTime.formatIsoDate(this.due, 'weekday') + ', when it is due.';
+                }
                 const day = this.day();
                 if (!this.draft.mode || !day) return 'Shown in the lists.';
                 // The due date wins over a later day.
@@ -123,6 +133,7 @@
             init() {
                 const data = this.$root.dataset;
                 this.today = data.today;
+                this.due = data.due || '';
                 this.saved = {
                     mode: data.mode || '',
                     amount: data.amount || '',
@@ -161,6 +172,9 @@
             label() {
                 const { mode, amount, unit, until } = this.saved;
                 if (mode === 'before') return plural(Number(amount), unit) + ' before due';
+                if (mode === 'indefinitely') {
+                    return this.due && this.due <= this.today ? 'Shown, as it is due' : 'Hidden indefinitely';
+                }
                 if (mode === 'date') return (until > this.today ? 'Until ' : 'Shown since ') + this.text(until);
                 return 'Always shown';
             },
