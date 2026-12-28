@@ -6,7 +6,7 @@
    `today`, and `sortable` for a drag handle. `data-group` is the state group (in_progress, todo, muted): a drag stays inside it. Its actions are htmx posts that answer this row again, or
    nothing when the row no longer belongs to the list (`views.tasks.after_action`); the <li> carries the
    target and the values every action sends. With `oob` the row is sent out of band, to refresh a row the action
-   did not answer. A task hidden until a later day (issue #473) is only listed where hidden tasks are asked for (`show_hidden`, a
+   did not answer. A hidden task (issue #473) is only listed where hidden tasks are asked for (`show_hidden`, a
    search, a parent's subtasks): dimmed, with the day it comes back. {% endcomment %}
 {% hidden_now task as is_hidden %}{% hidden_day task as hidden_on %}
 <li id="task-{{ task.number }}" data-task-id="{{ task.pk }}" data-group="{{ task.state_group }}"{% if task.parent_id %} data-subtask="1"{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}

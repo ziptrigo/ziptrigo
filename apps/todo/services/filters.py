@@ -122,7 +122,7 @@ class FilterParams:
     #: Whether the tasks of archived projects are listed too. Without it they are left out, unless
     #: `projects` names projects (choosing a project asks for its tasks, archived or not).
     include_archived: bool = False
-    #: Whether the tasks hidden until a later day are listed too (issue #473). A query string that
+    #: Whether the hidden tasks are listed too (issue #473). A query string that
     #: doesn't say includes them (a search finds hidden tasks); a stored filter that doesn't say
     #: (one saved before) leaves them out.
     include_hidden: bool = False

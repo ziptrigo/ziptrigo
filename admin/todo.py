@@ -9,7 +9,7 @@ you: "pay rent every month on the 1st"), list and search them, read and edit one
 it, block it by other tasks, read its history, postpone, trash and restore, comment, manage labels
 and reminders, attach and download files, download all the files of the tasks created in a date
 range as zip files and export the tasks as a spreadsheet (`export-files` and its companions,
-issue #326), hide a task from the lists until a later day or indefinitely (issue #473), run saved filters, and see or change the settings and the address tasks can be
+issue #326), hide a task from the lists, until a later day or indefinitely (issue #473), run saved filters, and see or change the settings and the address tasks can be
 emailed to.
 
 A task is addressed by its number (the `1234` of `#1234`). The first 10 tasks of a month are free,
@@ -237,6 +237,10 @@ def _due(task: dict) -> str:
     return f'{task["due_date"]} {due_time}'.strip()
 
 
+#: The API's `hidden_until` for a task hidden with no day to come back.
+_NO_DAY = '9999-12-31'
+
+
 def _hide_rule(task: dict) -> str:
     """How the task is hidden, as it was chosen: `1 month before it's due`, `until 2027-01-12`."""
     hide = task.get('hide')
@@ -253,8 +257,8 @@ def _hide_rule(task: dict) -> str:
 def _hidden(task: dict) -> str:
     """The `Hidden` line of a task: until when, and how that was chosen."""
     day, rule = task.get('hidden_until'), _hide_rule(task)
-    if not day and task.get('hidden'):
-        return rule or 'indefinitely, with its parent'
+    if day == _NO_DAY:  # no day to come back: by its own rule, or its parent's
+        return rule if rule == 'indefinitely' else 'indefinitely, with its parent'
     if not day:
         return f'{rule} (shows now)' if rule else ''
     if not rule:
@@ -265,9 +269,10 @@ def _hidden(task: dict) -> str:
 
 def _hidden_mark(task: dict) -> str:
     """`Hidden until 2027-01-12` or `Hidden indefinitely` for a hidden task, else `''`."""
-    if task.get('hidden_until'):
-        return f'Hidden until {task["hidden_until"]}'
-    return 'Hidden indefinitely' if task.get('hidden') else ''
+    day = task.get('hidden_until')
+    if day == _NO_DAY:
+        return 'Hidden indefinitely'
+    return f'Hidden until {day}' if day else ''
 
 
 def _priority(task: dict) -> str:
@@ -677,7 +682,7 @@ def todo_list(
     include_hidden: bool | None = typer.Option(
         None,
         '--include-hidden/--no-hidden',
-        help='Whether to list tasks hidden until a later day. A search (--q) finds them unless '
+        help='Whether to list hidden tasks. A search (--q) finds them unless '
         'you say --no-hidden; other lists leave them out.',
     ),
     date_from: str | None = typer.Option(None, '--from', help='Earliest due date, YYYY-MM-DD.'),

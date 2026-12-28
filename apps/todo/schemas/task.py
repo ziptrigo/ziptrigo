@@ -75,11 +75,12 @@ class TaskRefSchema(Schema):
 
 
 class TaskHideSchema(Schema):
-    """How a task is kept out of the lists until a later day: `amount` `unit`s before it is due
-    (`until` is `null`; the day follows the due date, and each next occurrence of a repeating task is
-    hidden the same way), until the day `until` (`amount` and `unit` are `null`; for this task
-    only), or `indefinitely` (the other three are `null`; for this task only). What was chosen, not
-    whether the task is hidden now: that is `hidden`."""
+    """How a task is kept out of the lists: `amount` `unit`s before it is due (`until` is `null`;
+    the day follows the due date, and each next occurrence of a repeating task is hidden the same
+    way), until the day `until` (`amount` and `unit` are `null`; for this task only), or
+    `indefinitely`, until it is shown (`amount` and `unit` are `null` and `until` is `9999-12-31`;
+    for this task only). What was chosen, not whether the task is hidden now: that is
+    `hidden_until`."""
 
     amount: int | None
     unit: HideUnitName | None
@@ -90,8 +91,8 @@ class TaskHideSchema(Schema):
 class TaskHideRuleSchema(Schema):
     """`hide` in a body: `{"amount": 1, "unit": "month"}` (some time before it's due; 1 to 365 of
     `day`, `week` or `month`), `{"until": "2027-01-12"}` (a day) or `{"indefinitely": true}` (until
-    it is shown), one of the three. The `null`s and the `false` of `TaskHideSchema` are accepted, so
-    the value read may be sent back."""
+    it is shown; `{"until": "9999-12-31"}` means the same), one of the three. The `null`s and the
+    `false` of `TaskHideSchema` are accepted, so the value read may be sent back."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -143,18 +144,15 @@ class TaskSchema(Schema):
     due_at: datetime | None
     hide: TaskHideSchema | None = Field(
         description='The hide rule set on this task; `null` when it has none. Whether the task is '
-        'hidden now is `hidden`: a subtask can be hidden with its parent without a rule of its '
+        'hidden now is `hidden_until`: a subtask can be hidden with its parent without a rule of its '
         'own, and a rule whose day has passed hides nothing.'
     )
-    hidden: bool = Field(
-        description='Whether the task is hidden from the lists now. A task shows from its due date '
-        'on whatever `hide` says, and a subtask is hidden while its open parent is. `GET /tasks` '
-        'leaves hidden tasks out (see `include_hidden`). A hidden task is still open and its '
-        'reminders are still sent.'
-    )
     hidden_until: date | None = Field(
-        description="The day a hidden task comes back into the lists, in the owner's time zone; "
-        '`null` while it shows, and when it is hidden indefinitely with no due date.'
+        description="The day the task comes back into the lists, in the owner's time zone; `null` "
+        'while it shows, and `9999-12-31` when it is hidden with no day to come back. A task shows '
+        'from its due date on whatever `hide` says, and a subtask is hidden while its open parent '
+        'is. `GET /tasks` leaves hidden tasks out (see `include_hidden`). A hidden task is still '
+        'open and its reminders are still sent.'
     )
     closed_at: datetime | None = Field(
         description="When the task was closed (as Done or as Won't do); `null` while it is open."

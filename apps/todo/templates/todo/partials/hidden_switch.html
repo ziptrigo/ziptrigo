@@ -1,5 +1,5 @@
 {% comment %} "3 hidden · Show" in the sort bar of All and of a project's page (`views.lists.hidden_switch`): how many tasks
-   are hidden until a later day, and a link that lists them too (dimmed) or leaves them out again. Always rendered, empty when
+   are hidden, and a link that lists them too (dimmed) or leaves them out again. Always rendered, empty when
    nothing is hidden: an action on a row refreshes it out of band (`oob`), with the
    count in a project's header. {% endcomment %}
 <span id="hidden-switch"{% if oob %} hx-swap-oob="true"{% endif %} class="ml-auto text-gray-500 dark:text-gray-400">{% if hidden_count %}<i class="far fa-eye-slash mr-1" aria-hidden="true"></i>{{ hidden_count }} hidden &middot;

@@ -138,7 +138,7 @@
         {% if sortable %}data-sortable data-reorder-url="{% url 'todo:reorder' %}" data-scope="project" data-project="{{ project.pk }}" data-section=""{% if has_sections %} data-sort-group="project-{{ project.pk }}"{% endif %}{% endif %}>
         {% for task in unsectioned %}{% include 'todo/partials/task_row.html' with oob_nav=False sortable=sortable %}
         {% empty %}
-        {% if not has_sections %}<li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if hidden_count %}Every open task here is hidden until a later day. Choose Show to list them.{% elif project.is_archived %}No open tasks in this project.{% else %}No open tasks in this project. Add one above.{% endif %}</li>{% endif %}
+        {% if not has_sections %}<li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">{% if hidden_count %}Every open task here is hidden. Choose Show to list them.{% elif project.is_archived %}No open tasks in this project.{% else %}No open tasks in this project. Add one above.{% endif %}</li>{% endif %}
         {% endfor %}
         {% if not has_sections %}<template data-empty-state><li data-empty class="px-4 py-12 text-center sm:px-6 text-sm text-gray-500 dark:text-gray-400">No open tasks to show in this project.</li></template>{% endif %}
     </ul>

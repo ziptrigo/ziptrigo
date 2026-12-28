@@ -108,6 +108,9 @@
 
             outcome() {
                 if (this.draft.mode === 'indefinitely') {
+                    if (!this.due && this.repeats) {
+                        return 'It repeats, so it gets a first date and shows from that day, which has to be after today.';
+                    }
                     if (!this.due) return 'Stays hidden until you show it.';
                     if (this.due <= this.today) return 'It is due, so it stays in the lists.';
                     return 'Comes back on ' + window.ZTDateTime.formatIsoDate(this.due, 'weekday') + ', when it is due.';
@@ -130,6 +133,7 @@
             init() {
                 const data = this.$root.dataset;
                 this.today = data.today;
+                this.due = data.due || '';
                 this.saved = {
                     mode: data.mode || '',
                     amount: data.amount || '',
@@ -168,7 +172,9 @@
             label() {
                 const { mode, amount, unit, until } = this.saved;
                 if (mode === 'before') return plural(Number(amount), unit) + ' before due';
-                if (mode === 'indefinitely') return 'Hidden indefinitely';
+                if (mode === 'indefinitely') {
+                    return this.due && this.due <= this.today ? 'Shown, as it is due' : 'Hidden indefinitely';
+                }
                 if (mode === 'date') return (until > this.today ? 'Until ' : 'Shown since ') + this.text(until);
                 return 'Always shown';
             },

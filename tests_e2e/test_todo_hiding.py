@@ -141,6 +141,40 @@ def test_hiding_indefinitely(page: Page, receipts_server: ReceiptsServer):
         receipts_server.shell(CLEANUP)
 
 
+def test_moving_the_date_of_a_due_task_ends_indefinitely(
+    page: Page, receipts_server: ReceiptsServer
+):
+    receipts_server.shell(
+        SETUP
+        + f'Task.objects.filter(user=user, number={TIRES})'
+        + '.update(due_date=date(2020, 1, 1), hidden_indefinitely=True)\n'
+    )
+
+    def is_save(response) -> bool:
+        return f'/todo/{TIRES}/edit/' in response.url
+
+    try:
+        receipts_server.login(page)
+        page.goto(f'{receipts_server.url}/todo/{TIRES}/')
+        form = page.locator('#task-details-form')
+        expect(form.get_by_role('button', name='Shown, as it is due')).to_be_visible()
+
+        with page.expect_response(is_save):
+            page.locator(f'#due-date-{TIRES}').fill('07/31/2040')
+            page.locator(f'#due-date-{TIRES}').press('Tab')
+        expect(form.get_by_role('button', name='Always shown')).to_be_visible()
+        expect(page.locator('#task-hidden-note')).to_have_text('')
+
+        # A later save does not send the old choice back.
+        with page.expect_response(is_save):
+            page.locator(f'#due-date-{TIRES}').fill('08/31/2040')
+            page.locator(f'#due-date-{TIRES}').press('Tab')
+        expect(page.locator('#task-hidden-note')).to_have_text('')
+        expect(form.get_by_role('button', name='Always shown')).to_be_visible()
+    finally:
+        receipts_server.shell(CLEANUP)
+
+
 def test_the_task_page_saves_it_when_the_popover_closes(
     page: Page, receipts_server: ReceiptsServer
 ):

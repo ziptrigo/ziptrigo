@@ -13,7 +13,12 @@ All and its project's page until it matters. The person says when it comes back 
 today (`dates.hidden`, `Task.is_hidden`), so nothing has to run for a task to reappear. A task
 hidden indefinitely has `hidden_indefinitely` instead. **A task always shows from its due date on**,
 one hidden indefinitely too: moving the due date before the chosen day is not refused, it just
-wins. Hiding is not a state: the task stays open, counts toward the cap, costs the same and
+wins. Moving the date of a task that had already come due, to a later day or to none, drops
+"indefinitely": the task was in the lists, and stays there.
+
+`date.max` (9999-12-31) means "no day": it is never stored, a rule asked until then is
+"indefinitely", and it is what the API writes for one (`api.common`), so a client that only knows
+days hides such a task too. Hiding is not a state: the task stays open, counts toward the cap, costs the same and
 **its reminders are still sent** (they were set on purpose), unlike On hold.
 
 Setting it is refused (a `ValidationError` keyed `hide`) for a task due today or earlier, a day that
@@ -46,6 +51,8 @@ UNIT_NAMES_MESSAGE = 'Use day, week or month as the unit.'
 BOTH_MESSAGE = 'Send only one of until, amount with unit, or indefinitely.'
 MODE_MESSAGE = 'Choose when to show the task again.'
 CLOSED_MESSAGE = 'Only an open task can be hidden.'
+#: The day that stands for "no day to come back" (the API's `until` and `hidden_until`).
+NO_DAY = date.max
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +83,7 @@ def read_rule(mode: str, *, amount: Any = None, unit: str = '', until: date | No
     if mode == 'date':
         if until is None:
             raise _error(DATE_MESSAGE)
-        return HideRule(until=until)
+        return HideRule(indefinitely=True) if until == NO_DAY else HideRule(until=until)
     if mode == 'indefinitely':
         return HideRule(indefinitely=True)
     raise _error(MODE_MESSAGE)
@@ -86,6 +93,8 @@ def read_fields(
     *, amount: int | None, unit: str | None, until: date | None, indefinitely: bool | None = None
 ) -> HideRule:
     """The `HideRule` of an API body: `until`, `amount` with `unit`, or `indefinitely`."""
+    if until == NO_DAY:  # what `TaskHideSchema` writes for an indefinite rule, sent back
+        until, indefinitely = None, True
     relative = amount is not None or bool(unit)
     if sum((until is not None, relative, bool(indefinitely))) > 1:
         raise _error(BOTH_MESSAGE)
@@ -179,9 +188,13 @@ def check(rule: HideRule | None, due: date | None, today: date) -> None:
         raise _error(f'It is due {format_date(due)}. Choose that day or an earlier one.')
 
 
-def follow_due_date(task: Task, due: date | None) -> dict[str, Any]:
+def follow_due_date(task: Task, due: date | None, today: date) -> dict[str, Any]:
     """The columns that change when the task's due date becomes `due`: the day of a rule relative to
-    it (the rule goes when the date does). A chosen day stays."""
+    it (the rule goes when the date does). A chosen day stays. An indefinite rule goes when a task
+    that had come due is moved to later or to no date: it was showing, and must not vanish unasked."""
+    had_come = task.due_date is not None and task.due_date <= today
+    if task.hidden_indefinitely and had_come and (due is None or due > today):
+        return columns(None, due)
     return columns(rule_of(task), due) if task.hide_before_amount else {}
 
 

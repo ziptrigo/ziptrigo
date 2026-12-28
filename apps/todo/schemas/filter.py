@@ -65,7 +65,7 @@ class FilterParamsSchema(Schema):
     )
     include_hidden: bool = Field(
         default=False,
-        description='List the tasks hidden until a later day too. Without it they are left out.',
+        description='List the hidden tasks too. Without it they are left out.',
     )
     date_range: str = 'any'
     date_from: date | None = None

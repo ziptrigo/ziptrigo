@@ -17,7 +17,7 @@ TODAY = date(2026, 10, 28)  # the `wednesday` fixture
 FAR = date(2027, 4, 28)
 MONTH = {'amount': 1, 'unit': 'month', 'until': None, 'indefinitely': False}
 DAY = {'amount': None, 'unit': None, 'until': '2027-01-12', 'indefinitely': False}
-FOREVER = {'amount': None, 'unit': None, 'until': None, 'indefinitely': True}
+FOREVER = {'amount': None, 'unit': None, 'until': '9999-12-31', 'indefinitely': True}
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('wednesday')]
 
@@ -73,9 +73,17 @@ class TestReading:
         due = make_task(funded_user, due_date=FAR, hidden_indefinitely=True)
 
         body = get(client, f'/tasks/{task.number}', auth).json()
-        assert (body['hide'], body['hidden'], body['hidden_until']) == (FOREVER, True, None)
+        assert (body['hide'], body['hidden_until']) == (FOREVER, '9999-12-31')
         body = get(client, f'/tasks/{due.number}', auth).json()
-        assert (body['hidden'], body['hidden_until']) == (True, '2027-04-28')
+        assert (body['hide'], body['hidden_until']) == (FOREVER, '2027-04-28')
+
+    def test_a_subtask_under_an_indefinite_parent(self, client, auth, funded_user):  # noqa: F811
+        parent = make_task(funded_user, hidden_indefinitely=True)
+        step = make_task(funded_user, parent=parent)
+
+        body = get(client, f'/tasks/{step.number}', auth).json()
+
+        assert (body['hide'], body['hidden_until']) == (None, '9999-12-31')
 
     def test_a_day_and_the_due_date_wins(self, client, auth, funded_user):  # noqa: F811
         shown = make_task(funded_user, due_date=TODAY, hidden_until=date(2027, 1, 12))
@@ -141,13 +149,21 @@ class TestReading:
 
 
 class TestCreating:
-    @pytest.mark.parametrize('hide', [{'indefinitely': True}, FOREVER])
+    @pytest.mark.parametrize('hide', [{'indefinitely': True}, {'until': '9999-12-31'}, FOREVER])
     def test_indefinitely(self, client, auth, funded_user, hide):  # noqa: F811
         response = post(client, '/tasks', auth, {'title': 'A', 'hide': hide})
 
         assert response.status_code == 201, response.json()
-        assert response.json()['hide'] == FOREVER and response.json()['hidden'] is True
-        assert Task.objects.get().hidden_indefinitely
+        assert response.json()['hide'] == FOREVER
+        assert response.json()['hidden_until'] == '9999-12-31'
+        task = Task.objects.get()
+        assert task.hidden_indefinitely and task.hidden_until is None
+        number = task.number
+        # What was read may be sent back, as a client that only knows days does.
+        for sent in (FOREVER, {'until': '9999-12-31'}):
+            body = patch(client, f'/tasks/{number}', auth, {'hide': sent}).json()
+            assert body['hide'] == FOREVER
+        assert TaskEvent.objects.filter(kind='hide').count() == 0
 
     @pytest.mark.parametrize(
         ('hide', 'stored'),

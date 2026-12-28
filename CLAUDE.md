@@ -7495,9 +7495,9 @@ Layout like `receipts`/`short_url`: `models/`, `services/`, `forms/`, `views/`, 
 
 Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.HideForm`, `views.tasks.task_hide`,
 `static/todo/js/hide.js`, `partials/hide_{fields,control,dialog}.html`, `hidden_{switch,message}.html`, migration `0024`; mock
-`docs/ui-design/mocks/todo-hide-tasks.html`). A task far in the future is left out of **Today, Upcoming, All and its project's page** until a day.
+`docs/ui-design/mocks/todo-hide-tasks.html`). A task far in the future is left out of **Today, Upcoming, All and its project's page**, until a day or indefinitely.
 
-- **Three rules.** `HideRule`: **some time before it's due** (`Task.hide_before_amount` 1 to 365 + `hide_before_unit` day / week /
+- **Three rules.** `HideRule` (`date.max` is never stored: `read_rule` turns it into "indefinitely"): **some time before it's due** (`Task.hide_before_amount` 1 to 365 + `hide_before_unit` day / week /
   month, a month clamped to the month's last day), **a day**, or **indefinitely** (`Task.hidden_indefinitely`, `db_default` false,
   migration `0025`: no day, until the person shows it). `Task.hidden_until` always holds the day of the first two, chosen or worked
   out; the lists compare it with the *user's* today, so there is **no job and no notice when a task comes back**. Whole days only.
@@ -7508,7 +7508,9 @@ Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.Hi
   parent's**, hides it. `Task.hidden_day(today)` is the day it comes back, `None` when it shows **or has no such day**, so never
   use it to ask whether a task is hidden. So moving the due date before a chosen day is not refused, and a subtask due today shows
   although its parent is hidden. A task's page always lists all its subtasks.
-- **An indefinitely hidden task that got a due date** shows from that day; postponing it hides it again, as the rule is still set.
+- **An indefinitely hidden task that got a due date** shows from that day. **Moving that date once it has come, to a later day or
+  to none, drops the rule** (`hiding.follow_due_date`, so postpone and every date change; logged as automatic), so a task that was in the
+  lists never leaves them unasked; before the date comes, moving it keeps the rule. **Reopening** a task drops it too.
 - **What follows what.** Every writer of `due_date` recomputes a relative rule's day (`update_task`, `postpone_task`,
   `reschedule_overdue`), **from the locked row's rule** (a stale copy's would stay wrong: an unchanged date is never recomputed); clearing the date drops the rule (a chosen day stays). The next occurrence of a repeating task
   takes a relative rule (`hiding.carried_over`), **never judged** (`create_task` skips the check with `previous`: completing must not fail
@@ -7531,11 +7533,12 @@ Issue #473 (`services/hiding.py`, whose docstring is the long version, `forms.Hi
   hidden tasks), a **stored filter that doesn't say leaves them out** (every filter saved before), and a saved filter's page takes the filter's own
   value. The search form sends `include_hidden=0` ahead of its checkbox, and the last value counts.
 - **Activity log**: `EventKind.HIDE` (`until`, and `amount` / `unit`, or `indefinitely`), also inside `created`; a day that moved with the due date is not logged
-  (the `due` entry says it), a rule dropped with the date is, as automatic.
-- **JWT API** (OpenAPI 3.8.0; `indefinitely` and `hidden` came in 3.15.0). A task has **`hide`**, what was chosen (`{amount, unit,
-  until, indefinitely}`: `amount` + `unit`, `until` or `indefinitely: true`, the others `null` / `false`; `null` for none), **`hidden`**
-  (`Task.is_hidden`) and **`hidden_until`**, `Task.hidden_day` (the day it comes back, `null` while it shows, closed, in the Trash, or
-  hidden with no day).
+  (the `due` entry says it), a rule dropped with the date, by moving a date that had come or by reopening is, as automatic.
+- **JWT API** (OpenAPI 3.8.0; `indefinitely` came in 3.15.0). A task has **`hide`**, what was chosen (`{amount, unit,
+  until, indefinitely}`: `amount` + `unit`, `until` or `indefinitely: true`, the others `null` / `false`; `null` for none), and
+  **`hidden_until`**, `Task.hidden_day` (the day it comes back, `null` while it shows, closed or in the Trash). **No day is written as
+  `9999-12-31`** (`hiding.NO_DAY`), in `hidden_until` and as the `until` of an indefinite `hide`, and that `until` in a body means
+  `indefinitely`: the Android app knows only days, so it hides such a task, can show it, and sends back what it read.
   `POST /tasks` and `PATCH /tasks/{number}` take `hide` (`TaskHideRuleSchema`; `null` shows it), so the value read may be sent back: what the task
   already has is dropped from a `PATCH` before anything is judged or charged. `hiding.read_fields` / `as_dict` are the two directions (the
   data export writes `as_dict` too); refusals are 400s `hide: ...` that spend no budget, except with `parse_title` and no

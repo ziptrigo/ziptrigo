@@ -359,6 +359,15 @@ def resolution_of(task: Task) -> str | None:
     return Resolution.WONT_DO.value if task.is_wont_do else Resolution.DONE.value
 
 
+def _hide_data(task: Task) -> dict[str, Any] | None:
+    """`TaskHideSchema`: an indefinite rule is also written as `until` the no-day marker, which is
+    what a client that only knows days reads."""
+    data = hiding.as_dict(hiding.rule_of(task))
+    if data is not None and data['indefinitely']:
+        data['until'] = hiding.NO_DAY
+    return data
+
+
 def task_data(task: Task, context: TaskContext) -> dict[str, Any]:
     """A task (loaded by `decorated`) as the `TaskSchema` dict."""
     task.user = context.user  # already loaded: no query per task for the zone
@@ -389,9 +398,10 @@ def task_data(task: Task, context: TaskContext) -> dict[str, Any]:
         'due_date': task.due_date,
         'due_time': task.due_time,
         'due_at': dates.due_at(task, context.account),
-        'hide': hiding.as_dict(hiding.rule_of(task)),
-        'hidden': task.is_hidden(context.today),
-        'hidden_until': task.hidden_day(context.today),
+        'hide': _hide_data(task),
+        # A day for every hidden task: the no-day marker when it has none (`hiding.NO_DAY`).
+        'hidden_until': task.hidden_day(context.today)
+        or (hiding.NO_DAY if task.is_hidden(context.today) else None),
         'closed_at': task.completed_at,
         'state': task.state if task.completed_at is None else None,
         'resolution': resolution_of(task),
