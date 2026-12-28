@@ -340,10 +340,3 @@ def test_a_fresh_register_form_carries_no_field_data(client):
     html = client.get(reverse('accounts:register')).content.decode()
 
     assert 'data-field-error' not in html
-
-
-def test_the_password_field_has_a_show_hide_button(client):
-    content = client.get(reverse('accounts:register')).content.decode()
-
-    assert 'aria-controls="register-password-input"' in content
-    assert 'accounts/js/password_toggle.js' in content

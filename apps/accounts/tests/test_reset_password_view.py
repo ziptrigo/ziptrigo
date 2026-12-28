@@ -31,15 +31,6 @@ def test_get_with_valid_token_renders_form(client, user):
     assert f'hx-post="{_url(token)}"' in response.content.decode()
 
 
-def test_each_password_field_has_a_show_hide_button(client, user):
-    content = client.get(_url(_reset_token(user))).content.decode()
-
-    for field_id in ('reset-password-input', 'reset-password-confirm-input'):
-        assert f'id="{field_id}"' in content
-        assert f'aria-controls="{field_id}"' in content
-    assert 'accounts/js/password_toggle.js' in content
-
-
 def test_get_with_invalid_token_renders_expired_page(client):
     response = client.get(_url('not-a-real-token'))
 

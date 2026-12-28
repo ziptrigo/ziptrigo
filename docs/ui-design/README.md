@@ -492,6 +492,28 @@ Rules:
 - Use `maxlength` / `required` for native validation, and mirror the limit in help text
   ("Up to 1000 characters.").
 
+#### Passwords
+
+A password field has a show / hide eye inside it: `core/components/password_toggle.html`, the only
+one there is (`core/js/password_toggle.js`, loaded by both layouts, does the work, also for forms
+htmx swaps in). Don't write another toggle.
+
+```django
+<label for="new-password" class="block mb-1 text-sm font-medium">New password</label>
+<div class="relative">
+  <input id="new-password" type="password" name="password" autocomplete="new-password"
+         class="w-full rounded-lg border … px-3 py-2 pr-10">
+  {% include 'core/components/password_toggle.html' with input_id='new-password' toggle_name='new password' %}
+</div>
+```
+
+- The button is a **sibling of the label**, not inside it, or its name joins the input's.
+- `toggle_name` names the button ("Show new password"). Give each one its own where a page has
+  several; alone, the default "password" is enough.
+- The button's name and tooltip flip between "Show …" and "Hide …", with `fa-eye` / `fa-eye-slash`.
+- Revealing a field also turns off spellcheck, auto-capitalisation and autocorrect on it.
+- A script that reveals or hides one calls `ZTPassword.setShown(input, shown)`.
+
 #### Dates and times
 
 Every date and time a person reads goes through the site's own wording (`apps.core.datetime_format`,

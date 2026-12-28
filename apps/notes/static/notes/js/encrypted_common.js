@@ -125,22 +125,14 @@
         setTimeout(() => { label.textContent = before; }, 1500);
     }
 
-    function setShown(box, shown) {
-        const eye = box.querySelector('[data-eye]');
-        box.querySelector('input').type = shown ? 'text' : 'password';
-        eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
-        eye.firstElementChild.className = shown ? 'fas fa-eye-slash' : 'fas fa-eye';
-    }
-
     all(page, '[data-password-box]').forEach((box) => {
         const input = box.querySelector('input');
-        box.querySelector('[data-eye]').addEventListener('click', () => setShown(box, input.type === 'password'));
         const generate = box.querySelector('[data-generate]');
         if (!generate) return;
         generate.addEventListener('click', () => {
             input.value = globalThis.NotePassphrase.generate();
             input.dispatchEvent(new Event('input', { bubbles: true }));
-            setShown(box, true); // it has to be seen to be saved
+            globalThis.ZTPassword.setShown(input, true); // it has to be seen to be saved
         });
         box.querySelector('[data-copy-password]').addEventListener('click', (event) => {
             if (input.value) copy(input.value, event.currentTarget);
@@ -167,7 +159,7 @@
             if (field.type === 'radio') return;
             if (!field.name) field.value = '';
         });
-        all(root, '[data-password-box]').forEach((box) => setShown(box, false));
+        all(root, '[data-password-box] input').forEach((input) => globalThis.ZTPassword.setShown(input, false));
         all(root, '[data-errors]').forEach((slot) => { slot.replaceChildren(); slot.hidden = true; });
     }
 

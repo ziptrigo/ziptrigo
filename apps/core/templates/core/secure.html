@@ -27,6 +27,7 @@ has the classes of the templates it lists: a new template of this layout has to 
     {# Last, as Tailwind's styles are on the other pages. #}
     <link rel="stylesheet" href="{% static 'core/css/secure.css' %}">
     <script defer src="{% static 'core/js/acting.js' %}"></script>
+    <script defer src="{% static 'core/js/password_toggle.js' %}"></script>
     {% block extra_head %}{% endblock %}
 </head>
 <body class="min-h-screen flex flex-col antialiased bg-page text-gray-900 dark:bg-gray-900 dark:text-gray-100">

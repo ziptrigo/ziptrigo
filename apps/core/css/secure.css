@@ -17,6 +17,7 @@
 @import "tailwindcss/utilities.css" source(none);
 
 @source "../templates/core/secure.html";
+@source "../templates/core/components/password_toggle.html";
 @source "../templates/core/partials/account_menu.html";
 @source "../templates/core/partials/account_menu_items.html";
 @source "../templates/core/partials/account_menu_name.html";
