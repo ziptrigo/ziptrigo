@@ -149,7 +149,7 @@ too when the line has a field label.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | From the login page click `Create one`. | URL `/account/register/`, tab title `Register`, heading `Create account`. |
-| 2 | Inspect the form. | Fields `Name` (text, `name="name"`), `Email` (`type="email"`), `Password` (`type="password"`, `minlength="6"`), all `required`. Under Password the hint `At least 6 characters with 1 digit`; then an optional `Promo code` field (upper-cased as you type, hint `Its credits are added once you confirm your email.`); then an **unticked**, `required` checkbox (`name="accept_terms"`) labelled `I agree to the Terms of Use and acknowledge the Privacy Policy.`, where `Terms of Use` links to `/terms/` and `Privacy Policy` to `/privacy/`, both opening in a new tab. Button `Create account`. |
+| 2 | Inspect the form. | Fields `Name` (text, `name="name"`), `Email` (`type="email"`), `Password` (`type="password"`, `minlength="6"`), all `required`. Password has an eye button inside the field (`aria-label="Show password"`, `aria-pressed="false"`) that shows and hides what is typed. Under it the hint `At least 6 characters with 1 digit`; then an optional `Promo code` field (upper-cased as you type, hint `Its credits are added once you confirm your email.`); then an **unticked**, `required` checkbox (`name="accept_terms"`) labelled `I agree to the Terms of Use and acknowledge the Privacy Policy.`, where `Terms of Use` links to `/terms/` and `Privacy Policy` to `/privacy/`, both opening in a new tab. Button `Create account`. |
 | 3 | Look for a captcha, Google and Microsoft. | No Cloudflare Turnstile widget and no `Sign up with Google` or `Sign up with Microsoft` button. |
 | 4 | Look below the form. | `Already have an account? Sign in`, linking to `/account/login/`. |
 
@@ -464,7 +464,8 @@ still finds the account.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Read the newest MAIN email. | `Hi Acc Main <run>,`, `You requested to reset your password. Click the link below to set a new password:`, a link `http://localhost:8765/account/reset-password/<token>/`, `This link will expire in 4 hours.`, `If you did not request this, please ignore this email.` Copy the link (RESET-1). |
-| 2 | Open RESET-1. | Tab title `Reset password`, heading `Set a new password`, fields `New password` and `Confirm password` (both `type="password"`, `minlength="6"`), button `Save new password`. |
+| 2 | Open RESET-1. | Tab title `Reset password`, heading `Set a new password`, fields `New password` and `Confirm password` (both `type="password"`, `minlength="6"`), each with its own eye button (`aria-label="Show password"`, `aria-pressed="false"`), button `Save new password`. |
+| 3 | Type `abc` into New password and `xyz` into Confirm password. Click the eye button in New password, then click it again. | New password becomes readable (`type="text"`), the icon changes to a crossed eye and `aria-pressed` becomes `true`; Confirm password stays hidden. The second click hides it again. The eye button in Confirm password does the same for its own field. |
 
 ### ACC-29 Reset page validation
 
@@ -477,6 +478,7 @@ still finds the account.
 | 2 | New `abcdefgh`, Confirm `abcdefgh`. | `Password: Password must contain at least one digit.` |
 | 3 | New `abc12`. | Blocked by the browser (`minlength`). |
 | 4 | Check that the link still works. | The page is still the reset form (not `Link Expired`): failed attempts don't use up the link. |
+| 5 | Submit a mismatch again (as in step 1), then click an eye button in the re-rendered form. | The eye button still shows and hides its field. |
 
 ### ACC-30 Reset the password
 
@@ -576,7 +578,7 @@ link instead.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | On `/account/register/`, use only Tab / Shift+Tab. | Focus moves Name -> Email -> Password -> Promo code -> the terms checkbox (Space ticks it) -> its `Terms of Use` and `Privacy Policy` links -> `Create account` -> `Sign in` link, with a visible focus ring on each field. |
+| 1 | On `/account/register/`, use only Tab / Shift+Tab. | Focus moves Name -> Email -> Password -> its eye button (Enter or Space shows and hides the password) -> Promo code -> the terms checkbox (Space ticks it) -> its `Terms of Use` and `Privacy Policy` links -> `Create account` -> `Sign in` link, with a visible focus ring on each field. |
 | 2 | Submit an invalid form (Name `   `, Email `foo@bar`, Password `abcdefg`). Then press Tab from the top of the card. | The swapped-in form is fully usable: fields keep their typed Name/Email, Tab order is the same, and submitting again works (htmx still bound after the swap; a second submit produces a fresh error list, not two stacked lists, and the under-field messages are replaced, not duplicated). After the first failed submit, keyboard focus is already on the first invalid field (Name), not on the submit button or the page body. |
 | 3 | Check the error block. | It sits directly above the first field, inside the card, red text, readable in both light and dark themes. To check the other theme while signed out, emulate the other `prefers-color-scheme` (a visitor without a session follows the system), then reload, which clears the form and its errors, so submit the same invalid form again. Restore the emulation afterwards. Check that the block has `role="alert"` and that each failing input has `aria-invalid="true"` and an `aria-describedby` pointing at its under-field message (the field message itself is not a live region; the block is what is announced). Editing an invalid field removes its message and `aria-invalid`. |
 | 4 | On `/account/login/`, sign in with MAIN / `Wrong-0000` twice in a row quickly. | Each submit disables the button while pending (`hx-disabled-elt`), no duplicate error blocks, the eye toggle still works after the swap. |

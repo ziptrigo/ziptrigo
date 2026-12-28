@@ -27,6 +27,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script defer src="{% static 'accounts/js/password_toggle.js' %}"></script>
 {% if turnstile_site_key %}
   <script src="{% static 'accounts/js/turnstile.js' %}"></script>
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=zipTurnstileLoaded" async defer></script>

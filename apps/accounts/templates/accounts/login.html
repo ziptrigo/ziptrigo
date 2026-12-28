@@ -38,19 +38,8 @@
     </div>
   </div>
 </div>
+{% endblock %}
 
-<script>
-  // Password visibility toggle. Delegated, because htmx replaces the form on a failed login.
-  document.addEventListener('click', function (e) {
-    const toggleBtn = e.target instanceof Element ? e.target.closest('#toggle-password') : null;
-    if (!toggleBtn) return;
-    const passwordInput = document.getElementById('password-input');
-    const eyeIcon = document.getElementById('eye-icon');
-    const show = passwordInput.type === 'password';
-    passwordInput.type = show ? 'text' : 'password';
-    eyeIcon.classList.toggle('fa-eye', !show);
-    eyeIcon.classList.toggle('fa-eye-slash', show);
-    toggleBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
-  });
-</script>
+{% block extra_js %}
+<script defer src="{% static 'accounts/js/password_toggle.js' %}"></script>
 {% endblock %}
