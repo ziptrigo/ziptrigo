@@ -41,5 +41,6 @@
 {# Classic, not deferred: it registers the noteEditor Alpine component, which must exist before Alpine starts. #}
 <script src="{% static 'notes/js/editor.js' %}"></script>
 {# Classic for the same reason: the linkPassword component of the share panel's password boxes. #}
-<script src="{% static 'notes/js/link_password.js' %}"></script>
+{% comment %}`?v=`: a cached copy from before the shared password toggle breaks with this page's markup.{% endcomment %}
+<script src="{% static 'notes/js/link_password.js' %}?v=2"></script>
 {% endblock %}

@@ -44,6 +44,7 @@
 
 {% block extra_js %}
 <script defer src="{% static 'notes/js/note_crypto.js' %}"></script>
-<script defer src="{% static 'notes/js/encrypted_common.js' %}"></script>
+{% comment %}`?v=`: a cached copy from before the shared password toggle breaks with this page's markup.{% endcomment %}
+<script defer src="{% static 'notes/js/encrypted_common.js' %}?v=2"></script>
 <script defer src="{% static 'notes/js/encrypted_shared.js' %}"></script>
 {% endblock %}
