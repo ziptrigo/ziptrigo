@@ -20,7 +20,7 @@ Implements GitHub issue #$ARGUMENTS end-to-end: implementation → PR → automa
    - Use the Agent tool, foreground (`run_in_background: false`), `model: "sonnet"`, `subagent_type: "general-purpose"`.
    - In the prompt: tell it to reason at high effort/thoroughness. Give it the full issue title/body, and instruct it to:
      - Read `CLAUDE.md` and the relevant `docs/` files first, and follow the layering/tenancy/i18n/testing conventions described there.
-     - Create a new branch off `main` (e.g. `issue-$ARGUMENTS-<short-slug>`), implement the change, and run `inv lint all --check` and the whole unit suite, `inv test unit` (in the background: it takes about 20 minutes). CI does not run the unit tests, so this local run is the only one (see "Before you open a pull request" in `CLAUDE.md`).
+     - Create a new branch off `main` (e.g. `issue-$ARGUMENTS-<short-slug>`), implement the change, and run `inv lint all --check` and the whole unit suite, `inv test unit` (in the background: it takes about 5 minutes, longer on a busy machine). CI does not run the unit tests, so this local run is the only one (see "Before you open a pull request" in `CLAUDE.md`).
      - Regenerate the API client (`make generate-api`) if it touched anything under `services/api/src/pfo_api/routes/` or `schemas/`, per CLAUDE.md.
      - Commit the work (but not push).
    - Don't just trust the agent's summary — check `git status`/`git diff` yourself before moving on.

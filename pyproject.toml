@@ -101,6 +101,7 @@ dev = [
     'pytest-cov',
     'pytest-django',
     'pytest-playwright',
+    'pytest-xdist',
     'pyyaml',
     'pyzipper',
     'ruff',

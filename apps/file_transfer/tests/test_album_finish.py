@@ -3,6 +3,7 @@
 
 import io
 import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -148,7 +149,8 @@ class TestCover:
         'fields',
         [
             *({'status': s} for s in TransferStatus.values if s != TransferStatus.ACTIVE),
-            {'held_for_review_at': timezone.now()},
+            # A fixed time: the id is made from it, and every xdist worker must collect the same ids.
+            {'held_for_review_at': datetime(2026, 1, 1, tzinfo=UTC)},
             {'is_album': False},
         ],
         ids=str,
