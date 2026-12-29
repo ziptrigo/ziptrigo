@@ -108,21 +108,6 @@
     </div>
   </div>
 </div>
-
-<script>
-  // Password visibility toggles. Delegated, because htmx replaces the form after each submit.
-  document.addEventListener('click', function (e) {
-    const toggleBtn = e.target instanceof Element ? e.target.closest('#password-form .toggle-password') : null;
-    if (!toggleBtn) return;
-    const input = toggleBtn.parentElement.querySelector('input');
-    const icon = toggleBtn.querySelector('i');
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    icon.classList.toggle('fa-eye', !show);
-    icon.classList.toggle('fa-eye-slash', show);
-    toggleBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
-  });
-</script>
 {% endblock %}
 
 {% block extra_js %}

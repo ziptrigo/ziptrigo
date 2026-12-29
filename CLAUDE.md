@@ -73,6 +73,8 @@ apps/core/            Site shell: base.html, landing page, the Privacy Policy an
                       and the Alpine components every product
                       shares (`core/js/components.js`: `copyText`, `confirmModal`,
                       `notificationBell`; `core/js/fragment_modal.js`: `fragmentModal`),
+                      the show / hide eye of every password field (`core/components/password_toggle.html`,
+                      `core/js/password_toggle.js`; docs/ui-design "Passwords"),
                       the Write / Preview Markdown box every product shares (issue #436:
                       `{% markdown_field %}`, `core/js/markdown_field.js`, `core/markdown_preview.py`; see
                       "Markdown" > "Preview in a text box"),

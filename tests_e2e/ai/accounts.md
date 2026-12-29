@@ -138,7 +138,7 @@ too when the line has a field label.
 | 1 | Go to `/account/login/`. | Tab title `Login - ZipTrigo`. A card with the logo and heading `Sign in`. Header shows a `Login` link (not the account icon). No raw `{{ }}`/`{% %}`, no console errors. |
 | 2 | Inspect the form. | Two fields: `Email` (`type="email"`, `name="email"`) and `Password` (`type="password"`, `name="password"`), both `required`; a full-width `Sign in` button. The `Email` label wraps its input and the `Password` label is tied to its input (`for`), so clicking the word `Email` or `Password` focuses that field. The logo is decorative (empty `alt`). |
 | 3 | Look below the button. | `No account? Create one` (link to `/account/register/`) and `Forgot your password?` (link to `/account/forgot-password/`). No `or` separator and no `Sign in with Google` button (Google is not configured here). |
-| 4 | Type `abc` into Password, then click the eye button inside the field (`aria-label="Show password"`, `aria-controls="password-input"`, `aria-pressed="false"`; it sits next to the label, not inside it, so the field's accessible name is just `Password`). | The password becomes readable (`type="text"`), the icon changes to a crossed eye and `aria-pressed` becomes `true`. Click again: hidden again, plain eye icon, `aria-pressed="false"`. |
+| 4 | Type `abc` into Password, then click the eye button inside the field (`aria-label="Show password"`, `aria-controls="password-input"`; it sits next to the label, not inside it, so the field's accessible name is just `Password`). | The password becomes readable (`type="text"`), the icon changes to a crossed eye and the button's name becomes `Hide password`; the input now has `spellcheck="false"`, `autocapitalize="none"` and `autocorrect="off"`. Click again: hidden again, plain eye icon, `Show password`. |
 | 5 | Note focus and autocomplete. | Record (observation, not a failure): whether any field has focus on load (`autofocus`) and whether the inputs carry `autocomplete` hints (`email`/`username`, `current-password`). |
 
 ### ACC-02 Register page layout
@@ -149,7 +149,7 @@ too when the line has a field label.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | From the login page click `Create one`. | URL `/account/register/`, tab title `Register`, heading `Create account`. |
-| 2 | Inspect the form. | Fields `Name` (text, `name="name"`), `Email` (`type="email"`), `Password` (`type="password"`, `minlength="6"`), all `required`. Under Password the hint `At least 6 characters with 1 digit`; then an optional `Promo code` field (upper-cased as you type, hint `Its credits are added once you confirm your email.`); then an **unticked**, `required` checkbox (`name="accept_terms"`) labelled `I agree to the Terms of Use and acknowledge the Privacy Policy.`, where `Terms of Use` links to `/terms/` and `Privacy Policy` to `/privacy/`, both opening in a new tab. Button `Create account`. |
+| 2 | Inspect the form. | Fields `Name` (text, `name="name"`), `Email` (`type="email"`), `Password` (`type="password"`, `minlength="6"`), all `required`. Password has an eye button inside the field (`aria-label="Show password"`) that shows and hides what is typed. Under it the hint `At least 6 characters with 1 digit`; then an optional `Promo code` field (upper-cased as you type, hint `Its credits are added once you confirm your email.`); then an **unticked**, `required` checkbox (`name="accept_terms"`) labelled `I agree to the Terms of Use and acknowledge the Privacy Policy.`, where `Terms of Use` links to `/terms/` and `Privacy Policy` to `/privacy/`, both opening in a new tab. Button `Create account`. |
 | 3 | Look for a captcha, Google and Microsoft. | No Cloudflare Turnstile widget and no `Sign up with Google` or `Sign up with Microsoft` button. |
 | 4 | Look below the form. | `Already have an account? Sign in`, linking to `/account/login/`. |
 
@@ -350,8 +350,8 @@ a made-up token lands on the expired page with a resend form.
 | 3 | Credits section. | `Current balance` then `1000 credits` (the welcome credits); a `Credits` button to `/billing/credits/` (the Usage tab); below it the "Have a promo code?" form. (A balance of exactly 1 reads `1 credit`, 0 and 2+ read `credits`; the seeded `qa.broke@example.com` shows `0 credits`.) |
 | 4 | Appearance section. | A `Theme` group with three options, `System` (selected), `Light` and `Dark`, and a hint that System follows the device's setting; below it two dropdowns side by side: `Date format` (showing `mm/dd/yyyy (<today as 11/05/2026>)`; the list also has `dd/mm/yyyy (<today as 05/11/2026>)`) and `Time format` (showing `12-hour (9:05 PM)`; the list also has `24-hour (21:05)`) with the line "Used for every date and time you see across the site; other pages show the new format when they next load. Public pages, such as a download link, always show dates like Nov 5, 2026." No Save button (see ACC-37 and ACC-46). |
 | 5 | Apps section. | One tile per product (`QR Codes`, `File Transfer`, `Receipts`, `Short URLs`, `To-do`, `Notes`), each with a checked checkbox, the product's icon and its name only (no description), and a drag handle. The hint reads `Choose the apps you use. Apps you switch off leave the menu and the home page; nothing in them is deleted, and you can switch them back on any time.` No Save button (see ACC-45). |
-| 6 | Change Password section. | Fields `Current Password`, `New Password` (hint `6 to 128 characters with at least one digit`), `Confirm New Password`, all `type="password"`, each with its own eye toggle (outside the label; `aria-label="Show password"`, `aria-pressed="false"`); button `Change Password`. No `You signed in with Google` note. |
-| 7 | Click each eye toggle. | Each reveals only its own field, flips its own icon and sets its own `aria-pressed="true"`. |
+| 6 | Change Password section. | Fields `Current Password`, `New Password` (hint `6 to 128 characters with at least one digit`), `Confirm New Password`, all `type="password"`, each with its own eye toggle (outside the label; `Show current password`, `Show new password`, `Show password confirmation`); button `Change Password`. No `You signed in with Google` note. |
+| 7 | Click each eye toggle. | Each reveals only its own field, flips its own icon and its own name starts with `Hide`. |
 | 8 | Click `Back to Home`. | Goes to `/`. |
 
 ### ACC-20 Update the profile name
@@ -464,7 +464,8 @@ still finds the account.
 | # | Action | Expected result |
 |---|---|---|
 | 1 | Read the newest MAIN email. | `Hi Acc Main <run>,`, `You requested to reset your password. Click the link below to set a new password:`, a link `http://localhost:8765/account/reset-password/<token>/`, `This link will expire in 4 hours.`, `If you did not request this, please ignore this email.` Copy the link (RESET-1). |
-| 2 | Open RESET-1. | Tab title `Reset password`, heading `Set a new password`, fields `New password` and `Confirm password` (both `type="password"`, `minlength="6"`), button `Save new password`. |
+| 2 | Open RESET-1. | Tab title `Reset password`, heading `Set a new password`, fields `New password` and `Confirm password` (both `type="password"`, `minlength="6"`), each with its own eye button (`Show new password`, `Show password confirmation`), button `Save new password`. |
+| 3 | Type `abc` into New password and `xyz` into Confirm password. Click the eye button in New password, then click it again. | New password becomes readable (`type="text"`), the icon changes to a crossed eye and the button's name becomes `Hide new password`; Confirm password stays hidden. The second click hides it again. The eye button in Confirm password does the same for its own field. |
 
 ### ACC-29 Reset page validation
 
@@ -477,6 +478,7 @@ still finds the account.
 | 2 | New `abcdefgh`, Confirm `abcdefgh`. | `Password: Password must contain at least one digit.` |
 | 3 | New `abc12`. | Blocked by the browser (`minlength`). |
 | 4 | Check that the link still works. | The page is still the reset form (not `Link Expired`): failed attempts don't use up the link. |
+| 5 | Submit a mismatch again (as in step 1), then click an eye button in the re-rendered form. | The eye button still shows and hides its field. |
 
 ### ACC-30 Reset the password
 
@@ -576,7 +578,7 @@ link instead.
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | On `/account/register/`, use only Tab / Shift+Tab. | Focus moves Name -> Email -> Password -> Promo code -> the terms checkbox (Space ticks it) -> its `Terms of Use` and `Privacy Policy` links -> `Create account` -> `Sign in` link, with a visible focus ring on each field. |
+| 1 | On `/account/register/`, use only Tab / Shift+Tab. | Focus moves Name -> Email -> Password -> its eye button (Enter or Space shows and hides the password) -> Promo code -> the terms checkbox (Space ticks it) -> its `Terms of Use` and `Privacy Policy` links -> `Create account` -> `Sign in` link, with a visible focus ring on each field. |
 | 2 | Submit an invalid form (Name `   `, Email `foo@bar`, Password `abcdefg`). Then press Tab from the top of the card. | The swapped-in form is fully usable: fields keep their typed Name/Email, Tab order is the same, and submitting again works (htmx still bound after the swap; a second submit produces a fresh error list, not two stacked lists, and the under-field messages are replaced, not duplicated). After the first failed submit, keyboard focus is already on the first invalid field (Name), not on the submit button or the page body. |
 | 3 | Check the error block. | It sits directly above the first field, inside the card, red text, readable in both light and dark themes. To check the other theme while signed out, emulate the other `prefers-color-scheme` (a visitor without a session follows the system), then reload, which clears the form and its errors, so submit the same invalid form again. Restore the emulation afterwards. Check that the block has `role="alert"` and that each failing input has `aria-invalid="true"` and an `aria-describedby` pointing at its under-field message (the field message itself is not a live region; the block is what is announced). Editing an invalid field removes its message and `aria-invalid`. |
 | 4 | On `/account/login/`, sign in with MAIN / `Wrong-0000` twice in a row quickly. | Each submit disables the button while pending (`hx-disabled-elt`), no duplicate error blocks, the eye toggle still works after the swap. |

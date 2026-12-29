@@ -46,14 +46,13 @@
     document.addEventListener('alpine:init', function () {
         window.Alpine.data('linkPassword', function () {
             return {
-                shown: false,
                 copied: false,
                 timer: null,
 
                 generate() {
                     this.$refs.password.value = newPassword();
                     this.$refs.password.dispatchEvent(new Event('input', { bubbles: true }));
-                    this.shown = true; // the owner has to see it to pass it on
+                    window.ZTPassword.setShown(this.$refs.password, true); // the owner has to see it to pass it on
                     this.copied = false;
                 },
 
@@ -68,8 +67,7 @@
                     } catch (_) {
                         // Insecure origin or a refused permission: a hidden password box can't be
                         // copied from, so show it and select it.
-                        this.shown = true;
-                        await this.$nextTick();
+                        window.ZTPassword.setShown(box, true);
                         box.select();
                         if (!document.execCommand('copy')) return;
                     }

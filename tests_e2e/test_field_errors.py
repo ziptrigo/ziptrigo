@@ -82,11 +82,11 @@ def test_the_first_refused_field_takes_the_focus_and_a_new_attempt_starts_clean(
     expect(page.locator('body')).to_contain_text('Link created.')
 
 
-def test_a_label_wrapped_field_keeps_its_name_and_the_message_sits_below_the_label(
+def test_a_field_with_a_button_inside_keeps_its_name_and_the_message_sits_below_its_box(
     page: Page, receipts_server: ReceiptsServer
 ):
-    """The register form wraps each input in its label: the message goes after the label, so the
-    input's accessible name stays its label's instead of absorbing the message, which is its
+    """The register form's password sits in a box with its show / hide button: the message goes
+    after the box, so the input's accessible name stays its label's and the message is its
     description."""
     page.context.clear_cookies()
     page.goto(f'{receipts_server.url}/account/register/')
@@ -98,13 +98,13 @@ def test_a_label_wrapped_field_keeps_its_name_and_the_message_sits_below_the_lab
     page.check('input[name="accept_terms"]')
     page.click('button[type="submit"]')
 
-    message = page.locator('#register-form-password-error')
+    message = page.locator('#register-password-input-error')
     expect(message).to_be_visible()
     # The re-rendered form has `autofocus` on Name (the first field): the first invalid control, the
     # password, still takes the focus, since the swap put it on Name, not the person.
     expect(password).to_be_focused()
-    expect(page.locator('#register-form label:has(input[name="password"]) + p')).to_have_id(
-        'register-form-password-error'
+    expect(page.locator('#register-form .relative:has(input[name="password"]) + p')).to_have_id(
+        'register-password-input-error'
     )
     expect(password).to_have_attribute('aria-invalid', 'true')
     expect(password).to_have_accessible_name(re.compile(r'^Password'))
@@ -117,6 +117,27 @@ def test_a_label_wrapped_field_keeps_its_name_and_the_message_sits_below_the_lab
     password.fill('abcdefg1')
     expect(message).to_have_count(0)
     expect(password).not_to_have_attribute('aria-invalid', 'true')
+
+
+def test_a_label_wrapped_field_keeps_its_name_and_the_message_sits_below_the_label(
+    page: Page, receipts_server: ReceiptsServer
+):
+    """Name is wrapped in its label: the message goes after the label, so the input's accessible
+    name stays its label's instead of absorbing the message, which is its description."""
+    page.context.clear_cookies()
+    page.goto(f'{receipts_server.url}/account/register/')
+    name = page.locator('input[name="name"]')
+    name.fill('   ')  # passes the browser's "required", not the server's
+    page.fill('input[name="email"]', 'field.errors@example.com')
+    page.fill('input[name="password"]', 'abcdefg1')
+    page.check('input[name="accept_terms"]')
+    page.click('button[type="submit"]')
+
+    expect(page.locator('#register-form label:has(input[name="name"]) + p')).to_have_id(
+        'register-form-name-error'
+    )
+    expect(name).to_have_accessible_name('Name')
+    expect(name).to_have_accessible_description(re.compile(r'required'))
 
 
 def test_a_refused_quick_add_marks_the_time_and_leaves_the_task_list_alone(

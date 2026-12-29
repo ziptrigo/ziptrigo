@@ -133,7 +133,7 @@ def test_login_page_is_accessible(client):
     # The logo is decorative, and the visibility toggle is not part of the password label.
     assert 'alt="Logo"' not in content
     assert '<label for="password-input"' in content
-    assert 'aria-pressed="false"' in content
+    assert 'aria-label="Show password"' in content
     assert 'aria-label="Toggle password visibility"' not in content
 
 
