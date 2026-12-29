@@ -16,8 +16,9 @@ inv lint all --check
 inv test unit
 ```
 
-- Run the **whole** suite, not only the apps you touched, on the code you are about to push. It takes
-  about 20 minutes, longer than a foreground command may run: start it in the background and wait.
+- Run the **whole** suite, not only the apps you touched, on the code you are about to push. It runs in
+  parallel, one process per CPU core, and takes about 5 minutes on a 12-core Mac, longer on a busy one
+  (about 35 with `--serial`): start it in the background and wait.
 - Open the pull request only when it passes, and say in its description what was run and the result.
   For a failure you believe is not yours, show that it also fails on `main` and say so there. If the
   suite could not be run, say that in the description and do not merge.
@@ -25,7 +26,8 @@ inv test unit
 - Have Node.js installed, or the encrypted-notes tests (`test_note_crypto.py`) are skipped.
 - Without `.env.local` (a new worktree has none) pytest uses SQLite. With it, pytest uses the local
   Postgres, where a few tests are known to fail (`.claude/commands/update-packages.md`, step 8), and
-  after a new migration needs `ENVIRONMENT=local pytest --create-db` once.
+  after a new migration needs `inv test unit --create-db` once (each parallel process has a test database
+  of its own, `test_<name>_gw0` and so on, which a serial `pytest --create-db` doesn't rebuild).
 
 ## Repository shape
 
@@ -184,8 +186,9 @@ inv lint all --check          # CI mode: report only, non-zero exit
 inv lint ruff <path>
 inv lint ty [target]          # target: an app under apps/ or `admin`; omit to check everything
 inv lint imports              # import-linter: the dependency rules between apps
-inv test unit                 # all apps
+inv test unit                 # all apps, in parallel (one process per CPU core)
 inv test unit qr_code billing # some apps (directory names under apps/)
+inv test unit --workers 4     # fewer processes; --serial: one; --create-db: rebuild the test databases
 inv test e2e [--no-headless]  # Playwright, uses pytest_e2e.ini
 inv server run [local|prod]     # runserver on :8000
 inv pip sync                  # uv sync --frozen, all groups
@@ -347,6 +350,13 @@ dependency of its own, picked up by the same `pytest`/`inv test unit` run as eve
 ```bash
 ENVIRONMENT=local pytest apps/accounts/tests/unit/test_jwt.py::test_access_token
 ```
+
+Plain `pytest` runs in one process (quicker for a few tests, and `-s` and `--pdb` work). `inv test unit`
+runs with `pytest-xdist` (`-n auto --dist loadfile`): the files are shared out between processes,
+each file's tests staying in one, in order. So a test must not count on which files ran before it
+in its process, or run alone; anything it shares outside the process (a file, a port) has to be its
+own (`tmp_path`, port 0); and a parametrized test's ids must come out the same in every process (no
+`now()`, random value or file bytes: give `ids=`), or xdist refuses to start.
 
 ### Dependencies
 

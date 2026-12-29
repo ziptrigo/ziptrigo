@@ -35,17 +35,46 @@ def _test_env() -> dict[str, str]:
 
 
 @app.command(name='unit')
-def test_unit(django_apps: DjangoAppsAnnotation = None, dry: DryAnnotation = False):
+def test_unit(
+    django_apps: DjangoAppsAnnotation = None,
+    workers: Annotated[
+        int | None,
+        typer.Option(
+            '--workers',
+            '-n',
+            min=1,
+            help='Number of parallel test processes. Default: one per CPU core.',
+            show_default=False,
+        ),
+    ] = None,
+    serial: Annotated[
+        bool, typer.Option('--serial', help='Run the tests in a single process.')
+    ] = False,
+    create_db: Annotated[
+        bool,
+        typer.Option(
+            '--create-db',
+            help='Rebuild the test databases (Postgres, after a new migration).',
+        ),
+    ] = False,
+    dry: DryAnnotation = False,
+):
     """
-    Run unit tests.
+    Run unit tests, in parallel unless `--serial` is given.
 
     Unit test configuration in `pyproject.toml`.
     """
+    if serial and workers:
+        raise typer.BadParameter('Use --serial or --workers, not both.')
+    # `loadfile`: a file's tests stay on one worker, in order, as in a serial run.
+    options = [] if serial else ['-n', str(workers or 'auto'), '--dist', 'loadfile']
+    if create_db:
+        options.append('--create-db')
     paths = [
         str((APPS_DIR / django_app.value).relative_to(PROJECT_ROOT))
         for django_app in django_apps or []
     ]
-    run('pytest', *paths, dry=dry, cwd=PROJECT_ROOT, env=_test_env())
+    run('pytest', *options, *paths, dry=dry, cwd=PROJECT_ROOT, env=_test_env())
 
 
 @app.command(name='e2e')

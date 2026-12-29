@@ -710,8 +710,9 @@ paths (`apps/web/tests/test_web_paths.py` fails if one does).
 ## Development Workflow
 
 ```bash
-inv test unit                     # all apps
+inv test unit                     # all apps, in parallel
 inv test unit qr_code billing     # some apps
+inv test unit --serial            # one process (or --workers N)
 inv test e2e
 inv lint all                      # ruff + ty + import-linter
 inv lint all --check              # CI mode

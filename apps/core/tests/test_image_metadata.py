@@ -308,6 +308,9 @@ class TestFailsClosed:
             (save('GIF')[:100], GIF),
             (heic_with_gps()[:200], HEIC),
         ],
+        # Not the bytes themselves: they hold the time the file was made, and every xdist worker
+        # must collect the same ids.
+        ids=['jpeg', 'png', 'webp', 'gif', 'heic'],
     )
     def test_a_file_cut_off_is_refused(self, data, content_type):
         with pytest.raises(UnstrippableImageError):
