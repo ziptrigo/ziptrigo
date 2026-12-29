@@ -260,7 +260,7 @@ only test of the upgrade: it is mandatory, not optional.
    new rules or diagnostics: fix them in the code (or, if a new rule is clearly unwanted for this
    repo, ask the user before ignoring it). Then `inv lint all --check` must pass.
 2. `inv test unit` — the whole suite, on SQLite (no `.env.local`), run in the background (it takes
-   12-20 minutes). pytest already lists `DeprecationWarning` and `PendingDeprecationWarning` in its
+   about 5 minutes). pytest already lists `DeprecationWarning` and `PendingDeprecationWarning` in its
    warnings summary, so read that summary (no `-W` flag needed): fix every deprecation that comes
    from this repo's code and was introduced or newly announced by the upgrades. On the
    targeted runs (item 3), `-W error::DeprecationWarning` makes them fail instead of scrolling by.

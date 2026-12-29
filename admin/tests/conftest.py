@@ -18,6 +18,14 @@ def _no_env_file(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _wide_console(monkeypatch):
+    """The CLIs print through Rich, which wraps at the terminal's width (80 without one). Tests look
+    for a sentence in that output, and with a path in the message where it wraps depends on the
+    length of `tmp_path` (longer in a parallel worker) and on the size of the terminal."""
+    monkeypatch.setenv('COLUMNS', '1000')
+
+
+@pytest.fixture(autouse=True)
 def _site_url(monkeypatch):
     """The site URL comes from the environment (`utils.site_url`); start every test without one."""
     monkeypatch.delenv('API_BASE_URL', raising=False)
